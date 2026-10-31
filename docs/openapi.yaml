@@ -1,0 +1,172 @@
+openapi: 3.0.3
+info:
+  title: GitDaily API
+  version: 0.4.0
+  description: Go 提供项目查询，GitHub 元数据由后台同步到 PostgreSQL，Redis 缓存查询结果。
+servers:
+  - url: http://127.0.0.1:8080
+paths:
+  /healthz:
+    get:
+      operationId: getHealth
+      summary: API 进程存活检查
+      responses:
+        '200':
+          description: 服务运行中
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Health'
+  /readyz:
+    get:
+      operationId: getReadiness
+      summary: 检查 PostgreSQL 与 Redis 连接
+      responses:
+        '200':
+          description: 依赖可用
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Health'
+        '503':
+          description: 数据库或缓存不可用，项目接口在 Redis 故障时仍回退 PostgreSQL
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Health'
+  /api/v1/projects:
+    get:
+      operationId: listProjects
+      summary: 按 Star 数降序获取项目及分类，同分按 id 排序，不在此请求中访问 GitHub
+      responses:
+        '200':
+          description: 项目列表，unavailable 表示部分元数据尚未同步或最近同步失败
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProjectsResponse'
+        '503':
+          description: 持久化数据暂不可用
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+components:
+  schemas:
+    Health:
+      type: object
+      required: [status]
+      properties:
+        status:
+          type: string
+          enum: [ok, unavailable]
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: string
+    Owner:
+      type: object
+      required: [login, avatarUrl]
+      properties:
+        login:
+          type: string
+        avatarUrl:
+          type: string
+    Project:
+      type: object
+      required: [id, description, category, language, stars, topics, archived, disabled, fork, isTemplate, dataAvailable]
+      properties:
+        id:
+          type: string
+          description: owner/repository，保持现有本地收藏标识兼容
+        description:
+          type: string
+          description: 中文短介绍，预留给 AI 总结，GitHub 同步不会覆盖
+        category:
+          type: string
+        language:
+          type: string
+        stars:
+          type: integer
+          format: int64
+          nullable: true
+        forks:
+          type: integer
+          format: int64
+        githubId:
+          type: integer
+          format: int64
+        githubName:
+          type: string
+          description: GitHub 仓库名称，也是项目展示名称；未获取时前端从仓库路径推导
+        fullName:
+          type: string
+          description: GitHub 当前仓库路径，应用 id 保持稳定以兼容收藏
+        htmlUrl:
+          type: string
+        owner:
+          $ref: '#/components/schemas/Owner'
+        license:
+          type: string
+          description: 优先使用 SPDX 标识，无法识别时使用许可证名称，无许可证时不返回
+        githubDescription:
+          type: string
+        subscribersCount:
+          type: integer
+          format: int64
+        disabled:
+          type: boolean
+        visibility:
+          type: string
+          enum: [public, private, internal]
+        fork:
+          type: boolean
+        isTemplate:
+          type: boolean
+        cloneUrl:
+          type: string
+        sshUrl:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+        pushedAt:
+          type: string
+          format: date-time
+        syncedAt:
+          type: string
+          format: date-time
+        openIssues:
+          type: integer
+          format: int64
+        defaultBranch:
+          type: string
+        topics:
+          type: array
+          items:
+            type: string
+        homepage:
+          type: string
+        archived:
+          type: boolean
+        dataAvailable:
+          type: boolean
+    ProjectsResponse:
+      type: object
+      required: [projects, categories, unavailable]
+      properties:
+        projects:
+          type: array
+          items:
+            $ref: '#/components/schemas/Project'
+        categories:
+          type: array
+          items:
+            type: string
+        unavailable:
+          type: boolean

@@ -1,0 +1,68 @@
+.PHONY: dev dev-frontend dev-backend dev-web dev-api build build-frontend build-backend build-web build-api check deps-up deps-down deps-status docker-deps-up docker-deps-down db-init db-migrate db-seed sync import-projects generate generate-sql generate-api
+
+dev: dev-frontend
+
+dev-frontend:
+	npm run dev
+
+dev-backend:
+	cd backend && go run ./cmd/api
+
+dev-web: dev-frontend
+
+dev-api: dev-backend
+
+build: build-frontend build-backend
+
+build-frontend:
+	npm run build
+
+build-backend:
+	cd backend && go build -o bin/api ./cmd/api
+
+build-web: build-frontend
+
+build-api: build-backend
+
+check:
+	npm run typecheck
+	cd backend && go test ./...
+	cd backend && go vet ./...
+
+deps-up:
+	bash deploy/local-services.sh up
+
+deps-down:
+	bash deploy/local-services.sh down
+
+deps-status:
+	bash deploy/local-services.sh status
+
+docker-deps-up:
+	docker compose -f deploy/compose.yaml up -d
+
+docker-deps-down:
+	docker compose -f deploy/compose.yaml down
+
+db-init:
+	cd backend && go run ./cmd/db init
+
+db-migrate:
+	cd backend && go run ./cmd/db migrate
+
+db-seed:
+	cd backend && go run ./cmd/db seed
+
+sync:
+	cd backend && go run ./cmd/api --sync-once
+
+import-projects:
+	cd backend && go run ./cmd/import-projects -limit 1000
+
+generate: generate-sql generate-api
+
+generate-sql:
+	cd backend && go run github.com/sqlc-dev/sqlc/cmd/sqlc@v1.31.1 generate
+
+generate-api:
+	npm run generate:api

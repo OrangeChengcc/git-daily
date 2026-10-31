@@ -1,0 +1,24 @@
+{
+  "name": "@gitdaily/web",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "dev": "next dev --hostname 127.0.0.1 --port 8766",
+    "build": "next build",
+    "start": "next start --hostname 127.0.0.1 --port 8766",
+    "typecheck": "next typegen && tsc --noEmit",
+    "generate:api": "openapi-typescript ../docs/openapi.yaml -o src/lib/api/generated.ts"
+  },
+  "dependencies": {
+    "next": "16.2.4",
+    "react": "19.2.4",
+    "react-dom": "19.2.4"
+  },
+  "devDependencies": {
+    "@types/node": "^22",
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "openapi-typescript": "^7.13.0",
+    "typescript": "^5.9.3"
+  }
+}

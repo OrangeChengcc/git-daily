@@ -1,0 +1,169 @@
+package github
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+)
+
+const validRepository = `{"id":42,"name":"repo","full_name":"owner/repo","html_url":"https://github.com/owner/repo","clone_url":"https://github.com/owner/repo.git","ssh_url":"git@github.com:owner/repo.git","subscribers_count":0,"visibility":"public","disabled":false,"fork":true,"is_template":true,"stargazers_count":0,"forks_count":0,"owner":{"login":"owner","avatar_url":"https://avatars.githubusercontent.com/u/42"},"license":{"spdx_id":"MIT"},"organization":{"id":99},"size":123,"temp_clone_token":"not-to-store","created_at":"2020-01-01T00:00:00Z","updated_at":"2025-01-01T00:00:00Z","pushed_at":"2025-01-01T00:00:00Z","topics":null}`
+
+func TestGetRepository(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/repos/owner/repo" || r.Header.Get("Authorization") != "Bearer test-token" || r.Header.Get("X-GitHub-Api-Version") != "2022-11-28" {
+			t.Error("missing path or GitHub headers")
+		}
+		_, _ = w.Write([]byte(validRepository))
+	}))
+	defer server.Close()
+	repo, err := NewClient(server.URL, "test-token").GetRepository(context.Background(), "owner/repo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if repo.Name != "repo" || repo.FullName != "owner/repo" || repo.HTMLURL != "https://github.com/owner/repo" || repo.CloneURL != "https://github.com/owner/repo.git" || repo.SSHURL != "git@github.com:owner/repo.git" || repo.SubscribersCount == nil || *repo.SubscribersCount != 0 || repo.Visibility != "public" || repo.Disabled || !repo.Fork || !repo.IsTemplate {
+		t.Fatal("selected top-level metadata not decoded correctly")
+	}
+	if repo.Owner == nil || repo.Owner.Login != "owner" || repo.Owner.AvatarURL != "https://avatars.githubusercontent.com/u/42" || repo.License == nil || repo.License.SPDXID != "MIT" {
+		t.Fatal("requested owner/license data not decoded")
+	}
+	encoded, err := json.Marshal(repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(encoded, &fields); err != nil {
+		t.Fatal(err)
+	}
+	for _, ignored := range []string{"organization", "size", "temp_clone_token"} {
+		if _, exists := fields[ignored]; exists {
+			t.Fatalf("unexpected retained field: %s", ignored)
+		}
+	}
+	if repo.Stars == nil || *repo.Stars != 0 || repo.Topics == nil {
+		t.Fatal("zero counts and empty topics must remain valid")
+	}
+}
+
+func TestRejectsBadUpstreamResponses(t *testing.T) {
+	for _, test := range []struct {
+		name   string
+		status int
+		body   string
+	}{
+		{"rate limit", 429, `{"message":"limited"}`},
+		{"server failure", 503, "upstream unavailable"},
+		{"invalid JSON", 200, "invalid"},
+		{"missing metadata", 200, `{"id":42}`},
+		{"null counts", 200, `{"id":42,"stargazers_count":null,"forks_count":null}`},
+		{"missing subscribers", 200, strings.Replace(validRepository, `"subscribers_count":0`, `"subscribers_count":null`, 1)},
+		{"negative subscribers", 200, strings.Replace(validRepository, `"subscribers_count":0`, `"subscribers_count":-1`, 1)},
+		{"unknown visibility", 200, strings.Replace(validRepository, `"visibility":"public"`, `"visibility":"unknown"`, 1)},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.WriteHeader(test.status)
+				_, _ = w.Write([]byte(test.body))
+			}))
+			defer server.Close()
+			if _, err := NewClient(server.URL, "").GetRepository(context.Background(), "owner/repo"); err == nil {
+				t.Fatal("expected error")
+			}
+		})
+	}
+}
+
+func TestRejectsRedirectsAndInvalidIDs(t *testing.T) {
+	requests := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests++
+		http.Redirect(w, r, "/redirected", http.StatusFound)
+	}))
+	defer server.Close()
+	client := NewClient(server.URL, "secret")
+	if _, err := client.GetRepository(context.Background(), "owner/repo"); err == nil {
+		t.Fatal("redirect must fail")
+	}
+	if requests != 1 {
+		t.Fatal("credential-bearing redirects must not be followed")
+	}
+	if _, err := client.GetRepository(context.Background(), "../outside"); err == nil {
+		t.Fatal("invalid identifier must fail")
+	}
+}
+
+func TestCanceledRequest(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := NewClient("http://127.0.0.1:1", "").GetRepository(ctx, "owner/repo"); err == nil {
+		t.Fatal("canceled request must fail")
+	}
+}
+
+func TestEmptyRepositoryCanHaveNoPushTimestamp(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(strings.Replace(validRepository, `"pushed_at":"2025-01-01T00:00:00Z"`, `"pushed_at":null`, 1)))
+	}))
+	defer server.Close()
+	repo, err := NewClient(server.URL, "").GetRepository(context.Background(), "owner/empty")
+	if err != nil || !repo.PushedAt.IsZero() {
+		t.Fatal("empty repositories should retain metadata even without a push timestamp", err)
+	}
+}
+
+func TestNullableOwnerAndLicense(t *testing.T) {
+	payload := strings.Replace(validRepository, `"owner":{"login":"owner","avatar_url":"https://avatars.githubusercontent.com/u/42"}`, `"owner":null`, 1)
+	payload = strings.Replace(payload, `"license":{"spdx_id":"MIT"}`, `"license":null`, 1)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte(payload)) }))
+	defer server.Close()
+	repo, err := NewClient(server.URL, "").GetRepository(context.Background(), "owner/repo")
+	if err != nil || repo.Owner != nil || repo.License != nil {
+		t.Fatal("null optional metadata must be accepted", err)
+	}
+}
+
+func TestSearchRepositories(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		if r.URL.Path != "/search/repositories" || q.Get("q") != "stars:>=10000 fork:false is:public" || q.Get("sort") != "stars" || q.Get("order") != "desc" || q.Get("per_page") != "100" || q.Get("page") != "2" || r.Header.Get("Authorization") != "Bearer test-token" {
+			t.Error("incorrect search request")
+		}
+		_, _ = w.Write([]byte(`{"total_count":1000,"incomplete_results":false,"items":[{"id":42,"full_name":"owner/repo"}]}`))
+	}))
+	defer server.Close()
+	client := NewClient(server.URL, "test-token")
+	result, err := client.SearchRepositories(context.Background(), "stars:>=10000 fork:false is:public", 2)
+	if err != nil || result.TotalCount != 1000 || len(result.Items) != 1 || result.Items[0].ID != 42 {
+		t.Fatal("search discovery failed", err)
+	}
+	if _, err := client.SearchRepositories(context.Background(), "q", 11); err == nil {
+		t.Fatal("must reject pages above GitHub's result limit")
+	}
+}
+
+func TestRejectsIncompleteSearch(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"total_count":1000,"incomplete_results":true,"items":[]}`))
+	}))
+	defer server.Close()
+	if _, err := NewClient(server.URL, "").SearchRepositories(context.Background(), "q", 1); err == nil {
+		t.Fatal("incomplete search must be retried, not accepted as a full page")
+	}
+}
+
+func TestStructuredRateLimit(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Retry-After", "30")
+		w.WriteHeader(http.StatusTooManyRequests)
+	}))
+	defer server.Close()
+	_, err := NewClient(server.URL, "").GetRepository(context.Background(), "owner/repo")
+	var limited *RateLimitError
+	if !errors.As(err, &limited) || time.Until(limited.RetryAt) < 29*time.Second {
+		t.Fatal("must expose a retry time to bulk import and sync", err)
+	}
+}

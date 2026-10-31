@@ -1,0 +1,85 @@
+package config
+
+import (
+	"fmt"
+	"net"
+	"net/url"
+	"os"
+	"regexp"
+	"strings"
+	"time"
+
+	"github.com/joho/godotenv"
+)
+
+type Config struct {
+	HTTPAddr      string
+	DatabaseURL   string
+	RedisAddr     string
+	RedisPassword string
+	GitHubToken   string
+	GitHubAPIURL  string
+	SyncInterval  time.Duration
+	CacheTTL      time.Duration
+}
+
+func Load() (Config, error) {
+	// Existing process environment takes precedence over the local file.
+	if err := godotenv.Load(); err != nil && !os.IsNotExist(err) {
+		return Config{}, fmt.Errorf("read .env: %w", err)
+	}
+	cfg := Config{
+		HTTPAddr:      value("HTTP_ADDR", "127.0.0.1:8080"),
+		DatabaseURL:   value("DATABASE_URL", "postgres://gitdaily:gitdaily_dev@127.0.0.1:5432/gitdaily?sslmode=disable"),
+		RedisAddr:     value("REDIS_ADDR", "127.0.0.1:6379"),
+		RedisPassword: os.Getenv("REDIS_PASSWORD"),
+		GitHubToken:   strings.TrimSpace(os.Getenv("GITHUB_TOKEN")),
+		GitHubAPIURL:  value("GITHUB_API_URL", "https://api.github.com"),
+	}
+	if _, _, err := net.SplitHostPort(cfg.HTTPAddr); err != nil {
+		return Config{}, fmt.Errorf("HTTP_ADDR must be host:port")
+	}
+	if _, _, err := net.SplitHostPort(cfg.RedisAddr); err != nil {
+		return Config{}, fmt.Errorf("REDIS_ADDR must be host:port")
+	}
+	u, err := url.Parse(cfg.GitHubAPIURL)
+	if err != nil || u.Host == "" || (u.Scheme != "https" && u.Scheme != "http") || u.User != nil {
+		return Config{}, fmt.Errorf("GITHUB_API_URL must be an HTTP(S) URL without credentials")
+	}
+	cfg.SyncInterval, err = duration("SYNC_INTERVAL", "1h")
+	if err != nil {
+		return Config{}, err
+	}
+	cfg.CacheTTL, err = duration("CACHE_TTL", "1m")
+	if err != nil {
+		return Config{}, err
+	}
+	if cfg.GitHubToken == "" && os.Getenv("GITHUB_TOKEN_FILE") != "" {
+		content, err := os.ReadFile(os.Getenv("GITHUB_TOKEN_FILE"))
+		if err != nil {
+			return Config{}, fmt.Errorf("cannot read GITHUB_TOKEN_FILE")
+		}
+		token := regexp.MustCompile(`(?:github_pat_[A-Za-z0-9_]+|gh[pousr]_[A-Za-z0-9_]+)`).Find(content)
+		if token != nil {
+			cfg.GitHubToken = string(token)
+		} else {
+			cfg.GitHubToken = strings.TrimSpace(string(content))
+		}
+	}
+	return cfg, nil
+}
+
+func value(key, fallback string) string {
+	if v := strings.TrimSpace(os.Getenv(key)); v != "" {
+		return v
+	}
+	return fallback
+}
+
+func duration(key, fallback string) (time.Duration, error) {
+	d, err := time.ParseDuration(value(key, fallback))
+	if err != nil || d <= 0 {
+		return 0, fmt.Errorf("%s must be a positive duration", key)
+	}
+	return d, nil
+}

@@ -1,0 +1,144 @@
+# GitDaily
+
+每日开源精选。Next.js 负责展示，Go 负责项目与分类查询、GitHub 定时同步和数据持久化；PostgreSQL 保存数据，Redis 缓存项目列表。
+
+## 目录
+
+```text
+frontend/                 Next.js、React、TypeScript、原生 CSS
+  src/app/                页面入口、布局与样式
+  src/features/projects/  页面组件、Go API 调用与展示配置
+  src/lib/api/            HTTP 客户端与 OpenAPI 生成类型
+  src/hooks/              localStorage 收藏与主题
+backend/                  Go、chi、pgx、sqlc、go-redis、goose
+  cmd/api/                HTTP 服务、定时同步与单次同步入口
+  cmd/db/                 数据库迁移、初始化命令
+  cmd/import-projects/    GitHub 高 Star 项目发现与批量导入命令
+  internal/config/        环境配置及 GitHub 凭据读取
+  internal/github/        GitHub API 客户端
+  internal/projects/      项目 API、同步业务、数据库访问、Redis 缓存
+  internal/platform/      PostgreSQL、Redis 连接与 sqlc 生成代码
+  queries/                sqlc 查询 SQL
+  sqlc.yaml               SQL 输入和代码输出配置
+database/schema/          goose 表结构迁移
+database/seeds/           可重复执行的分类初始化数据，不预置项目
+CHANGELOG/                版本记录
+deploy/                   本机服务脚本、Dockerfile、可选 Compose
+docs/                     架构说明、OpenAPI 接口契约
+Makefile                  开发、生成、同步和检查命令
+```
+
+## 本地开发
+
+需要 Node.js、Go 1.26 或更新版本，以及本机 PostgreSQL 和 Redis。日常开发不依赖 Docker。macOS 可通过 Homebrew 安装 `postgresql@17` 和 `redis`，确保 `initdb`、`pg_ctl`、`psql`、`redis-server`、`redis-cli` 可在 PATH 中找到。命令在仓库根目录执行。
+
+```bash
+npm ci
+cp backend/.env.example backend/.env
+cp frontend/.env.example frontend/.env.local
+make deps-up       # 检查原有 PostgreSQL/Redis 实例
+make db-init       # 已迁移的本机数据库可跳过
+make dev-backend
+```
+
+另开终端运行：
+
+```bash
+npm run dev
+```
+
+前端地址为 http://127.0.0.1:8766，Go API 为 http://127.0.0.1:8080。Go 启动时执行一次同步，之后默认每小时同步；前端访问不会直接请求 GitHub。本机复用原 PostgreSQL 5432 与 Redis 6379，PostgreSQL 中使用独立的 gitdaily 数据库和账号。
+
+`make db-init` 使用 goose 应用版本化表结构，再初始化四个分类，不再预置项目；新数据库的 `projects` 表为空。重复执行不会新增项目，也不会删除或覆盖已有项目与已同步元数据。后续表结构变更使用 `make db-migrate`，分类初始化使用 `make db-seed`。不要修改已经执行的迁移。
+
+## 配置
+
+Go 从 `backend/.env` 加载配置（工作目录为 backend 时），已有进程环境变量优先。Next.js 使用 `frontend/.env.local`。
+
+| 后端变量 | 默认值或作用 |
+| --- | --- |
+| `HTTP_ADDR` | `127.0.0.1:8080` |
+| `DATABASE_URL` | 本地 PostgreSQL 连接字符串，见示例文件 |
+| `REDIS_ADDR` | `127.0.0.1:6379` |
+| `REDIS_PASSWORD` | 可选 Redis 密码 |
+| `GITHUB_TOKEN` | 可选，推荐配置以提高 GitHub 请求额度 |
+| `GITHUB_TOKEN_FILE` | 可选凭据文件，支持原始 token 或 Markdown 中的 token |
+| `GITHUB_API_URL` | `https://api.github.com`，测试可配置替代服务 |
+| `SYNC_INTERVAL` | `1h`，必须为正时长 |
+| `CACHE_TTL` | `1m`，必须为正时长 |
+
+前端仅配置 `API_BASE_URL`，默认为 `http://127.0.0.1:8080`。GitHub 凭据全部由 Go 持有，不再读取个人电脑的默认 Token 路径。
+
+## 接口与同步
+
+- `GET /healthz`：进程存活。
+- `GET /readyz`：PostgreSQL 和 Redis 依赖检查。
+- `GET /api/v1/projects`：项目按 Star 数降序、同分按 id 升序返回，空 Star 值排最后；包含 `unavailable`、`dataAvailable` 和 `syncedAt`。
+- `make sync`：立即同步一次并退出；部分同步失败时以非零状态退出，已成功的数据仍写入数据库。
+- `make import-projects`：按 Star 数降序发现最多 1000 个公开、非 Fork、至少 10000 Star 的仓库，再逐个获取完整详情并入库；需要配置 GitHub Token。
+
+定时同步在 Go 启动时及默认每小时执行，仅更新数据库中已有仓库的 GitHub 元数据，不自动扩增项目；使用独立导入命令发现和新增仓库。项目表为空时返回空项目列表，同步不请求 GitHub。
+
+批量导入默认将新项目归为“未分类”，description 留空，github_description 保存 GitHub 原始简介。按 GitHub 数字 ID 去重，保留已有 id、分类及中文简介；路径被另一个 GitHub ID 复用时拒绝覆盖。导入与同步共用 PostgreSQL 互斥锁，逐个项目事务写入，每 25 个项目使列表缓存失效。
+
+导入将选中的 GitHub 字段保存在被忽略的 backend/.local/import-high-stars，支持重试和断点续跑。重复执行同一命令会复用这些快照；需要重新搜索和获取最新详情时，指定新的 checkpoint 目录：
+
+```bash
+cd backend
+go run ./cmd/import-projects -limit 1000 -checkpoint .local/import-high-stars-next
+```
+
+也可通过 -query、-category、-workers、-request-interval 调整导入。默认两个详情请求并发、全局请求间隔 300 毫秒；瞬时失败最多尝试四次，限流时按照 GitHub 提供的恢复时间等待。全部详情包含订阅人数与已选定的作者、许可证、克隆地址，不使用不完整的搜索结果填充这些字段。
+
+同步失败时只更新失败状态与尝试时间，保留上次成功的元数据。Redis 故障时查询回退 PostgreSQL。项目缓存使用版本化 key 避免并发请求回填已失效的数据，失效失败时由 TTL 限制旧数据存活时间。多实例同步通过 PostgreSQL advisory lock 互斥。
+
+同步轮次上限为 30 分钟，优先处理未尝试或最久未尝试的项目，避免大量项目或上游故障导致末尾项目一直无法同步。遇到明确的 GitHub 限流时结束本轮，不批量标记其他项目失败；改名后的项目使用当前 github_full_name 请求，保留应用 id。
+
+项目查询与 GitHub 同步分开执行，GitHub 不可用时仍可展示已保存的数据。前端保留本地搜索、分类筛选、图标、配色、主题和收藏；收藏继续使用原有仓库标识与 localStorage 键。
+
+## 检查与生成
+
+```bash
+make check
+make build
+make generate
+```
+
+`make generate` 用固定版本 sqlc 生成 Go 查询代码，再根据 `docs/openapi.yaml` 生成前端类型。生成文件提交到仓库，日常运行不需要安装全局 sqlc 或 goose。
+
+`npm run typecheck`、`npm run build`、`npm start` 继续可用。Go 测试覆盖上游限流、无效响应、同步失败保留数据、缓存故障回退和同步互斥；可在 backend 执行 `go test -race ./...`。
+
+真实数据库与缓存集成测试通过以下环境变量启用；应使用隔离的测试实例。测试创建独立的临时 PostgreSQL schema，退出后删除，并使用测试 Redis 中的项目缓存命名空间：
+
+```bash
+cd backend
+TEST_DATABASE_URL='postgres://USER:PASSWORD@127.0.0.1:5432/TEST_DB?sslmode=disable' \
+TEST_REDIS_ADDR='127.0.0.1:6379' \
+go test -race ./internal/projects -run TestPostgresRedisIntegration -v
+```
+
+## 本机数据库与可选部署
+
+`make deps-up` 和 `make deps-status` 检查本机已有 PostgreSQL 5432、Redis 6379，不再创建额外实例。服务由 Homebrew 或你现有的方式管理，必要时使用 `brew services start postgresql@17`、`brew services start redis`。
+
+项目使用 PostgreSQL 的独立 `gitdaily` 数据库与同名账号。首次在新机器配置时，由数据库管理员创建账号和数据库，再运行 `make db-init`；开发连接示例见 `backend/.env.example`。当前机器已完成迁移，7 个项目、4 个分类和 goose 迁移记录均已校验。
+
+Redis 复用默认实例的 DB 0，项目键统一使用 `gitdaily:projects:v4:` 前缀，不清空其他应用的缓存。`make deps-down` 不会停止共享实例，避免影响其他应用。
+
+当前 PostgreSQL 数据由原实例管理，本机目录为 `/opt/homebrew/var/postgresql@17`。原 15432/16379 项目实例已停止，旧数据目录和迁移 dump 保留在被 Git 忽略的 `backend/.local`，仅供回退，不再是运行中的数据库。
+
+Docker 配置作为可选方式保留：`make docker-deps-up` / `make docker-deps-down` 管理 Compose 服务。它们默认也使用 5432/6379；切换运行方式时应先处理端口占用。
+
+```bash
+docker build -f deploy/backend.Dockerfile -t gitdaily-api backend
+```
+
+镜像运行时配置数据库、Redis 与 GitHub 凭据，迁移由 Go 的 `cmd/db` 命令单独执行。详细设计见 [架构说明](docs/architecture.md)，变更见 [CHANGELOG](CHANGELOG/README.md)。
+
+## GitHub 字段存储
+
+目前保存 23 个选定的顶层 GitHub 字段，并提取 owner.login、owner.avatar_url 和许可证标识/名称到三个独立列，完整映射及列顺序见 [字段约定](docs/database-fields.md)。不保存原始 JSON 或完整嵌套对象。github_name 用于展示名称；中文短介绍 description 与 GitHub 原始简介 github_description 分开，description 预留给后续 AI 总结，分类继续独立管理。目前尚未实现 AI 总结。
+
+字段筛选记录在迁移 `00002_selected_github_fields.sql`，作者与许可证的恢复记录在 `00003_restore_owner_and_license.sql`。已有数据库运行 `make db-migrate` 后执行 `make sync`；Go 与前端应同步更新。前端展示作者头像、许可证和订阅人数，头像失败时回退本地图标。
+
+`00004_simplify_and_reorder_projects.sql` 删除 name、fallback_language、position，通过事务重建 projects 的实际列顺序，保留 32 列及全部保留字段的数据。执行前备份并停止旧后端，完成迁移后启动新版本。API 已移除 name，仅提供 githubName；前端名称缺失时从仓库路径推导。分类排序不变。

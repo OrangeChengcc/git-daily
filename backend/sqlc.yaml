@@ -1,0 +1,10 @@
+version: "2"
+sql:
+  - engine: postgresql
+    schema: ../database/schema
+    queries: queries
+    gen:
+      go:
+        package: db
+        out: internal/platform/postgres/sqlc
+        sql_package: pgx/v5
