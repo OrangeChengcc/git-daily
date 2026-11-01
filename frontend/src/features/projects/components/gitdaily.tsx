@@ -1,11 +1,18 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { Icon } from "@/components/ui/icon";
+import { ThemeToggle } from "@/components/ui/theme-toggle";
+import { SiteFooter } from "@/components/ui/site-footer";
+import { AuthMenu } from "@/features/auth/components/auth-menu";
 import { ProjectCard } from "@/features/projects/components/project-card";
 import { SearchBox } from "@/features/projects/components/search-box";
 import { type Category, type Project, type View } from "@/features/projects/types";
 import { usePersistentValue } from "@/hooks/use-persistent-value";
+
+const PAGE_SIZE = 15;
 
 export function GitDaily({ projects, categories: projectCategories, unavailable, backendUnavailable, renderedAt }: {
   projects: readonly Project[];
@@ -15,16 +22,17 @@ export function GitDaily({ projects, categories: projectCategories, unavailable,
   renderedAt: number;
 }) {
   const categories = ["全部", ...projectCategories];
-  const [view, setView] = useState<View>("discover");
+  const searchParams = useSearchParams();
+  const view: View = searchParams.get("view") === "saved" ? "saved" : "discover";
   const [category, setCategory] = useState<Category>("全部");
   const [query, setQuery] = useState("");
+  const [page, setPage] = useState(1);
   const [message, setMessage] = useState("");
+  const projectListRef = useRef<HTMLDivElement>(null);
   // The server and the first browser render share the same clock snapshot.
   const [now, setNow] = useState(renderedAt);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [savedSnapshot, writeSaved] = usePersistentValue("gitdaily-saved", "[]");
-  const [themeSnapshot, writeTheme] = usePersistentValue("gitdaily-theme", "light");
-  const dark = themeSnapshot === "dark";
 
   const saved = useMemo(() => {
     try {
@@ -46,6 +54,11 @@ export function GitDaily({ projects, categories: projectCategories, unavailable,
     );
   }, [projects, view, saved, category, query]);
 
+  const totalPages = Math.max(1, Math.ceil(visible.length / PAGE_SIZE));
+  const currentPage = Math.min(page, totalPages);
+  const pageStart = (currentPage - 1) * PAGE_SIZE;
+  const pageProjects = visible.slice(pageStart, pageStart + PAGE_SIZE);
+
   useEffect(() => {
     const updateTime = () => setNow(Date.now());
     updateTime();
@@ -53,20 +66,27 @@ export function GitDaily({ projects, categories: projectCategories, unavailable,
     return () => window.clearInterval(timer);
   }, [renderedAt]);
 
-  useEffect(() => {
-    if (themeSnapshot === null) return;
-    document.documentElement.dataset.theme = dark ? "dark" : "light";
-    document.querySelector('meta[name="theme-color"]')?.setAttribute("content", dark ? "#000000" : "#fbfbfd");
-  }, [dark, themeSnapshot]);
-
   useEffect(() => () => {
     if (toastTimer.current) clearTimeout(toastTimer.current);
   }, []);
 
   function resetFilters(nextView: View = view) {
-    setView(nextView);
+    const url = new URL(window.location.href);
+    if (nextView === "saved") url.searchParams.set("view", "saved");
+    else url.searchParams.delete("view");
+    if (url.href !== window.location.href) window.history.pushState(null, "", url.href);
     setCategory("全部");
     setQuery("");
+    setPage(1);
+  }
+
+  function changePage(nextPage: number) {
+    setPage(Math.max(1, Math.min(nextPage, totalPages)));
+    projectListRef.current?.focus({ preventScroll: true });
+    projectListRef.current?.scrollIntoView({
+      block: "start",
+      behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth",
+    });
   }
 
   function toggleSaved(id: string) {
@@ -93,37 +113,46 @@ export function GitDaily({ projects, categories: projectCategories, unavailable,
           <div className="header-right">
             <nav className="nav" aria-label="主导航">
               <button type="button" className={`nav-button${view === "discover" ? " active" : ""}`} data-view="discover" aria-current={view === "discover" ? "page" : undefined} onClick={() => resetFilters("discover")}>发现</button>
+              <Link className="nav-button" href="/search">搜索</Link>
+              <Link className="nav-button" href="/daily">每日推荐</Link>
+              <Link className="nav-button" href="/trending">Trending</Link>
               <button type="button" className={`nav-button${view === "saved" ? " active" : ""}`} data-view="saved" aria-current={view === "saved" ? "page" : undefined} onClick={() => resetFilters("saved")}>
                 收藏 <span className="saved-count" id="saved-count" hidden={!saved.size}>{saved.size}</span>
               </button>
             </nav>
-            <button type="button" className="theme-toggle" id="theme-toggle" aria-label={dark ? "切换到浅色模式" : "切换到深色模式"} aria-pressed={dark} onClick={() => writeTheme(dark ? "light" : "dark")}>
-              <Icon name={dark ? "sun" : "moon"} />
-            </button>
+            <AuthMenu /><ThemeToggle />
           </div>
         </div>
       </header>
       <main className="shell">
         <h1 className="sr-only">GitDaily · 每日开源精选</h1>
-        <section className="hero fade-in" aria-label="项目搜索"><SearchBox query={query} onQueryChange={setQuery} /></section>
+        <section className="hero fade-in" aria-label="项目搜索"><SearchBox query={query} onQueryChange={(value) => { setQuery(value); setPage(1); }} /></section>
         <section className="feed" aria-label={view === "saved" ? "收藏项目" : "开源项目"}>
           <div className="toolbar">
             <div className="tabs" role="group" aria-label="项目分类">
-              {categories.map((item) => <button type="button" key={item} className={`tab${category === item ? " active" : ""}`} data-category={item} aria-pressed={category === item} onClick={() => setCategory(item)}>{item}</button>)}
+              {categories.map((item) => <button type="button" key={item} className={`tab${category === item ? " active" : ""}`} data-category={item} aria-pressed={category === item} onClick={() => { setCategory(item); setPage(1); }}>{item}</button>)}
             </div>
           </div>
           {unavailable && <p className="data-notice" role="status">{backendUnavailable ? "项目服务暂时无法连接，请稍后刷新。" : "部分 GitHub 数据暂时无法更新，正在显示已保存的数据。"}</p>}
-          <div className="project-list" id="project-list" aria-live="polite">
-            {visible.map((project) => <ProjectCard key={project.id} project={project} now={now} saved={saved.has(project.id)} onToggleSaved={toggleSaved} />)}
+          <div ref={projectListRef} className="project-list" id="project-list" tabIndex={-1} aria-label={`项目列表，第 ${currentPage} 页`} aria-live="polite">
+            {pageProjects.map((project) => <ProjectCard key={project.id} project={project} now={now} saved={saved.has(project.id)} onToggleSaved={toggleSaved} />)}
             {!visible.length && !backendUnavailable && <div className="empty">
               <div className="empty-icon"><Icon name={emptySaved ? "bookmark" : "search"} /></div>
               <h2>{emptySaved ? "暂无收藏" : "没有找到项目"}</h2>
               <button type="button" id="reset-feed" onClick={() => resetFilters(emptySaved ? "discover" : view)}>{emptySaved ? "发现项目" : "清除筛选"}</button>
             </div>}
           </div>
+          {totalPages > 1 && <nav className="pagination" aria-label="项目分页">
+            <span className="pagination-summary">第 {pageStart + 1}–{pageStart + pageProjects.length} 项，共 {visible.length} 个项目</span>
+            <div className="pagination-controls">
+              <button type="button" className="pagination-button previous" aria-controls="project-list" disabled={currentPage === 1} onClick={() => changePage(currentPage - 1)}><Icon name="chevron" />上一页</button>
+              <span className="pagination-position" role="status" aria-label={`第 ${currentPage} 页，共 ${totalPages} 页`}>{currentPage} / {totalPages}</span>
+              <button type="button" className="pagination-button next" aria-controls="project-list" disabled={currentPage === totalPages} onClick={() => changePage(currentPage + 1)}>下一页<Icon name="chevron" /></button>
+            </div>
+          </nav>}
         </section>
       </main>
-      <footer className="footer-wrap"><div className="footer shell"><a href="https://www.orangecc.space" target="_blank" rel="noopener noreferrer">© 2026 Chenglintao</a><span>数据来源：GitHub · 每小时更新</span></div></footer>
+      <SiteFooter note="数据来源：GitHub · 每小时更新" />
       <div className={`toast${message ? " show" : ""}`} id="toast" role="status" aria-atomic="true">{message && <Icon name="check" />}<span>{message}</span></div>
     </>
   );

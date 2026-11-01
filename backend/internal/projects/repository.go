@@ -64,15 +64,19 @@ func licenseLabel(license *github.License) *string {
 	return &value
 }
 
-// The lock is held on a dedicated connection, so it also protects multiple API instances.
+// The lock is held on a dedicated connection and scoped to the database schema.
+// Instances using the same schema coordinate; isolated test schemas stay independent.
 func (r *Repository) TrySyncLock(ctx context.Context) (func(), bool, error) {
+	return r.trySyncLock(ctx, 714203501)
+}
+
+func (r *Repository) trySyncLock(ctx context.Context, lockID int64) (func(), bool, error) {
 	conn, err := r.pool.Acquire(ctx)
 	if err != nil {
 		return nil, false, err
 	}
-	const lockID int64 = 714203501
 	var acquired bool
-	if err := conn.QueryRow(ctx, "SELECT pg_try_advisory_lock($1)", lockID).Scan(&acquired); err != nil {
+	if err := conn.QueryRow(ctx, "SELECT pg_try_advisory_lock(hashtext(current_schema()), $1::integer)", lockID).Scan(&acquired); err != nil {
 		conn.Release()
 		return nil, false, err
 	}
@@ -84,7 +88,7 @@ func (r *Repository) TrySyncLock(ctx context.Context) (func(), bool, error) {
 		releaseCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 		defer cancel()
 		var unlocked bool
-		err := conn.QueryRow(releaseCtx, "SELECT pg_advisory_unlock($1)", lockID).Scan(&unlocked)
+		err := conn.QueryRow(releaseCtx, "SELECT pg_advisory_unlock(hashtext(current_schema()), $1::integer)", lockID).Scan(&unlocked)
 		// Never return a still-locked session to the pool after an unlock failure.
 		if err != nil || !unlocked {
 			_ = conn.Conn().Close(releaseCtx)

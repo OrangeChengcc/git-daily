@@ -4,6 +4,108 @@
  */
 
 export interface paths {
+    "/api/stats": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 公开累计访问次数与累计注册人数，读取不会增加访问次数 */
+        get: operations["getSiteStatistics"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/stats/visits": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 每次浏览器打开或刷新页面上报一次，同一 visitId 的重试不重复计数 */
+        post: operations["recordSiteVisit"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/auth/github": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 发起 GitHub OAuth 登录，使用 state、浏览器绑定 Cookie 与 PKCE，不申请额外 scope */
+        get: operations["startGitHubLogin"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/auth/github/callback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 验证并消费一次性 OAuth 流程，更新用户并建立 Redis 会话 */
+        get: operations["completeGitHubLogin"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/auth/me": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 获取当前会话用户与登录功能是否开放，不缓存响应 */
+        get: operations["getCurrentUser"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/auth/logout": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 删除当前 Redis 会话并清除 Cookie，校验 Origin 与跨站请求来源 */
+        post: operations["logout"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/healthz": {
         parameters: {
             query?: never;
@@ -55,10 +157,63 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/trending": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** GitHub Trending 官网对应周期前 15 个项目，保留官网顺序，读取后台更新的榜单缓存 */
+        get: operations["listTrendingProjects"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        SiteStatistics: {
+            /**
+             * Format: int64
+             * @description 本功能启用以来成功上报的文档加载次数；包含刷新，不是去重访客数
+             */
+            totalVisits: number;
+            /**
+             * Format: int64
+             * @description 已有账号基数加启用后的新增注册，重复登录不增加，删除账号不减少
+             */
+            totalRegisteredUsers: number;
+        };
+        User: {
+            /** Format: uuid */
+            id: string;
+            /**
+             * Format: int64
+             * @description 从 1 开始的固定注册序号；重复登录和改名不改变
+             */
+            registrationNumber: number;
+            /** Format: int64 */
+            githubId: number;
+            githubLogin: string;
+            displayName: string | null;
+            avatarUrl: string | null;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            updatedAt: string;
+            /** Format: date-time */
+            lastLoginAt: string;
+        };
+        AuthResponse: {
+            user: components["schemas"]["User"] | null;
+            loginEnabled: boolean;
+        };
         Health: {
             /** @enum {string} */
             status: "ok" | "unavailable";
@@ -117,6 +272,32 @@ export interface components {
             archived: boolean;
             dataAvailable: boolean;
         };
+        TrendingProject: components["schemas"]["Project"] & {
+            /**
+             * Format: int64
+             * @description GitHub Trending 网页显示的对应周期新增 Star，不使用站内增长量替代
+             */
+            growth: number;
+            /** Format: date-time */
+            calculatedAt: string;
+        };
+        TrendingResponse: {
+            projects: components["schemas"]["TrendingProject"][];
+            /** @enum {string} */
+            period: "daily" | "weekly" | "monthly";
+            /** @description 固定为 1，榜单不分页 */
+            page: number;
+            /** @description 固定为 15，官网不足 15 项时保留实际数量 */
+            pageSize: number;
+            total: number;
+            /** @description 榜单尚未获取、最近一次获取失败或超过两个同步间隔未更新 */
+            unavailable: boolean;
+            /**
+             * Format: date-time
+             * @description 当前榜单项目中最近一次成功计算时间
+             */
+            updatedAt: string | null;
+        };
         ProjectsResponse: {
             projects: components["schemas"]["Project"][];
             categories: string[];
@@ -131,6 +312,209 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    getSiteStatistics: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 持久化累计统计 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SiteStatistics"];
+                };
+            };
+            /** @description 统计暂时不可用 */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    recordSiteVisit: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description 必须与 APP_BASE_URL 一致 */
+                Origin: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /**
+                     * Format: uuid
+                     * @description 每个浏览器文档随机生成一次 UUID，站内切页和请求重试保持不变
+                     */
+                    visitId: string;
+                };
+            };
+        };
+        responses: {
+            /** @description 已记录或已去重，返回最新累计统计 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SiteStatistics"];
+                };
+            };
+            /** @description 访问编号或请求体无效 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 请求来源不匹配 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 需要 application/json */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 统计暂时不可用，可使用同一 visitId 重试 */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    startGitHubLogin: {
+        parameters: {
+            query?: {
+                /** @description 登录成功后的站内路径，拒绝外部地址和认证接口 */
+                return_to?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 跳转 GitHub 授权页；未配置凭据或服务不可用时跳回登录页 */
+            302: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    completeGitHubLogin: {
+        parameters: {
+            query: {
+                state: string;
+                code?: string;
+                error?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 成功时设置 HttpOnly 会话 Cookie 并跳回站内路径，失败时跳回登录页 */
+            302: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getCurrentUser: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 未登录或会话过期时 user 为 null */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuthResponse"];
+                };
+            };
+            /** @description 会话或用户存储暂不可用 */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    logout: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description 必须与 APP_BASE_URL 完全一致 */
+                Origin: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 已退出，没有会话时也成功 */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 请求来源不匹配 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description 会话删除失败，保留 Cookie 供重试 */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
     getHealth: {
         parameters: {
             query?: never;
@@ -199,6 +583,47 @@ export interface operations {
                 };
             };
             /** @description 持久化数据暂不可用 */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    listTrendingProjects: {
+        parameters: {
+            query?: {
+                /** @description 对应官网 since=daily/weekly/monthly，不从站内项目库重新计算排名 */
+                period?: "daily" | "weekly" | "monthly";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 最多 15 个，官网不足 15 个时按实际返回；不提供分页，抓取失败保留上次成功的官网榜单 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TrendingResponse"];
+                };
+            };
+            /** @description 无效的周期 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description 榜单数据暂不可用 */
             503: {
                 headers: {
                     [name: string]: unknown;

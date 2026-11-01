@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef } from "react";
 import { Icon } from "@/components/ui/icon";
 
 interface SearchBoxProps {
@@ -10,13 +10,8 @@ interface SearchBoxProps {
 
 export function SearchBox({ query, onQueryChange }: SearchBoxProps) {
   const inputRef = useRef<HTMLInputElement>(null);
-  const [hovered, setHovered] = useState(false);
-  const [focused, setFocused] = useState(false);
-  const [opened, setOpened] = useState(false);
-  const expanded = hovered || focused || opened || query.length > 0;
 
-  const openSearch = useCallback(() => {
-    setOpened(true);
+  const focusSearch = useCallback(() => {
     requestAnimationFrame(() => inputRef.current?.focus());
   }, []);
 
@@ -29,34 +24,24 @@ export function SearchBox({ query, onQueryChange }: SearchBoxProps) {
       if (((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") ||
           (event.key === "/" && !editing && !event.metaKey && !event.ctrlKey && !event.altKey)) {
         event.preventDefault();
-        openSearch();
+        focusSearch();
       }
       if (event.key === "Escape" && document.activeElement === inputRef.current) {
         onQueryChange("");
-        setOpened(false);
         inputRef.current?.blur();
       }
     }
     document.addEventListener("keydown", onKeyDown);
     return () => document.removeEventListener("keydown", onKeyDown);
-  }, [openSearch, onQueryChange]);
+  }, [focusSearch, onQueryChange]);
 
   return (
     <div
       id="search-box"
-      className={`search${expanded ? " is-open" : ""}${query ? " has-query" : ""}`}
+      className={`search${query ? " has-query" : ""}`}
       role="search"
-      onPointerEnter={(event) => { if (event.pointerType === "mouse") setHovered(true); }}
-      onPointerLeave={() => setHovered(false)}
-      onFocusCapture={() => setFocused(true)}
-      onBlurCapture={(event) => {
-        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
-          setFocused(false);
-          setOpened(false);
-        }
-      }}
     >
-      <button type="button" id="search-toggle" className="search-toggle" aria-label="展开搜索" aria-expanded={expanded} aria-controls="search" onClick={openSearch}>
+      <button type="button" id="search-toggle" className="search-toggle" aria-label="聚焦搜索" onClick={focusSearch}>
         <Icon name="search" />
       </button>
       <input
@@ -66,7 +51,6 @@ export function SearchBox({ query, onQueryChange }: SearchBoxProps) {
         placeholder="搜索项目"
         aria-label="搜索项目"
         autoComplete="off"
-        tabIndex={expanded ? 0 : -1}
         value={query}
         onChange={(event) => onQueryChange(event.target.value)}
       />

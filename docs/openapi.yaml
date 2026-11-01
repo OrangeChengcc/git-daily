@@ -1,11 +1,149 @@
 openapi: 3.0.3
 info:
   title: GitDaily API
-  version: 0.4.0
+  version: 0.7.0
   description: Go 提供项目查询，GitHub 元数据由后台同步到 PostgreSQL，Redis 缓存查询结果。
 servers:
   - url: http://127.0.0.1:8080
 paths:
+  /api/stats:
+    get:
+      operationId: getSiteStatistics
+      summary: 公开累计访问次数与累计注册人数，读取不会增加访问次数
+      responses:
+        '200':
+          description: 持久化累计统计
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SiteStatistics'
+        '503':
+          description: 统计暂时不可用
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/stats/visits:
+    post:
+      operationId: recordSiteVisit
+      summary: 每次浏览器打开或刷新页面上报一次，同一 visitId 的重试不重复计数
+      parameters:
+        - name: Origin
+          in: header
+          required: true
+          schema:
+            type: string
+          description: 必须与 APP_BASE_URL 一致
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [visitId]
+              additionalProperties: false
+              properties:
+                visitId:
+                  type: string
+                  format: uuid
+                  description: 每个浏览器文档随机生成一次 UUID，站内切页和请求重试保持不变
+      responses:
+        '200':
+          description: 已记录或已去重，返回最新累计统计
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SiteStatistics'
+        '400':
+          description: 访问编号或请求体无效
+        '403':
+          description: 请求来源不匹配
+        '415':
+          description: 需要 application/json
+        '503':
+          description: 统计暂时不可用，可使用同一 visitId 重试
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/auth/github:
+    get:
+      operationId: startGitHubLogin
+      summary: 发起 GitHub OAuth 登录，使用 state、浏览器绑定 Cookie 与 PKCE，不申请额外 scope
+      parameters:
+        - name: return_to
+          in: query
+          schema:
+            type: string
+            default: /
+          description: 登录成功后的站内路径，拒绝外部地址和认证接口
+      responses:
+        '302':
+          description: 跳转 GitHub 授权页；未配置凭据或服务不可用时跳回登录页
+  /api/auth/github/callback:
+    get:
+      operationId: completeGitHubLogin
+      summary: 验证并消费一次性 OAuth 流程，更新用户并建立 Redis 会话
+      parameters:
+        - name: state
+          in: query
+          required: true
+          schema:
+            type: string
+        - name: code
+          in: query
+          schema:
+            type: string
+        - name: error
+          in: query
+          schema:
+            type: string
+      responses:
+        '302':
+          description: 成功时设置 HttpOnly 会话 Cookie 并跳回站内路径，失败时跳回登录页
+  /api/auth/me:
+    get:
+      operationId: getCurrentUser
+      summary: 获取当前会话用户与登录功能是否开放，不缓存响应
+      responses:
+        '200':
+          description: 未登录或会话过期时 user 为 null
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthResponse'
+        '503':
+          description: 会话或用户存储暂不可用
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/auth/logout:
+    post:
+      operationId: logout
+      summary: 删除当前 Redis 会话并清除 Cookie，校验 Origin 与跨站请求来源
+      parameters:
+        - name: Origin
+          in: header
+          required: true
+          schema:
+            type: string
+          description: 必须与 APP_BASE_URL 完全一致
+      responses:
+        '204':
+          description: 已退出，没有会话时也成功
+        '403':
+          description: 请求来源不匹配
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: 会话删除失败，保留 Cookie 供重试
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
   /healthz:
     get:
       operationId: getHealth
@@ -51,8 +189,95 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+  /api/v1/trending:
+    get:
+      operationId: listTrendingProjects
+      summary: GitHub Trending 官网对应周期前 15 个项目，保留官网顺序，读取后台更新的榜单缓存
+      parameters:
+        - name: period
+          in: query
+          schema:
+            type: string
+            enum: [daily, weekly, monthly]
+            default: daily
+          description: 对应官网 since=daily/weekly/monthly，不从站内项目库重新计算排名
+      responses:
+        '200':
+          description: 最多 15 个，官网不足 15 个时按实际返回；不提供分页，抓取失败保留上次成功的官网榜单
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TrendingResponse'
+        '400':
+          description: 无效的周期
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: 榜单数据暂不可用
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
 components:
   schemas:
+    SiteStatistics:
+      type: object
+      required: [totalVisits, totalRegisteredUsers]
+      properties:
+        totalVisits:
+          type: integer
+          format: int64
+          minimum: 0
+          description: 本功能启用以来成功上报的文档加载次数；包含刷新，不是去重访客数
+        totalRegisteredUsers:
+          type: integer
+          format: int64
+          minimum: 0
+          description: 已有账号基数加启用后的新增注册，重复登录不增加，删除账号不减少
+    User:
+      type: object
+      required: [id, registrationNumber, githubId, githubLogin, displayName, avatarUrl, createdAt, updatedAt, lastLoginAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        registrationNumber:
+          type: integer
+          format: int64
+          minimum: 1
+          description: 从 1 开始的固定注册序号；重复登录和改名不改变
+        githubId:
+          type: integer
+          format: int64
+        githubLogin:
+          type: string
+        displayName:
+          type: string
+          nullable: true
+        avatarUrl:
+          type: string
+          nullable: true
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+        lastLoginAt:
+          type: string
+          format: date-time
+    AuthResponse:
+      type: object
+      required: [user, loginEnabled]
+      properties:
+        user:
+          nullable: true
+          allOf:
+            - $ref: '#/components/schemas/User'
+        loginEnabled:
+          type: boolean
     Health:
       type: object
       required: [status]
@@ -156,6 +381,52 @@ components:
           type: boolean
         dataAvailable:
           type: boolean
+    TrendingProject:
+      allOf:
+        - $ref: '#/components/schemas/Project'
+        - type: object
+          required: [growth, calculatedAt]
+          properties:
+            growth:
+              type: integer
+              format: int64
+              minimum: 0
+              description: GitHub Trending 网页显示的对应周期新增 Star，不使用站内增长量替代
+            calculatedAt:
+              type: string
+              format: date-time
+    TrendingResponse:
+      type: object
+      required: [projects, period, page, pageSize, total, unavailable, updatedAt]
+      properties:
+        projects:
+          type: array
+          items:
+            $ref: '#/components/schemas/TrendingProject'
+        period:
+          type: string
+          enum: [daily, weekly, monthly]
+        page:
+          type: integer
+          minimum: 1
+          description: 固定为 1，榜单不分页
+        pageSize:
+          type: integer
+          minimum: 1
+          maximum: 15
+          description: 固定为 15，官网不足 15 项时保留实际数量
+        total:
+          type: integer
+          minimum: 0
+          maximum: 15
+        unavailable:
+          type: boolean
+          description: 榜单尚未获取、最近一次获取失败或超过两个同步间隔未更新
+        updatedAt:
+          type: string
+          format: date-time
+          nullable: true
+          description: 当前榜单项目中最近一次成功计算时间
     ProjectsResponse:
       type: object
       required: [projects, categories, unavailable]

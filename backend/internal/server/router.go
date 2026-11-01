@@ -6,12 +6,14 @@ import (
 	"net/http"
 	"time"
 
+	"gitdaily/api/internal/auth"
 	"gitdaily/api/internal/projects"
+	"gitdaily/api/internal/statistics"
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
 )
 
-func NewRouter(service *projects.Service, ready func(context.Context) error) http.Handler {
+func NewRouter(service *projects.Service, trending *projects.OfficialTrendingService, ready func(context.Context) error, login *auth.Handler, stats *statistics.Handler) http.Handler {
 	router := chi.NewRouter()
 	router.Use(middleware.RequestID)
 	router.Use(middleware.Recoverer)
@@ -31,5 +33,9 @@ func NewRouter(service *projects.Service, ready func(context.Context) error) htt
 		_, _ = w.Write([]byte(`{"status":"ok"}`))
 	})
 	router.With(middleware.Timeout(5*time.Second)).Get("/api/v1/projects", service.Handler)
+	router.With(middleware.Timeout(5*time.Second)).Get("/api/v1/trending", trending.Handler)
+	router.Mount("/api/auth", login.Routes())
+	router.With(middleware.Timeout(5*time.Second)).Get("/api/stats", stats.Get)
+	router.With(middleware.Timeout(5*time.Second)).Post("/api/stats/visits", stats.RecordVisit)
 	return router
 }

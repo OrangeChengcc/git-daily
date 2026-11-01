@@ -4,6 +4,13 @@ import path from "node:path";
 const nextConfig: NextConfig = {
   devIndicators: false,
   poweredByHeader: false,
+  async rewrites() {
+    const apiBaseURL = (process.env.API_BASE_URL || "http://127.0.0.1:8080").replace(/\/$/, "");
+    return [
+      { source: "/api/auth/:path*", destination: `${apiBaseURL}/api/auth/:path*` },
+      { source: "/api/stats/:path*", destination: `${apiBaseURL}/api/stats/:path*` },
+    ];
+  },
   outputFileTracingRoot: path.resolve(__dirname, ".."),
   turbopack: {
     root: path.resolve(__dirname, ".."),

@@ -64,20 +64,58 @@ Go 从 `backend/.env` 加载配置（工作目录为 backend 时），已有进�
 | `GITHUB_TOKEN` | 可选，推荐配置以提高 GitHub 请求额度 |
 | `GITHUB_TOKEN_FILE` | 可选凭据文件，支持原始 token 或 Markdown 中的 token |
 | `GITHUB_API_URL` | `https://api.github.com`，测试可配置替代服务 |
+| `GITHUB_WEB_PROXY` | 可选，仅用于访问 GitHub Trending 网页；未配置时遵循标准 HTTP 代理环境变量 |
 | `SYNC_INTERVAL` | `1h`，必须为正时长 |
 | `CACHE_TTL` | `1m`，必须为正时长 |
 
 前端仅配置 `API_BASE_URL`，默认为 `http://127.0.0.1:8080`。GitHub 凭据全部由 Go 持有，不再读取个人电脑的默认 Token 路径。
 
-## 接口与同步
+## GitHub 登录配置
+
+在 [GitHub OAuth Apps](https://github.com/settings/developers) 创建 OAuth App。本地 Homepage URL 填 `http://127.0.0.1:8766`，Authorization callback URL 填 `http://127.0.0.1:8766/api/auth/github/callback`，无需开启 Device Flow 或回调通配符。
+
+在已有的 `backend/.env` 中追加配置，不要覆盖已有数据库和同步 Token：
+
+```dotenv
+GITHUB_OAUTH_CLIENT_ID=你的ClientID
+GITHUB_OAUTH_CLIENT_SECRET=你的ClientSecret
+APP_BASE_URL=http://127.0.0.1:8766
+GITHUB_OAUTH_CALLBACK_URL=http://127.0.0.1:8766/api/auth/github/callback
+AUTH_SESSION_TTL=168h
+```
+
+运行 `make db-migrate` 创建 users 表，然后重启 Go 和 Next.js。访问导航栏的“登录”或 `/login`。首次登录创建用户，后续按稳定 GitHub ID 更新用户名、昵称和头像；浏览器通过 HttpOnly Cookie 保持登录，退出仅撤销当前设备的会话。登录不申请额外 GitHub scope，不保存 GitHub Access Token，用户无需提供密码。收藏仍保存在当前浏览器，尚未跨设备同步。
+
+OAuth ID/Secret 同时留空时，公开页面仍可浏览，登录页显示暂未开放。项目同步的 `GITHUB_TOKEN` 与登录凭据独立。Redis 故障时认证返回不可用，已有会话不会因为临时故障被清除；Redis 会话丢失或过期后需重新登录。
+
+生产环境使用独立 OAuth App，将网站地址与回调替换为 HTTPS 正式域名；APP_BASE_URL 只包含协议、域名和可选端口，不带路径。HTTPS 自动启用 Secure、__Host- Cookie。登录页面、回调和 API 通过同一个公开域名访问。Next.js `/api/auth/*` rewrites 根据 `API_BASE_URL` 在构建时生成，生产构建前配置正确的 Go 地址，修改后重新构建；OAuth Secret 只交给 Go，不放入 NEXT_PUBLIC 变量。会话默认 7 天，AUTH_SESSION_TTL 可设置 1m–720h。
+
+接口和会话细节见 [认证模块说明](backend/internal/auth/README.md)。
+
+## 用户序号与网站统计
+
+账号菜单展示“第 xxx 位注册用户”，编号在首次创建账号时保存；后续登录或修改 GitHub 用户名不会改变。已有账号通过 `00007_registration_numbers_and_site_statistics.sql` 按注册时间补号。注册编号与累计注册人数事务更新，并发注册不重号，失败注册不占号；删除账号不会复用编号或减少累计注册人数。
+
+每个页面底部公开展示累计访问次数与注册人数。每次打开或刷新网站计一次，Next.js 站内切换页面不重复计数；网络重试及开发模式重复效果通过同一个随机访问 ID 去重。访问从本功能启用后开始累计，无法恢复历史未采集访问；统计的是次数，不是独立人数。不保存访客 IP 或账号关联信息。统计故障不影响浏览，底部提供重试。
+
+升级先停止旧 Go，运行 `make db-migrate` 后启动新 Go 并重启 Next.js。生产环境代理配置同样在构建前设置 `API_BASE_URL`。接口：`GET /api/stats` 查询统计，`POST /api/stats/visits` 上报访问。具体口径、持久化和测试见 [统计模块说明](backend/internal/statistics/README.md)。
+
+## 项目数据接口与同步
 
 - `GET /healthz`：进程存活。
 - `GET /readyz`：PostgreSQL 和 Redis 依赖检查。
 - `GET /api/v1/projects`：项目按 Star 数降序、同分按 id 升序返回，空 Star 值排最后；包含 `unavailable`、`dataAvailable` 和 `syncedAt`。
+- `GET /api/v1/trending?period=daily`：GitHub Trending 官网对应周期的前 15 个项目，支持 daily / weekly / monthly，保留官网排序及增长量，不分页；官网不足 15 个时按实际展示。
 - `make sync`：立即同步一次并退出；部分同步失败时以非零状态退出，已成功的数据仍写入数据库。
+- `make sync-stars`：立即同步一次已有项目的官方 Star 历史并计算增长量；与元数据同步使用独立互斥锁。
+- `make sync-trending`：立即刷新官网三个周期的前 15 个项目，并通过官方仓库 API 补齐、保存项目资料。
 - `make import-projects`：按 Star 数降序发现最多 1000 个公开、非 Fork、至少 10000 Star 的仓库，再逐个获取完整详情并入库；需要配置 GitHub Token。
 
-定时同步在 Go 启动时及默认每小时执行，仅更新数据库中已有仓库的 GitHub 元数据，不自动扩增项目；使用独立导入命令发现和新增仓库。项目表为空时返回空项目列表，同步不请求 GitHub。
+项目元数据定时同步在 Go 启动时及默认每小时执行，只刷新已有项目；手动导入命令与下述官网 Trending 同步负责发现、补齐新项目。项目表为空时元数据任务不请求 GitHub，Trending 可独立获取官网榜单。
+
+Trending 在启动时优先获取官网的三个周期榜单，之后按 SYNC_INTERVAL 更新。每个周期仅保留官网前 15 个，排名及增长量直接来自网页；项目资料通过官方 API 补齐并事务导入，继续保留原有应用 id 与收藏。榜单使用独立 Redis 键和进程内快照，更新失败保留上次成功结果；查询请求不等待 GitHub。页面没有项目分页，尚未获取或最近获取失败时每 30 秒刷新可见页面。GitHub 网页结构改变或连接失败时提示更新失败，不回退为站内项目增长榜。
+
+Star 历史与增长统计表保留为独立数据能力，可通过 make sync-stars 手动采集最近六周并计算 1/7/30 日窗口，使用官方 stargazers/history 接口（2026-03-10）。当前 Trending 页面不读取这些统计来替代官网榜单，也不自动同步全库 Star 历史。
 
 批量导入默认将新项目归为“未分类”，description 留空，github_description 保存 GitHub 原始简介。按 GitHub 数字 ID 去重，保留已有 id、分类及中文简介；路径被另一个 GitHub ID 复用时拒绝覆盖。导入与同步共用 PostgreSQL 互斥锁，逐个项目事务写入，每 25 个项目使列表缓存失效。
 

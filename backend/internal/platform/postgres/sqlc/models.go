@@ -56,3 +56,61 @@ type Project struct {
 	SyncAttemptedAt  pgtype.Timestamptz
 	SyncFailed       bool
 }
+
+// Weekly star history from the official GitHub stargazers/history API
+type ProjectStarHistory struct {
+	// Stable application project identifier
+	ProjectID string
+	// API week value, preserved as a Unix timestamp in seconds; provider day boundaries are not guaranteed to align with UTC
+	WeekStart int64
+	// API total value: stars created during this week, not cumulative repository stars
+	WeeklyTotal int64
+	// API days array: seven nonnegative counts from Sunday through Saturday
+	DailyCounts []int64
+	// Time this weekly record was last fetched successfully; refresh by replacement, not addition
+	FetchedAt pgtype.Timestamptz
+}
+
+// Derived growth totals for the collected project pool, not official GitHub Trending rankings
+type ProjectTrendingStat struct {
+	// Stable application project identifier
+	ProjectID string
+	// Stars created in the latest provider calendar day; NULL means unavailable, zero means confirmed no growth
+	StarsToday pgtype.Int8
+	// Stars created across the latest seven provider calendar days, including the current day
+	Stars7d pgtype.Int8
+	// Stars created across the latest thirty provider calendar days, including the current day
+	Stars30d pgtype.Int8
+	// Last successful calculation time; NULL before the first successful calculation
+	CalculatedAt pgtype.Timestamptz
+	// Most recent star-history synchronization attempt time
+	SyncAttemptedAt pgtype.Timestamptz
+	// Whether the most recent attempt failed; failures must preserve previously successful totals
+	SyncFailed bool
+}
+
+// Durable cumulative totals; registration count is not reduced when accounts are removed
+type SiteCounter struct {
+	Name  string
+	Value int64
+}
+
+// One random ID per browser document load, for idempotent visit counting; contains no user IDs or IP addresses
+type SiteVisit struct {
+	ID        pgtype.UUID
+	VisitedAt pgtype.Timestamptz
+}
+
+// GitDaily accounts identified by stable GitHub numeric IDs; OAuth tokens are not persisted
+type User struct {
+	ID          pgtype.UUID
+	GithubID    int64
+	GithubLogin string
+	DisplayName pgtype.Text
+	AvatarUrl   pgtype.Text
+	CreatedAt   pgtype.Timestamptz
+	UpdatedAt   pgtype.Timestamptz
+	LastLoginAt pgtype.Timestamptz
+	// Permanent registration ordinal, allocated transactionally only for a newly created account
+	RegistrationNumber int64
+}

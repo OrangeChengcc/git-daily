@@ -1,4 +1,4 @@
-.PHONY: dev dev-frontend dev-backend dev-web dev-api build build-frontend build-backend build-web build-api check deps-up deps-down deps-status docker-deps-up docker-deps-down db-init db-migrate db-seed sync import-projects generate generate-sql generate-api
+.PHONY: dev dev-frontend dev-backend dev-web dev-api build build-frontend build-backend build-web build-api check deps-up deps-down deps-status docker-deps-up docker-deps-down db-init db-migrate db-seed sync sync-stars sync-trending import-projects generate generate-sql generate-api
 
 dev: dev-frontend
 
@@ -55,6 +55,12 @@ db-seed:
 
 sync:
 	cd backend && go run ./cmd/api --sync-once
+
+sync-stars:
+	cd backend && go run ./cmd/api --sync-stars-once
+
+sync-trending:
+	cd backend && go run ./cmd/api --sync-trending-once
 
 import-projects:
 	cd backend && go run ./cmd/import-projects -limit 1000

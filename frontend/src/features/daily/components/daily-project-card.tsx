@@ -1,0 +1,51 @@
+import { useState, type CSSProperties } from "react";
+import Link from "next/link";
+import { Icon } from "@/components/ui/icon";
+import type { Project } from "@/features/projects/types";
+import { projectDetailHref } from "@/features/projects/links";
+
+const compactNumber = new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 });
+
+export function DailyProjectCard({ project, className, inactive = false, onAnimationEnd }: {
+  project: Project;
+  className?: string;
+  inactive?: boolean;
+  onAnimationEnd?: () => void;
+}) {
+  const [avatarFailed, setAvatarFailed] = useState(false);
+  const path = project.fullName || project.id;
+  let avatar: string | undefined;
+  try {
+    const url = new URL(project.owner?.avatarUrl || "");
+    if (url.protocol === "https:" && url.hostname === "avatars.githubusercontent.com") avatar = url.href;
+  } catch { /* Show the project's initials if an avatar is unavailable. */ }
+
+  return <article
+    className={`daily-card${className ? ` ${className}` : ""}`}
+    style={{ "--repo-bg": project.background, "--repo-fg": project.foreground } as CSSProperties}
+    aria-hidden={inactive || undefined}
+    inert={inactive}
+    onAnimationEnd={event => { if (event.target === event.currentTarget) onAnimationEnd?.(); }}
+  >
+    <div className="daily-card-top">
+      <Link className="repo-icon" href={projectDetailHref(path)} prefetch={false} aria-label={`查看 ${project.displayName} 项目详情`}>
+        {project.letter}
+        {avatar && !avatarFailed && <img src={avatar} alt="" width="42" height="42" referrerPolicy="no-referrer" draggable={false} onError={() => setAvatarFailed(true)} />}
+      </Link>
+      <span className="daily-category">{project.category}</span>
+    </div>
+    <h2 className="daily-card-title"><Link href={projectDetailHref(path)} prefetch={false}>{project.displayName}</Link></h2>
+    <p className="daily-owner">{path}</p>
+    <p className="daily-description">{project.description || project.githubDescription || "这个项目还没有填写介绍，前往 GitHub 了解更多。"}</p>
+    <div className="daily-topics" aria-label="项目标签">
+      {(project.topics || []).slice(0, 3).map(topic => <span key={topic}>{topic}</span>)}
+    </div>
+    <div className="daily-card-bottom">
+      <div className="daily-stats">
+        <span>{project.language}</span>
+        <span aria-label={project.stars === null ? "Star 数据不可用" : `${project.stars.toLocaleString()} Star`}><Icon name="star" />{project.stars === null ? "—" : compactNumber.format(project.stars)}</span>
+      </div>
+      <a href={`https://github.com/${path}`} target="_blank" rel="noopener noreferrer" aria-label={`在 GitHub 打开 ${project.displayName}`}>GitHub<Icon name="arrow" /></a>
+    </div>
+  </article>;
+}

@@ -1,12 +1,15 @@
 import { useId, useState, type CSSProperties } from "react";
+import Link from "next/link";
 import { Icon } from "@/components/ui/icon";
 import type { Project } from "@/features/projects/types";
+import { projectDetailHref } from "@/features/projects/links";
 
 interface ProjectCardProps {
   project: Project;
   now: number;
   saved: boolean;
   onToggleSaved: (id: string) => void;
+  growth?: { count: number; label: string };
 }
 
 const compactNumber = new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 });
@@ -41,7 +44,7 @@ function safeHttps(value?: string | null, hostname?: string) {
   } catch { return undefined; }
 }
 
-export function ProjectCard({ project, now, saved, onToggleSaved }: ProjectCardProps) {
+export function ProjectCard({ project, now, saved, onToggleSaved, growth }: ProjectCardProps) {
   const [expanded, setExpanded] = useState(false);
   const [avatarFailed, setAvatarFailed] = useState(false);
   const detailId = useId();
@@ -56,14 +59,14 @@ export function ProjectCard({ project, now, saved, onToggleSaved }: ProjectCardP
   return (
     <article className="project-entry">
       <div className="project">
-        <div className="repo-icon" aria-hidden="true" style={iconStyle}>
+        <Link className="repo-icon" href={projectDetailHref(repositoryPath)} prefetch={false} aria-label={`查看 ${project.displayName} 项目详情`} style={iconStyle}>
           {project.letter}
           {avatar && !avatarFailed && <img src={avatar} alt="" width="42" height="42" loading="lazy" referrerPolicy="no-referrer" onError={() => setAvatarFailed(true)} />}
-        </div>
+        </Link>
         <div className="project-main">
-          <a className="project-name" href={repositoryURL} target="_blank" rel="noopener noreferrer" aria-label={`在 GitHub 打开 ${project.displayName}`}>
+          <Link className="project-name" href={projectDetailHref(repositoryPath)} prefetch={false} aria-label={`查看 ${project.displayName} 项目详情`}>
             {project.displayName}<Icon name="arrow" />
-          </a>
+          </Link>
           <p className="project-description">{project.description}</p>
         </div>
         <div className="project-stats">
@@ -71,9 +74,11 @@ export function ProjectCard({ project, now, saved, onToggleSaved }: ProjectCardP
           <span className="stars" aria-label={project.stars === null ? "Star 数据不可用" : `${project.stars.toLocaleString("en-US")} Star`} title={project.stars === null ? "数据不可用" : `${project.stars.toLocaleString("en-US")} Star`}>
             <Icon name="star" />{project.stars === null ? "—" : compactNumber.format(project.stars)}
           </span>
-          <span className={`push-age ${age.tone}`} title={project.pushedAt ? `最近推送于 ${dateLabel(project.pushedAt)}` : "推送时间不可用"} aria-label={project.pushedAt ? `最近推送于 ${dateLabel(project.pushedAt)}` : "推送时间不可用"}>
+          {growth ? <span className="push-age recent project-growth" title={`${growth.label} ${growth.count.toLocaleString("en-US")} Star`} aria-label={`${growth.label} ${growth.count.toLocaleString("en-US")} Star`}>
+            <Icon name="star" />+{compactNumber.format(growth.count)}
+          </span> : <span className={`push-age ${age.tone}`} title={project.pushedAt ? `最近推送于 ${dateLabel(project.pushedAt)}` : "推送时间不可用"} aria-label={project.pushedAt ? `最近推送于 ${dateLabel(project.pushedAt)}` : "推送时间不可用"}>
             <Icon name="clock" />{age.label}
-          </span>
+          </span>}
         </div>
         <button type="button" className="detail-toggle" aria-label={`${expanded ? "收起" : "展开"} ${project.displayName} 详情`} aria-expanded={expanded} aria-controls={detailId} onClick={() => setExpanded(!expanded)}><Icon name="chevron" /></button>
         <button type="button" className="bookmark" data-save={project.id} aria-label={`${saved ? "取消收藏" : "收藏"} ${project.displayName}`} aria-pressed={saved} onClick={() => onToggleSaved(project.id)}><Icon name="bookmark" /></button>
@@ -92,7 +97,7 @@ export function ProjectCard({ project, now, saved, onToggleSaved }: ProjectCardP
             <div><dt>未关闭 Issue / PR</dt><dd>{project.openIssues?.toLocaleString("en-US") ?? "—"}</dd></div>
           </dl>
           {!!project.topics?.length && <div className="detail-topics">{project.topics.map(topic => <span className="topic" key={topic}>{topic}</span>)}</div>}
-          <div className="detail-links">{homepage && <a href={homepage} target="_blank" rel="noopener noreferrer">官网</a>}{project.archived && <span>已归档</span>}<span className="detail-updated">更新于 {dateLabel(project.updatedAt)}</span></div>
+          <div className="detail-links"><a href={repositoryURL} target="_blank" rel="noopener noreferrer">GitHub</a>{homepage && <a href={homepage} target="_blank" rel="noopener noreferrer">官网</a>}{project.archived && <span>已归档</span>}<span className="detail-updated">更新于 {dateLabel(project.updatedAt)}</span></div>
         </> : <p className="detail-description">GitHub 数据暂时无法获取，请稍后刷新。</p>}
       </section>
     </article>

@@ -9,6 +9,9 @@ Next.js 在服务端通过 HTTP 调用 Go，Go 提供项目与分类数据。前
                                             └─ 缓存未命中/不可用 → PostgreSQL
 
 Go 启动/每小时 → GitHub API → PostgreSQL 更新元数据 → Redis 缓存失效
+Go 启动/周期任务 → GitHub Trending 网页各周期前 15 → 官方仓库 API 补齐资料 → PostgreSQL 项目 + Redis 榜单快照
+Trending 页面 → Next.js → Go /api/v1/trending → 官网榜单快照（Redis / 进程内）
+make sync-stars → GitHub Star History API → PostgreSQL 周历史与增长统计（独立于 Trending 排名）
 Go 导入命令 → GitHub Search 按 Star 发现仓库 → 逐仓库 GET 完整详情 → PostgreSQL 去重入库
 ```
 
@@ -25,12 +28,13 @@ Go 查询接口不等待 GitHub。前端不再保存精选清单、分类定义�
 ## 同步与故障行为
 
 - Go 启动时异步同步一次，之后默认每小时执行；`SYNC_INTERVAL` 可配置，手动使用 `make sync`。
-- 定时同步仅更新已有仓库；手动 make import-projects 按 Star 发现和导入最多 1000 个仓库。空表时接口返回空项目列表，定时同步不请求 GitHub。
+- 项目元数据定时任务只刷新已有仓库；手动 make import-projects 按 Star 发现和导入最多 1000 个仓库。空表时该任务不请求 GitHub；官网 Trending 任务独立获取榜单并补齐对应仓库资料。
 - 单次 GitHub 请求超时 10 秒，同步轮次上限 30 分钟；顺序处理，优先未尝试或最久未尝试的项目。明确限流时停止本轮，不批量标记未处理项目失败。
 - 导入需要配置 GitHub Token，搜索公开、非 Fork、至少 10000 Star 的项目，保留已归档仓库。默认两个并发详情请求、全局 300 毫秒请求间隔；失败重试与限流等待由导入命令处理。
 - 搜索结果仅用于发现，入库数据来自逐仓库 GET 的完整元数据；按 GitHub ID 去重，原 id、分类与中文简介保留，新项目统一为“未分类”，description 留空。路径复用冲突拒绝覆盖。
 - 搜索页、所选详情字段与导入摘要保存在被忽略的 backend/.local/import-high-stars；同目录重跑可续传，重新获取最新数据时使用新 checkpoint 目录。
 - 多实例使用 PostgreSQL advisory lock，持有连接直至该轮结束。进程退出后连接释放锁。
+- 互斥锁按数据库 schema 隔离，元数据导入/同步与 Star 历史同步使用不同锁；临时集成测试 schema 不阻塞本机运行中的服务。
 - GitHub 失败时只标记同步失败，不清空已有元数据；接口通过 `unavailable` 提示，仍返回历史成功数据。
 - 对已录入但尚未同步的项目，返回数据库中的展示文案，stars 为 null、dataAvailable 为 false。
 - Redis 查询缓存默认 1 分钟，每条同步结果写入后推进缓存版本。并发旧查询只能回填旧版本 key；Redis 不可用时回退 PostgreSQL。
@@ -41,11 +45,37 @@ Go 查询接口不等待 GitHub。前端不再保存精选清单、分类定义�
 
 Go 加载工作目录的 `.env`，已有进程环境变量优先。GitHub Token 仅来自 `GITHUB_TOKEN` 或显式 `GITHUB_TOKEN_FILE`；已移除个人电脑默认 Token 文件路径。HTTP 请求不跟随上游重定向，避免凭据转发。
 
+## GitHub Trending 官网榜单
+
+页面只显示 GitHub 官网 `https://github.com/trending?since=daily|weekly|monthly` 各周期前 15 项；官网不足 15 项时按实际数量。github/trending.go 解析公开网页中的 article.Box-row、仓库标题链接和增长量 span，保留原顺序，不按 Star 或站内增长量重排。网页请求不携带 GitHub API 凭据，可单独配置 GITHUB_WEB_PROXY；未配置时使用标准 HTTP 代理环境变量。
+
+official_trending.go 在启动和 SYNC_INTERVAL 周期任务中读取三个官网榜单，对去重后的仓库以 300 毫秒间隔调用官方仓库 API 补齐资料。导入复用稳定应用 id、分类、中文介绍，新仓库归入未分类，收藏仍可在发现页查询。使用专用榜单互斥锁，并在资料导入期间持有原元数据同步锁；首次榜单刷新完成后再启动全库元数据后台任务，避免初始榜单等待全库同步。
+
+每个周期的完整结果发布为不可变的进程内快照，并写入 `gitdaily:trending:official:v1:{period}` Redis 键。缓存不设过期以保留上次成功结果，接口依据更新时间与最近失败状态标记 unavailable；Redis 故障时已有进程内快照仍可读。网页结构改变、上游失败或资料补齐不完整时不覆盖旧榜单。正常更新按 SYNC_INTERVAL，失败最多五分钟后重试，明确 API 限流时按 RetryAt 恢复。
+
+GET /api/v1/trending 只读取快照；period 接受 daily/weekly/monthly，默认 daily，无效周期返回 400。返回最多 15 个项目，page 固定 1、pageSize 固定 15、total 为实际数量，不支持分页；未获取到该周期时返回空数组与 unavailable=true，不回退到全库项目。Next.js 服务端校验响应并合并展示配置，浏览器不持有凭据、不使用演示数据。页面沿用标题区域高度、主题与本地收藏；尚未同步或刷新失败时每 30 秒刷新可见页面。
+
+00005 的 project_star_history 和 project_trending_stats 保留为独立历史能力，make sync-stars 使用官方 stargazers/history（2026-03-10）读取最近六周并计算 1/7/30 日窗口。日桶以 week 时间戳为锚点；缺失历史不当作零，仓库创建前可补零，周历史和统计事务覆盖写入，失败保留成功值。当前页面的排名与增长量均来自官网，不使用此统计重新排列官网项目，也不启动全库 Star 历史定时同步。
+
 本机开发复用原 PostgreSQL 5432 和 Redis 6379。项目数据位于独立 gitdaily 数据库，Redis 使用 DB 0 和项目键前缀。make deps-up/status 仅检查共享服务，deps-down 不停止共享服务。旧项目实例 15432/16379 已停止，旧数据与 dump 保留在 backend/.local 供回退。Go 监听 8080，前端监听 8766。Next.js 使用服务端变量 `API_BASE_URL`，不需要浏览器跨域请求。`/healthz` 检查进程；`/readyz` 检查 PostgreSQL 和 Redis，Redis 故障时 readiness 返回 503，但项目查询仍可从数据库读取。
 
 ## 尚未加入
 
-用户登录、跨设备收藏、项目管理后台、AI 中文总结和更大规模的任务队列尚未实现。本地收藏与主题沿用原有 localStorage 行为。项目发现与导入通过手动 Go 命令提供，定时任务仅负责刷新已入库项目。
+跨设备收藏、项目管理后台、AI 中文总结和更大规模的任务队列尚未实现。本地收藏与主题沿用原有 localStorage 行为。项目发现与导入通过手动 Go 命令提供，定时任务仅负责刷新已入库项目。
+
+## 用户登录
+
+00007 在 users 增加固定 registration_number 并按已有注册时间补号。首次创建新账号时对 registrations 计数行加事务锁，再次检查 GitHub ID，将序号分配、用户插入和累计注册更新一并提交，失败回滚。已注册用户直接更新资料，不推进注册序号。累计注册数不因未来删除账号而减少。
+
+Next.js 将 /api/auth/* 同源代理到 Go，浏览器不跨域读取 API。Go 使用 GitHub OAuth Authorization Code + PKCE，state 与 HttpOnly 浏览器 Cookie 绑定，Redis GETDEL 原子消费 10 分钟有效的登录流程，拒绝跨浏览器回调与重放。成功后读取 GitHub /user，按 github_id 在 users 表 upsert，创建固定有效期的 Redis 会话；GitHub Access Token 仅用于当次获取资料，不持久化，也不返回浏览器。
+
+00006 新增 users，内部 UUID 与 GitHub 数字 ID 分开。昵称、头像允许为空，created_at 保留首次注册时间，每次登录更新资料、updated_at 和 last_login_at。会话通过 Cookie 中的随机令牌识别，Redis 键只包含 SHA-256 哈希，默认 7 天过期。HTTPS 自动使用 Secure 与 __Host- Cookie；SameSite=Lax 允许 GitHub 顶层导航回调。退出通过 POST 校验配置的 Origin，删除当前会话并清除 Cookie。不存在有效会话时 /me 返回 user:null，依赖故障返回 503 并保留 Cookie 供重试。
+
+前端根布局提供 AuthProvider，各页面导航复用 AuthMenu，/login 展示登录、取消授权、流程过期和服务异常状态。登录成功返回校验过的站内路径；公开项目浏览不需要登录。本地收藏保持现有行为。配置、Redis 命名空间与测试方式见 backend/internal/auth/README.md。
+
+## 网站统计
+
+根布局 StatisticsProvider 为每个新浏览器文档生成一个随机 UUID，首次挂载后通过同源 POST /api/stats/visits 上报。站内切页复用根布局，不重复上报；刷新会生成新 ID。site_visits 主键去重和 visits 计数更新在同一 SQL 中执行，重试不重复计数。记录只含随机 ID 和服务端时间，不关联用户或 IP。GET /api/stats 只读累计访问与注册计数，所有现有页面通过 SiteFooter 展示；数据库不可用时提示暂不可用。口径与限制见 backend/internal/statistics/README.md。
 
 ## 字段范围变更
 

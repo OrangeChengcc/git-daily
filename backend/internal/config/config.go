@@ -13,14 +13,20 @@ import (
 )
 
 type Config struct {
-	HTTPAddr      string
-	DatabaseURL   string
-	RedisAddr     string
-	RedisPassword string
-	GitHubToken   string
-	GitHubAPIURL  string
-	SyncInterval  time.Duration
-	CacheTTL      time.Duration
+	HTTPAddr                string
+	DatabaseURL             string
+	RedisAddr               string
+	RedisPassword           string
+	GitHubToken             string
+	GitHubAPIURL            string
+	GitHubWebProxy          string
+	SyncInterval            time.Duration
+	CacheTTL                time.Duration
+	GitHubOAuthClientID     string
+	GitHubOAuthClientSecret string
+	GitHubOAuthCallbackURL  string
+	AppBaseURL              string
+	AuthSessionTTL          time.Duration
 }
 
 func Load() (Config, error) {
@@ -29,15 +35,34 @@ func Load() (Config, error) {
 		return Config{}, fmt.Errorf("read .env: %w", err)
 	}
 	cfg := Config{
-		HTTPAddr:      value("HTTP_ADDR", "127.0.0.1:8080"),
-		DatabaseURL:   value("DATABASE_URL", "postgres://gitdaily:gitdaily_dev@127.0.0.1:5432/gitdaily?sslmode=disable"),
-		RedisAddr:     value("REDIS_ADDR", "127.0.0.1:6379"),
-		RedisPassword: os.Getenv("REDIS_PASSWORD"),
-		GitHubToken:   strings.TrimSpace(os.Getenv("GITHUB_TOKEN")),
-		GitHubAPIURL:  value("GITHUB_API_URL", "https://api.github.com"),
+		HTTPAddr:                value("HTTP_ADDR", "127.0.0.1:8080"),
+		DatabaseURL:             value("DATABASE_URL", "postgres://gitdaily:gitdaily_dev@127.0.0.1:5432/gitdaily?sslmode=disable"),
+		RedisAddr:               value("REDIS_ADDR", "127.0.0.1:6379"),
+		RedisPassword:           os.Getenv("REDIS_PASSWORD"),
+		GitHubToken:             strings.TrimSpace(os.Getenv("GITHUB_TOKEN")),
+		GitHubAPIURL:            value("GITHUB_API_URL", "https://api.github.com"),
+		GitHubWebProxy:          strings.TrimSpace(os.Getenv("GITHUB_WEB_PROXY")),
+		GitHubOAuthClientID:     strings.TrimSpace(os.Getenv("GITHUB_OAUTH_CLIENT_ID")),
+		GitHubOAuthClientSecret: strings.TrimSpace(os.Getenv("GITHUB_OAUTH_CLIENT_SECRET")),
+		AppBaseURL:              strings.TrimRight(value("APP_BASE_URL", "http://127.0.0.1:8766"), "/"),
+	}
+	cfg.GitHubOAuthCallbackURL = value("GITHUB_OAUTH_CALLBACK_URL", cfg.AppBaseURL+"/api/auth/github/callback")
+	if err := cfg.validateAuth(); err != nil {
+		return Config{}, err
+	}
+	var err error
+	cfg.AuthSessionTTL, err = duration("AUTH_SESSION_TTL", "168h")
+	if err != nil || cfg.AuthSessionTTL < time.Minute || cfg.AuthSessionTTL > 30*24*time.Hour {
+		return Config{}, fmt.Errorf("AUTH_SESSION_TTL must be between 1m and 720h")
 	}
 	if _, _, err := net.SplitHostPort(cfg.HTTPAddr); err != nil {
 		return Config{}, fmt.Errorf("HTTP_ADDR must be host:port")
+	}
+	if cfg.GitHubWebProxy != "" {
+		proxy, err := url.Parse(cfg.GitHubWebProxy)
+		if err != nil || proxy.Host == "" || (proxy.Scheme != "http" && proxy.Scheme != "https" && proxy.Scheme != "socks5") {
+			return Config{}, fmt.Errorf("GITHUB_WEB_PROXY must be an HTTP(S) or SOCKS5 proxy URL")
+		}
 	}
 	if _, _, err := net.SplitHostPort(cfg.RedisAddr); err != nil {
 		return Config{}, fmt.Errorf("REDIS_ADDR must be host:port")
@@ -82,4 +107,23 @@ func duration(key, fallback string) (time.Duration, error) {
 		return 0, fmt.Errorf("%s must be a positive duration", key)
 	}
 	return d, nil
+}
+
+func (c Config) validateAuth() error {
+	if (c.GitHubOAuthClientID == "") != (c.GitHubOAuthClientSecret == "") {
+		return fmt.Errorf("configure both GITHUB_OAUTH_CLIENT_ID and GITHUB_OAUTH_CLIENT_SECRET")
+	}
+	app, err := url.Parse(c.AppBaseURL)
+	if err != nil || app.Hostname() == "" || app.User != nil || app.Path != "" || app.RawQuery != "" || app.Fragment != "" || app.ForceQuery {
+		return fmt.Errorf("APP_BASE_URL must be an origin without a path, credentials, query or fragment")
+	}
+	if app.Scheme != "https" && !(app.Scheme == "http" && (app.Hostname() == "localhost" || app.Hostname() == "127.0.0.1" || app.Hostname() == "::1")) {
+		return fmt.Errorf("APP_BASE_URL must use HTTPS except for localhost development")
+	}
+	callback, err := url.Parse(c.GitHubOAuthCallbackURL)
+	if err != nil || callback.User != nil || callback.Scheme != app.Scheme || callback.Host != app.Host ||
+		callback.Path != "/api/auth/github/callback" || callback.RawPath != "" || callback.RawQuery != "" || callback.Fragment != "" || callback.ForceQuery {
+		return fmt.Errorf("GITHUB_OAUTH_CALLBACK_URL must equal APP_BASE_URL + /api/auth/github/callback")
+	}
+	return nil
 }

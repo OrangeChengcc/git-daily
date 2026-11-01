@@ -121,12 +121,16 @@ func (c *Client) GetRepository(ctx context.Context, id string) (Repository, erro
 }
 
 func (c *Client) getJSON(ctx context.Context, path string, result any, maxBytes int64) error {
+	return c.getJSONVersion(ctx, path, result, maxBytes, "2022-11-28")
+}
+
+func (c *Client) getJSONVersion(ctx context.Context, path string, result any, maxBytes int64, version string) error {
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, c.baseURL+path, nil)
 	if err != nil {
 		return fmt.Errorf("create GitHub request")
 	}
 	request.Header.Set("Accept", "application/vnd.github+json")
-	request.Header.Set("X-GitHub-Api-Version", "2022-11-28")
+	request.Header.Set("X-GitHub-Api-Version", version)
 	request.Header.Set("User-Agent", "GitDaily")
 	if c.token != "" {
 		request.Header.Set("Authorization", "Bearer "+c.token)

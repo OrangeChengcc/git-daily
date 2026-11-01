@@ -1,6 +1,8 @@
 import type { Metadata, Viewport } from "next";
 import localFont from "next/font/local";
 import type { ReactNode } from "react";
+import { AuthProvider } from "@/features/auth/auth-provider";
+import { StatisticsProvider } from "@/features/statistics/statistics-provider";
 import "./site.css";
 
 const geist = localFont({
@@ -24,7 +26,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html lang="zh-CN" className={geist.variable} suppressHydrationWarning>
       <head><script dangerouslySetInnerHTML={{ __html: themeScript }} /></head>
-      <body>{children}</body>
+      <body><StatisticsProvider><AuthProvider>{children}</AuthProvider></StatisticsProvider></body>
     </html>
   );
 }
