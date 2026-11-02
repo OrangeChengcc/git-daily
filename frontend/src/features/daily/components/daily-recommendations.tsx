@@ -1,12 +1,13 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { BrandMark } from "@/components/ui/brand-mark";
+import { useEffect, useRef, useState } from "react";
 import { Icon } from "@/components/ui/icon";
 import { ThemeToggle } from "@/components/ui/theme-toggle";
 import { SiteFooter } from "@/components/ui/site-footer";
 import { AuthMenu } from "@/features/auth/components/auth-menu";
-import { usePersistentValue } from "@/hooks/use-persistent-value";
+import { useFavorites } from "@/features/favorites/favorites-provider";
 import type { Project } from "@/features/projects/types";
 import { DailyProjectCard } from "./daily-project-card";
 
@@ -24,13 +25,7 @@ export function DailyRecommendations({ projects, date, unavailable, backendUnava
   const transitionTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [message, setMessage] = useState("");
-  const [savedSnapshot, writeSaved] = usePersistentValue("gitdaily-saved", "[]");
-  const saved = useMemo(() => {
-    try {
-      const ids: unknown = JSON.parse(savedSnapshot ?? "[]");
-      return new Set<string>(Array.isArray(ids) ? ids.filter((id): id is string => typeof id === "string") : []);
-    } catch { return new Set<string>(); }
-  }, [savedSnapshot]);
+  const { saved, toggle } = useFavorites();
 
   useEffect(() => () => {
     if (transitionTimer.current) clearTimeout(transitionTimer.current);
@@ -58,25 +53,22 @@ export function DailyRecommendations({ projects, date, unavailable, backendUnava
   const current = projects[index];
   const isSaved = current ? saved.has(current.id) : false;
 
-  function toggleSaved() {
+  async function toggleSaved() {
     if (!current || transitionLock.current) return;
-    const next = new Set(saved);
-    if (next.has(current.id)) next.delete(current.id); else next.add(current.id);
-    const persisted = writeSaved(JSON.stringify([...next]));
-    setMessage(persisted ? (isSaved ? "已取消收藏" : "已收藏") : "收藏仅本次浏览有效");
+    if (!await toggle(current.id)) return;
+    setMessage(isSaved ? "已取消收藏" : "已收藏");
     if (toastTimer.current) clearTimeout(toastTimer.current);
     toastTimer.current = setTimeout(() => setMessage(""), 1800);
   }
 
   return <>
     <header className="header-wrap"><div className="header shell">
-      <Link className="brand" href="/" prefetch={false} aria-label="GitDaily 首页">GitDaily</Link>
+      <Link className="brand" href="/daily" prefetch={false} aria-label="GitDaily 首页"><BrandMark /></Link>
       <div className="header-right"><nav className="nav" aria-label="主导航">
-        <Link className="nav-button" href="/" prefetch={false}>发现</Link>
-        <Link className="nav-button" href="/search">搜索</Link>
         <Link className="nav-button active" href="/daily" aria-current="page">每日推荐</Link>
+        <Link className="nav-button" href="/search">搜索</Link>
         <Link className="nav-button" href="/trending">Trending</Link>
-        <Link className="nav-button" href="/?view=saved" prefetch={false}>收藏 <span className="saved-count" hidden={!saved.size}>{saved.size}</span></Link>
+        <Link className="nav-button" href="/saved" prefetch={false}>收藏 <span className="saved-count" hidden={!saved.size}>{saved.size}</span></Link>
       </nav><AuthMenu /><ThemeToggle /></div>
     </div></header>
     <main className="shell daily-page">
@@ -99,7 +91,7 @@ export function DailyRecommendations({ projects, date, unavailable, backendUnava
             <div className="daily-control-item"><button type="button" className="daily-control next" aria-label="下一个项目" aria-controls="daily-deck" disabled={index === projects.length - 1 || !!transition} onClick={() => move("next")}><Icon name="chevron" /></button><span>下一个</span></div>
           </div>
           <p className="daily-caption">{index === projects.length - 1 ? "今天的推荐已看完，喜欢的项目记得收藏。" : "遇到喜欢的项目，收藏后慢慢探索。"}</p>
-        </> : <div className="empty daily-empty"><div className="empty-icon"><Icon name="search" /></div><h2>{backendUnavailable ? "暂时无法加载推荐" : "今日暂无推荐"}</h2><p>{backendUnavailable ? "项目服务暂时无法连接，请稍后重试。" : "暂时没有可推荐的项目，稍后再来看看。"}</p><Link href="/" prefetch={false}>返回发现</Link></div>}
+        </> : <div className="empty daily-empty"><div className="empty-icon"><Icon name="search" /></div><h2>{backendUnavailable ? "暂时无法加载推荐" : "今日暂无推荐"}</h2><p>{backendUnavailable ? "项目服务暂时无法连接，请稍后重试。" : "暂时没有可推荐的项目，稍后再来看看。"}</p><Link href="/trending" prefetch={false}>查看 Trending</Link></div>}
         {unavailable && !!projects.length && <p className="data-notice daily-notice" role="status">部分 GitHub 数据暂时无法更新，正在显示已保存的数据。</p>}
       </section>
     </main>

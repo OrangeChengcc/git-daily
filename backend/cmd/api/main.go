@@ -13,12 +13,15 @@ import (
 	"syscall"
 	"time"
 
+	"gitdaily/api/internal/ai"
 	"gitdaily/api/internal/auth"
 	"gitdaily/api/internal/config"
+	"gitdaily/api/internal/favorites"
 	"gitdaily/api/internal/github"
 	"gitdaily/api/internal/platform/postgres"
 	redisplatform "gitdaily/api/internal/platform/redis"
 	"gitdaily/api/internal/projects"
+	"gitdaily/api/internal/readme"
 	"gitdaily/api/internal/server"
 	"gitdaily/api/internal/statistics"
 )
@@ -50,7 +53,7 @@ func run(once, starOnce, trendingOnce bool) error {
 	}
 	defer pool.Close()
 	schemaCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
-	_, err = pool.Exec(schemaCtx, "SELECT 1 FROM projects p LEFT JOIN project_trending_stats s ON s.project_id = p.id LEFT JOIN project_star_history h ON h.project_id = p.id LIMIT 0")
+	_, err = pool.Exec(schemaCtx, "SELECT 1 FROM projects p LEFT JOIN project_trending_stats s ON s.project_id = p.id LEFT JOIN project_star_history h ON h.project_id = p.id LEFT JOIN user_favorites f ON f.project_id = p.id LEFT JOIN project_readmes r ON r.project_id = p.id LEFT JOIN project_readme_summaries rs ON rs.project_id = p.id LEFT JOIN project_readme_media rm ON rm.project_id = p.id LEFT JOIN project_readme_summary_jobs j ON j.project_id = p.id LIMIT 0")
 	cancel()
 	if err != nil {
 		return fmt.Errorf("database schema unavailable; run make db-init")
@@ -72,6 +75,13 @@ func run(once, starOnce, trendingOnce bool) error {
 		return err
 	}
 	official := projects.NewOfficialTrendingService(repository, client, webClient, redis, projectCache, cfg.SyncInterval)
+	readmeRepository := readme.NewRepository(pool)
+	var summarizer readme.Summarizer
+	if configured := ai.NewSummarizer(cfg.AIAPIURL, cfg.AIAPIKey, cfg.AIModel); configured != nil {
+		summarizer = configured
+	}
+	readmeService := readme.NewService(readmeRepository, client, summarizer, projectCache)
+	readmeHandler := readme.NewHandler(readmeRepository, repository)
 	if once {
 		return service.Sync(ctx)
 	}
@@ -82,7 +92,7 @@ func run(once, starOnce, trendingOnce bool) error {
 		return official.Sync(ctx)
 	}
 	userRepository := auth.NewRepository(pool)
-	statsRepository := statistics.NewRepository(pool)
+	statsRepository := statistics.NewRepository(pool, redis)
 	checkStatsCtx, checkStatsCancel := context.WithTimeout(ctx, 5*time.Second)
 	_, err = statsRepository.Get(checkStatsCtx)
 	checkStatsCancel()
@@ -92,19 +102,39 @@ func run(once, starOnce, trendingOnce bool) error {
 	stats := statistics.NewHandler(statsRepository, cfg.AppBaseURL)
 	if cfg.GitHubOAuthClientID != "" {
 		checkCtx, checkCancel := context.WithTimeout(ctx, 5*time.Second)
-		_, err := pool.Exec(checkCtx, "SELECT id FROM users LIMIT 0")
+		_, err := pool.Exec(checkCtx, "SELECT u.id FROM users u LEFT JOIN user_github_tokens t ON t.user_id = u.id LIMIT 0")
 		checkCancel()
 		if err != nil {
 			return fmt.Errorf("user schema unavailable; run make db-migrate")
 		}
 	}
-	login := auth.NewHandler(userRepository, auth.NewRedisStore(redis),
-		auth.NewGitHubOAuth(cfg.GitHubOAuthClientID, cfg.GitHubOAuthClientSecret, cfg.GitHubOAuthCallbackURL),
-		auth.Options{AppBaseURL: cfg.AppBaseURL, SessionTTL: cfg.AuthSessionTTL, Enabled: cfg.GitHubOAuthClientID != ""})
+	oauth, err := auth.NewGitHubOAuth(cfg.GitHubOAuthClientID, cfg.GitHubOAuthClientSecret, cfg.GitHubOAuthCallbackURL, cfg.GitHubOAuthProxy)
+	if err != nil {
+		return err
+	}
+	var tokenRepository auth.TokenStore
+	if cfg.GitHubOAuthClientID != "" {
+		if len(cfg.GitHubTokenEncryptionKey) != 32 {
+			return fmt.Errorf("GITHUB_TOKEN_ENCRYPTION_KEY is required when GitHub App login is enabled")
+		}
+		tokenRepository, err = auth.NewTokenRepository(pool, cfg.GitHubTokenEncryptionKey)
+		if err != nil {
+			return err
+		}
+	}
+	login := auth.NewHandlerWithTokenStore(userRepository, auth.NewRedisStore(redis), oauth, tokenRepository,
+		auth.Options{AppBaseURL: cfg.AppBaseURL, SessionTTL: cfg.AuthSessionTTL, Enabled: cfg.GitHubOAuthClientID != "", TrustedProxies: cfg.AuthTrustedProxies})
+	favoriteRepository := favorites.NewRepository(pool)
+	starClient, err := github.NewStarClient(cfg.GitHubAPIURL, cfg.GitHubOAuthProxy)
+	if err != nil {
+		return err
+	}
+	favoriteSync := favorites.NewSyncService(favoriteRepository, tokenRepository, oauth, starClient, repository, projectCache)
+	favoriteHandler := favorites.NewHandlerWithSync(favoriteRepository, favoriteSync, login, cfg.AppBaseURL)
 
 	workerCtx, stopWorker := context.WithCancel(ctx)
 	var workers sync.WaitGroup
-	workers.Add(2)
+	workers.Add(4)
 	initialTrendingDone := make(chan struct{})
 	go func() {
 		defer workers.Done()
@@ -116,13 +146,15 @@ func run(once, starOnce, trendingOnce bool) error {
 		service.RunScheduler(workerCtx, cfg.SyncInterval)
 	}()
 	go func() { defer workers.Done(); official.RunScheduler(workerCtx, initialTrendingDone) }()
+	go func() { defer workers.Done(); favoriteSync.RunScheduler(workerCtx, cfg.SyncInterval) }()
+	go func() { defer workers.Done(); readmeService.RunScheduler(workerCtx, cfg.SyncInterval) }()
 	defer func() { stopWorker(); workers.Wait() }()
 	router := server.NewRouter(service, official, func(ctx context.Context) error {
 		if err := pool.Ping(ctx); err != nil {
 			return err
 		}
 		return redis.Ping(ctx).Err()
-	}, login, stats)
+	}, login, favoriteHandler, readmeHandler, stats)
 	srv := &http.Server{
 		Addr: cfg.HTTPAddr, Handler: router,
 		ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second,

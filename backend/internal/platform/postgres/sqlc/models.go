@@ -57,6 +57,58 @@ type Project struct {
 	SyncFailed       bool
 }
 
+// Current README text snapshots used as the source for AI summaries; linked media is never downloaded here
+type ProjectReadme struct {
+	ProjectID    string
+	SourceUrl    string
+	CommitSha    pgtype.Text
+	ContentHash  string
+	Content      string
+	ContentBytes int32
+	Etag         pgtype.Text
+	FetchedAt    pgtype.Timestamptz
+	UpdatedAt    pgtype.Timestamptz
+}
+
+// External media URLs extracted from a README snapshot
+type ProjectReadmeMedium struct {
+	ProjectID   string
+	ReadmeHash  string
+	Position    int32
+	Kind        string
+	Url         string
+	AltText     pgtype.Text
+	Title       pgtype.Text
+	Recommended bool
+}
+
+type ProjectReadmeSummary struct {
+	ProjectID     string
+	ReadmeHash    string
+	Summary       pgtype.Text
+	Status        string
+	Model         pgtype.Text
+	PromptVersion pgtype.Text
+	Attempts      int32
+	LastError     pgtype.Text
+	GeneratedAt   pgtype.Timestamptz
+	UpdatedAt     pgtype.Timestamptz
+}
+
+// Idempotent, retryable AI summary work items
+type ProjectReadmeSummaryJob struct {
+	ID          int64
+	ProjectID   string
+	ReadmeHash  string
+	Status      string
+	Attempts    int32
+	AvailableAt pgtype.Timestamptz
+	LockedAt    pgtype.Timestamptz
+	LastError   pgtype.Text
+	CreatedAt   pgtype.Timestamptz
+	FinishedAt  pgtype.Timestamptz
+}
+
 // Weekly star history from the official GitHub stargazers/history API
 type ProjectStarHistory struct {
 	// Stable application project identifier
@@ -89,16 +141,11 @@ type ProjectTrendingStat struct {
 	SyncFailed bool
 }
 
-// Durable cumulative totals; registration count is not reduced when accounts are removed
-type SiteCounter struct {
-	Name  string
-	Value int64
-}
-
-// One random ID per browser document load, for idempotent visit counting; contains no user IDs or IP addresses
-type SiteVisit struct {
-	ID        pgtype.UUID
-	VisitedAt pgtype.Timestamptz
+// Daily new visits and registrations in Asia/Shanghai; contains no visit UUIDs or event timestamps
+type SiteDailyStatistic struct {
+	StatisticDate    pgtype.Date
+	NewVisits        int64
+	NewRegistrations int64
 }
 
 // GitDaily accounts identified by stable GitHub numeric IDs; OAuth tokens are not persisted
@@ -113,4 +160,25 @@ type User struct {
 	LastLoginAt pgtype.Timestamptz
 	// Permanent registration ordinal, allocated transactionally only for a newly created account
 	RegistrationNumber int64
+}
+
+// Projects saved by authenticated GitDaily users, ordered by creation time
+type UserFavorite struct {
+	UserID           pgtype.UUID
+	ProjectID        string
+	CreatedAt        pgtype.Timestamptz
+	GithubStarredAt  pgtype.Timestamptz
+	LastGithubSeenAt pgtype.Timestamptz
+}
+
+// Encrypted GitHub App user-to-server tokens; plaintext tokens never leave the backend
+type UserGithubToken struct {
+	UserID                pgtype.UUID
+	AccessToken           []byte
+	RefreshToken          []byte
+	AccessTokenExpiresAt  pgtype.Timestamptz
+	RefreshTokenExpiresAt pgtype.Timestamptz
+	Scopes                []string
+	UpdatedAt             pgtype.Timestamptz
+	RevokedAt             pgtype.Timestamptz
 }

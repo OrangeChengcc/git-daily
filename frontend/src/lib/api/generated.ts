@@ -30,7 +30,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** 每次浏览器打开或刷新页面上报一次，同一 visitId 的重试不重复计数 */
+        /** 每次浏览器打开或刷新上报一次，Redis 对 visitId 去重 24 小时，数据库仅存每日汇总 */
         post: operations["recordSiteVisit"];
         delete?: never;
         options?: never;
@@ -45,7 +45,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 发起 GitHub OAuth 登录，使用 state、浏览器绑定 Cookie 与 PKCE，不申请额外 scope */
+        /** 发起 GitHub App 用户授权，使用 state、浏览器绑定 Cookie 与 PKCE，申请 Star 列表读写权限 */
         get: operations["startGitHubLogin"];
         put?: never;
         post?: never;
@@ -157,6 +157,79 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{owner}/{repo}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 获取已收录项目、当前 README 文本与对应版本的 AI 总结
+         * @description 接受稳定项目 ID 或当前 GitHub 路径，不区分大小写。读取不触发 AI。媒体由浏览器直接加载外链。
+         */
+        get: operations["getProjectDetail"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{owner}/{repo}/readme-media": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 获取当前 README 中解析出的外部媒体链接，不下载媒体文件 */
+        get: operations["listProjectReadmeMedia"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/favorites": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 按收藏时间倒序获取当前用户的项目编号 */
+        get: operations["listMyFavorites"];
+        /** 收藏一个项目，需要登录并保持幂等 */
+        put: operations["addMyFavorite"];
+        post?: never;
+        /** 取消收藏，需要登录并保持幂等 */
+        delete: operations["removeMyFavorite"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/favorites/sync": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 从 GitHub Star 列表同步并完全对齐当前用户的收藏 */
+        post: operations["syncMyGitHubFavorites"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/trending": {
         parameters: {
             query?: never;
@@ -214,6 +287,27 @@ export interface components {
             user: components["schemas"]["User"] | null;
             loginEnabled: boolean;
         };
+        FavoritesResponse: {
+            /** @description 按收藏时间倒序，最新收藏在前 */
+            projectIds: string[];
+        };
+        FavoriteMutation: {
+            /** @description owner/repository 项目编号 */
+            projectId: string;
+        };
+        ReadmeMediaResponse: {
+            media: components["schemas"]["ReadmeMedia"][];
+        };
+        ReadmeMedia: {
+            position: number;
+            /** @enum {string} */
+            kind: "image" | "animation" | "video";
+            /** Format: uri */
+            url: string;
+            altText?: string;
+            title?: string;
+            recommended: boolean;
+        };
         Health: {
             /** @enum {string} */
             status: "ok" | "unavailable";
@@ -225,8 +319,32 @@ export interface components {
             login: string;
             avatarUrl: string;
         };
+        ProjectDetailResponse: {
+            project: components["schemas"]["Project"];
+            readme: {
+                /** @description 原始 Markdown；渲染前必须清理不安全 HTML 与 URL */
+                content: string;
+                /**
+                 * Format: uri
+                 * @description 固定到真实仓库 commit 的 GitHub README 地址
+                 */
+                sourceUrl: string;
+                commitSha?: string;
+                contentHash: string;
+                /** Format: date-time */
+                fetchedAt: string;
+            } | null;
+            summary: {
+                /** @enum {string} */
+                status: "pending" | "processing" | "ready" | "failed";
+                /** @description 仅在 ready 状态返回当前 README 版本的总结 */
+                text?: string;
+                /** Format: date-time */
+                generatedAt?: string;
+            } | null;
+        };
         Project: {
-            /** @description owner/repository，保持现有本地收藏标识兼容 */
+            /** @description owner/repository，作为稳定的项目收藏标识 */
             id: string;
             /** @description 中文短介绍，预留给 AI 总结，GitHub 同步不会覆盖 */
             description: string;
@@ -240,7 +358,7 @@ export interface components {
             githubId?: number;
             /** @description GitHub 仓库名称，也是项目展示名称；未获取时前端从仓库路径推导 */
             githubName?: string;
-            /** @description GitHub 当前仓库路径，应用 id 保持稳定以兼容收藏 */
+            /** @description GitHub 当前仓库路径，应用 id 保持稳定以兼容收藏关系 */
             fullName?: string;
             htmlUrl?: string;
             owner?: components["schemas"]["Owner"];
@@ -304,7 +422,29 @@ export interface components {
             unavailable: boolean;
         };
     };
-    responses: never;
+    responses: {
+        /** @description 发起登录每来源 10 次/分钟、全站 100 次/分钟；回调独立为每来源 30 次/分钟、全站 300 次/分钟。超限不消费授权流程或修改 Cookie */
+        LoginRateLimited: {
+            headers: {
+                /** @description 距离可重试的秒数，向上取整 */
+                "Retry-After"?: number;
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["Error"];
+            };
+        };
+        /** @description 限流存储暂不可用，停止登录，不消费授权流程或修改 Cookie */
+        LoginLimiterUnavailable: {
+            headers: {
+                "Retry-After"?: 5;
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["Error"];
+            };
+        };
+    };
     parameters: never;
     requestBodies: never;
     headers: never;
@@ -356,7 +496,7 @@ export interface operations {
                 "application/json": {
                     /**
                      * Format: uuid
-                     * @description 每个浏览器文档随机生成一次 UUID，站内切页和请求重试保持不变
+                     * @description 每个浏览器文档随机生成一次 UUID，站内切页和请求重试保持不变；仅在 Redis 保留 24 小时去重
                      */
                     visitId: string;
                 };
@@ -393,7 +533,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description 统计暂时不可用，可使用同一 visitId 重试 */
+            /** @description 数据库或 Redis 暂不可用，可使用同一 visitId 重试；跨存储故障可能漏计，去重键过期或丢失后可能重复计数 */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -423,6 +563,8 @@ export interface operations {
                 };
                 content?: never;
             };
+            429: components["responses"]["LoginRateLimited"];
+            503: components["responses"]["LoginLimiterUnavailable"];
         };
     };
     completeGitHubLogin: {
@@ -445,6 +587,8 @@ export interface operations {
                 };
                 content?: never;
             };
+            429: components["responses"]["LoginRateLimited"];
+            503: components["responses"]["LoginLimiterUnavailable"];
         };
     };
     getCurrentUser: {
@@ -583,6 +727,325 @@ export interface operations {
                 };
             };
             /** @description 持久化数据暂不可用 */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    getProjectDetail: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                owner: string;
+                repo: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 项目详情；README 尚未同步或总结尚未生成时相应字段为 null */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectDetailResponse"];
+                };
+            };
+            /** @description 项目编号无效 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description 项目尚未收录 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description 项目详情暂时不可用 */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    listProjectReadmeMedia: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                owner: string;
+                repo: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 当前 README 的图片、动图和视频外链 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReadmeMediaResponse"];
+                };
+            };
+            /** @description 项目编号无效 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description README 媒体暂时不可用 */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    listMyFavorites: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 当前用户收藏的项目编号，最新收藏在前 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FavoritesResponse"];
+                };
+            };
+            /** @description 需要登录 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description 收藏或登录服务暂时不可用 */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    addMyFavorite: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description 必须与 APP_BASE_URL 一致 */
+                Origin: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FavoriteMutation"];
+            };
+        };
+        responses: {
+            /** @description 收藏成功或已经收藏 */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 项目编号无效 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description 需要登录 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description 项目不存在 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description 收藏或登录服务暂时不可用 */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    removeMyFavorite: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description 必须与 APP_BASE_URL 一致 */
+                Origin: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FavoriteMutation"];
+            };
+        };
+        responses: {
+            /** @description 取消成功或本来就未收藏 */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 项目编号无效 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description 需要登录 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description 请求来源无效 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description 项目不存在 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description 收藏或登录服务暂时不可用 */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    syncMyGitHubFavorites: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description 必须与 APP_BASE_URL 一致 */
+                Origin: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 同步完成后的收藏编号，按 GitHub starred_at 倒序 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FavoritesResponse"];
+                };
+            };
+            /** @description 需要登录 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description 请求来源无效 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description 当前用户尚未完成 GitHub App 授权 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description GitHub 或收藏服务暂时不可用 */
             503: {
                 headers: {
                     [name: string]: unknown;

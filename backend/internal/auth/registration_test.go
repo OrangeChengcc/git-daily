@@ -114,7 +114,7 @@ func TestRegistrationNumbersIntegration(t *testing.T) {
 		}
 	}
 	var total int64
-	if err := pool.QueryRow(ctx, "SELECT value FROM site_counters WHERE name='registrations'").Scan(&total); err != nil || total != 10 {
+	if err := pool.QueryRow(ctx, "SELECT COALESCE(sum(new_registrations), 0)::bigint FROM site_daily_statistics").Scan(&total); err != nil || total != 10 {
 		t.Fatal("incorrect cumulative registrations", total, err)
 	}
 	// An insertion failure must roll back its allocated ordinal and counter increment.
@@ -132,7 +132,7 @@ func TestRegistrationNumbersIntegration(t *testing.T) {
 	if err != nil || user.RegistrationNumber != 12 {
 		t.Fatal("deleted ordinal reused", user, err)
 	}
-	if err := pool.QueryRow(ctx, "SELECT value FROM site_counters WHERE name='registrations'").Scan(&total); err != nil || total != 12 {
+	if err := pool.QueryRow(ctx, "SELECT COALESCE(sum(new_registrations), 0)::bigint FROM site_daily_statistics").Scan(&total); err != nil || total != 12 {
 		t.Fatal("deleted account reduced cumulative registrations", total, err)
 	}
 }

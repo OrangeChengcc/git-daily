@@ -7,7 +7,9 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"strings"
 	"time"
@@ -16,29 +18,70 @@ import (
 )
 
 type Options struct {
-	AppBaseURL string
-	SessionTTL time.Duration
-	Enabled    bool
+	AppBaseURL     string
+	SessionTTL     time.Duration
+	Enabled        bool
+	TrustedProxies []netip.Prefix
 }
 
 type Handler struct {
 	users       Users
 	store       Store
 	oauth       OAuth
+	tokens      TokenStore
 	options     Options
 	secure      bool
 	sessionName string
 	flowName    string
 }
 
+// CurrentUser resolves the authenticated user for an API request. ErrNotFound
+// means that the request has no valid session; other errors indicate that the
+// session or user store is unavailable.
+func (h *Handler) CurrentUser(w http.ResponseWriter, r *http.Request) (User, error) {
+	cookie, err := r.Cookie(h.sessionName)
+	if err != nil {
+		return User{}, ErrNotFound
+	}
+	if !validToken(cookie.Value) {
+		h.clearCookie(w, h.sessionName)
+		return User{}, ErrNotFound
+	}
+	session, err := h.store.GetSession(r.Context(), cookie.Value)
+	if errors.Is(err, ErrNotFound) || err == nil && !session.ExpiresAt.After(time.Now()) {
+		h.clearCookie(w, h.sessionName)
+		return User{}, ErrNotFound
+	}
+	if err != nil {
+		return User{}, err
+	}
+	user, err := h.users.Get(r.Context(), session.UserID)
+	if errors.Is(err, ErrNotFound) {
+		if deleteErr := h.store.DeleteSession(r.Context(), cookie.Value); deleteErr != nil {
+			return User{}, deleteErr
+		}
+		h.clearCookie(w, h.sessionName)
+		return User{}, ErrNotFound
+	}
+	return user, err
+}
+
 func NewHandler(users Users, store Store, oauth OAuth, options Options) *Handler {
+	return newHandler(users, store, oauth, nil, options)
+}
+
+func NewHandlerWithTokenStore(users Users, store Store, oauth OAuth, tokens TokenStore, options Options) *Handler {
+	return newHandler(users, store, oauth, tokens, options)
+}
+
+func newHandler(users Users, store Store, oauth OAuth, tokens TokenStore, options Options) *Handler {
 	appURL, _ := url.Parse(options.AppBaseURL)
 	secure := appURL != nil && appURL.Scheme == "https"
 	sessionName, flowName := "gitdaily_session", "gitdaily_oauth"
 	if secure {
 		sessionName, flowName = "__Host-gitdaily_session", "__Host-gitdaily_oauth"
 	}
-	return &Handler{users, store, oauth, options, secure, sessionName, flowName}
+	return &Handler{users: users, store: store, oauth: oauth, tokens: tokens, options: options, secure: secure, sessionName: sessionName, flowName: flowName}
 }
 
 func (h *Handler) Routes() http.Handler {
@@ -65,6 +108,9 @@ func (h *Handler) Start(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, r, "unavailable")
 		return
 	}
+	if !h.allowLogin(w, r, "start") {
+		return
+	}
 	state, browser, verifier := randomToken(), randomToken(), randomToken()
 	flow := Flow{Verifier: verifier, ReturnTo: safeReturnTo(r.URL.Query().Get("return_to"))}
 	if err := h.store.SaveFlow(r.Context(), state, browser, flow); err != nil {
@@ -80,6 +126,9 @@ func (h *Handler) Start(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) Callback(w http.ResponseWriter, r *http.Request) {
 	if !h.options.Enabled {
 		h.fail(w, r, "unavailable")
+		return
+	}
+	if !h.allowLogin(w, r, "callback") {
 		return
 	}
 	state := r.URL.Query().Get("state")
@@ -107,8 +156,18 @@ func (h *Handler) Callback(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, r, "expired")
 		return
 	}
-	profile, err := h.oauth.Authenticate(r.Context(), code, flow.Verifier)
+	profile, tokenSet, err := h.authenticate(r.Context(), code, flow.Verifier)
 	if err != nil {
+		var failure *githubAuthError
+		if errors.As(err, &failure) {
+			slog.Warn("GitHub login failed", "stage", failure.stage, "reason", failure.reason, "upstream_status", failure.status)
+			if failure.reason == "timeout" || failure.reason == "network_error" {
+				h.fail(w, r, "github_network")
+				return
+			}
+		} else {
+			slog.Warn("GitHub login failed", "reason", "authentication_failed")
+		}
 		h.fail(w, r, "github")
 		return
 	}
@@ -116,6 +175,12 @@ func (h *Handler) Callback(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		h.fail(w, r, "unavailable")
 		return
+	}
+	if h.tokens != nil {
+		if err := h.tokens.SaveGitHubToken(r.Context(), user.ID, tokenSet); err != nil {
+			h.fail(w, r, "unavailable")
+			return
+		}
 	}
 	// Replace a previous session on successful sign-in to prevent session fixation.
 	if previous, err := r.Cookie(h.sessionName); err == nil && validToken(previous.Value) {
@@ -133,6 +198,14 @@ func (h *Handler) Callback(w http.ResponseWriter, r *http.Request) {
 	}
 	h.setCookie(w, h.sessionName, token, h.options.SessionTTL)
 	http.Redirect(w, r, h.options.AppBaseURL+safeReturnTo(flow.ReturnTo), http.StatusFound)
+}
+
+func (h *Handler) authenticate(ctx context.Context, code, verifier string) (Profile, GitHubToken, error) {
+	if oauth, ok := h.oauth.(TokenOAuth); ok {
+		return oauth.AuthenticateWithToken(ctx, code, verifier)
+	}
+	profile, err := h.oauth.Authenticate(ctx, code, verifier)
+	return profile, GitHubToken{}, err
 }
 
 func (h *Handler) Me(w http.ResponseWriter, r *http.Request) {

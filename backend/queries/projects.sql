@@ -6,16 +6,16 @@ SELECT name FROM categories ORDER BY position;
 
 -- name: SaveGitHubMetadata :exec
 UPDATE projects SET
-    github_id = $2, github_description = $3, language = $4,
-    stars = $5, forks = $6, github_created_at = $7,
-    github_updated_at = $8, pushed_at = $9, open_issues = $10,
-    default_branch = $11, topics = $12, homepage = $13, archived = $14,
-    github_name = $15, github_full_name = $16, html_url = $17,
-    subscribers_count = $18, disabled = $19, visibility = $20,
-    is_fork = $21, is_template = $22, clone_url = $23, ssh_url = $24,
-    owner_login = $25, owner_avatar_url = $26, license = $27,
+    github_id = sqlc.arg(github_id), github_description = sqlc.arg(github_description), language = sqlc.arg(language),
+    stars = sqlc.arg(stars), forks = sqlc.arg(forks), github_created_at = sqlc.arg(github_created_at),
+    github_updated_at = sqlc.arg(github_updated_at), pushed_at = sqlc.arg(pushed_at), open_issues = sqlc.arg(open_issues),
+    default_branch = sqlc.arg(default_branch), topics = sqlc.arg(topics), homepage = sqlc.arg(homepage), archived = sqlc.arg(archived),
+    github_name = sqlc.arg(github_name), github_full_name = sqlc.arg(github_full_name), html_url = sqlc.arg(html_url),
+    subscribers_count = COALESCE(sqlc.narg(subscribers_count)::bigint, subscribers_count), disabled = sqlc.arg(disabled), visibility = sqlc.arg(visibility),
+    is_fork = sqlc.arg(is_fork), is_template = sqlc.arg(is_template), clone_url = sqlc.arg(clone_url), ssh_url = sqlc.arg(ssh_url),
+    owner_login = sqlc.arg(owner_login), owner_avatar_url = sqlc.arg(owner_avatar_url), license = sqlc.arg(license),
     synced_at = now(), sync_attempted_at = now(), sync_failed = false
-WHERE id = $1;
+WHERE id = sqlc.arg(id);
 
 -- name: MarkSyncFailed :exec
 UPDATE projects SET sync_failed = true, sync_attempted_at = now() WHERE id = $1;
@@ -34,3 +34,9 @@ VALUES ($1, $2, $3, '', $4);
 INSERT INTO categories (name, position)
 SELECT $1, COALESCE(MAX(position), 0) + 1 FROM categories
 ON CONFLICT (name) DO NOTHING;
+
+-- name: GetProjectByPath :one
+SELECT * FROM projects
+WHERE lower(id) = lower($1::text) OR lower(github_full_name) = lower($1::text)
+ORDER BY (lower(id) = lower($1::text)) DESC, id
+LIMIT 1;

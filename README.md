@@ -9,7 +9,8 @@ frontend/                 Next.js、React、TypeScript、原生 CSS
   src/app/                页面入口、布局与样式
   src/features/projects/  页面组件、Go API 调用与展示配置
   src/lib/api/            HTTP 客户端与 OpenAPI 生成类型
-  src/hooks/              localStorage 收藏与主题
+  src/hooks/              localStorage 主题等浏览器级状态
+  src/features/favorites/ 登录用户收藏状态与 API 交互
 backend/                  Go、chi、pgx、sqlc、go-redis、goose
   cmd/api/                HTTP 服务、定时同步与单次同步入口
   cmd/db/                 数据库迁移、初始化命令
@@ -67,44 +68,56 @@ Go 从 `backend/.env` 加载配置（工作目录为 backend 时），已有进�
 | `GITHUB_WEB_PROXY` | 可选，仅用于访问 GitHub Trending 网页；未配置时遵循标准 HTTP 代理环境变量 |
 | `SYNC_INTERVAL` | `1h`，必须为正时长 |
 | `CACHE_TTL` | `1m`，必须为正时长 |
+| `AI_API_URL` | 可选的 OpenAI-compatible API 地址，默认 `https://api.openai.com/v1` |
+| `AI_API_KEY` | 可选；为空时仍保存 README 和媒体外链，但不生成 AI 摘要 |
+| `AI_MODEL` | AI 模型名，默认 `gpt-4o-mini` |
 
 前端仅配置 `API_BASE_URL`，默认为 `http://127.0.0.1:8080`。GitHub 凭据全部由 Go 持有，不再读取个人电脑的默认 Token 路径。
 
 ## GitHub 登录配置
 
-在 [GitHub OAuth Apps](https://github.com/settings/developers) 创建 OAuth App。本地 Homepage URL 填 `http://127.0.0.1:8766`，Authorization callback URL 填 `http://127.0.0.1:8766/api/auth/github/callback`，无需开启 Device Flow 或回调通配符。
+GitHub App 可读取用户 Star 列表并同步到本地，但不能保证对任意第三方仓库执行 Star/Unstar：写操作同时需要用户 `Starring: write` 和目标仓库的 `Metadata: read` 授权，未安装该 App 的第三方仓库会返回 403。仅安装到用户自己的账号不能解除此限制。完整的跨仓库双向同步需要另选 OAuth App 的 `public_repo` scope；该 scope 同时包含用户公开仓库的代码写权限，不能视作仅操作 Star 的授权。权限不足不会撤销仍可读取 Star 的有效 Token，也不会清空已保存收藏。参见 [GitHub Star API 权限要求](https://docs.github.com/en/rest/activity/starring#star-a-repository-for-the-authenticated-user)。
+
+在 [GitHub Developer settings](https://github.com/settings/apps) 创建 GitHub App，开启用户授权流程，在 User permissions 中只授予 Starring 的读写权限和必要的元数据读取权限。本地 Callback URL 填 `http://127.0.0.1:8766/api/auth/github/callback`，无需开启 Device Flow 或回调通配符。
 
 在已有的 `backend/.env` 中追加配置，不要覆盖已有数据库和同步 Token：
 
 ```dotenv
-GITHUB_OAUTH_CLIENT_ID=你的ClientID
-GITHUB_OAUTH_CLIENT_SECRET=你的ClientSecret
+GITHUB_APP_CLIENT_ID=你的AppClientID
+GITHUB_APP_CLIENT_SECRET=你的AppClientSecret
+GITHUB_TOKEN_ENCRYPTION_KEY=openssl_rand_base64_32
 APP_BASE_URL=http://127.0.0.1:8766
 GITHUB_OAUTH_CALLBACK_URL=http://127.0.0.1:8766/api/auth/github/callback
 AUTH_SESSION_TTL=168h
 ```
 
-运行 `make db-migrate` 创建 users 表，然后重启 Go 和 Next.js。访问导航栏的“登录”或 `/login`。首次登录创建用户，后续按稳定 GitHub ID 更新用户名、昵称和头像；浏览器通过 HttpOnly Cookie 保持登录，退出仅撤销当前设备的会话。登录不申请额外 GitHub scope，不保存 GitHub Access Token，用户无需提供密码。收藏仍保存在当前浏览器，尚未跨设备同步。
+运行 `make db-migrate` 创建 users、user_favorites 和 GitHub App Token 表，然后重启 Go 和 Next.js。访问导航栏的“登录”或 `/login`。首次登录创建用户，后续按稳定 GitHub ID 更新用户名、昵称和头像；浏览器通过 HttpOnly Cookie 保持登录，退出仅撤销当前设备的会话。GitHub App 登录申请 Star 列表读写权限，GitHub 用户 Token 只在后端加密保存。收藏需要登录，从 GitHub Star 同步并按 GitHub starred_at 倒序展示；写回受上方仓库授权范围限制。
 
-OAuth ID/Secret 同时留空时，公开页面仍可浏览，登录页显示暂未开放。项目同步的 `GITHUB_TOKEN` 与登录凭据独立。Redis 故障时认证返回不可用，已有会话不会因为临时故障被清除；Redis 会话丢失或过期后需重新登录。
+App Client ID/Secret 同时留空时，公开页面仍可浏览，登录页显示暂未开放。项目同步的 `GITHUB_TOKEN` 与登录凭据独立。Redis 故障时认证返回不可用，已有会话不会因为临时故障被清除；Redis 会话丢失或过期后需重新登录。启用登录时必须配置 `GITHUB_TOKEN_ENCRYPTION_KEY`，可用 `openssl rand -base64 32` 生成。
 
-生产环境使用独立 OAuth App，将网站地址与回调替换为 HTTPS 正式域名；APP_BASE_URL 只包含协议、域名和可选端口，不带路径。HTTPS 自动启用 Secure、__Host- Cookie。登录页面、回调和 API 通过同一个公开域名访问。Next.js `/api/auth/*` rewrites 根据 `API_BASE_URL` 在构建时生成，生产构建前配置正确的 Go 地址，修改后重新构建；OAuth Secret 只交给 Go，不放入 NEXT_PUBLIC 变量。会话默认 7 天，AUTH_SESSION_TTL 可设置 1m–720h。
+生产环境创建 GitHub App，配置用户授权回调，将网站地址与回调替换为 HTTPS 正式域名；APP_BASE_URL 只包含协议、域名和可选端口，不带路径。GitHub App 只申请 `Starring: read/write` 与必要的元数据读取权限。HTTPS 自动启用 Secure、__Host- Cookie。登录页面、回调和 API 通过同一个公开域名访问。Next.js `/api/auth/*` rewrites 根据 `API_BASE_URL` 在构建时生成，生产构建前配置正确的 Go 地址，修改后重新构建；App Secret 和 `GITHUB_TOKEN_ENCRYPTION_KEY` 只交给 Go，不放入 NEXT_PUBLIC 变量。会话默认 7 天，AUTH_SESSION_TTL 可设置 1m–720h。
 
 接口和会话细节见 [认证模块说明](backend/internal/auth/README.md)。
+
+若后端直连 GitHub 不通，可在 backend/.env 配置 GITHUB_OAUTH_PROXY（HTTP(S)/SOCKS5 代理），重启 Go 后重新发起登录。GITHUB_WEB_PROXY 只用于 Trending，不控制 OAuth；GITHUB_OAUTH_PROXY 留空时遵循标准 HTTP 代理环境变量。网络连接失败会单独提示，并在后端记录脱敏的失败阶段、原因和 HTTP 状态。
+
+登录接口通过 Redis 共享限流：发起登录每来源 10 次/分钟、全站 100 次/分钟，回调独立为每来源 30 次/分钟、全站 300 次/分钟。超限返回 429 和 Retry-After，Redis 故障返回 503。默认按连接来源计数，经 Next.js 访问时共用该代理的预算；生产按客户端 IP 区分时，必须先在公网入口清理转发头、限制代理间访问，再配置 AUTH_TRUSTED_PROXY_CIDRS，不能直接信任 Next.js 转发的客户端请求头。详细配置与测试见认证模块说明。
 
 ## 用户序号与网站统计
 
 账号菜单展示“第 xxx 位注册用户”，编号在首次创建账号时保存；后续登录或修改 GitHub 用户名不会改变。已有账号通过 `00007_registration_numbers_and_site_statistics.sql` 按注册时间补号。注册编号与累计注册人数事务更新，并发注册不重号，失败注册不占号；删除账号不会复用编号或减少累计注册人数。
 
-每个页面底部公开展示累计访问次数与注册人数。每次打开或刷新网站计一次，Next.js 站内切换页面不重复计数；网络重试及开发模式重复效果通过同一个随机访问 ID 去重。访问从本功能启用后开始累计，无法恢复历史未采集访问；统计的是次数，不是独立人数。不保存访客 IP 或账号关联信息。统计故障不影响浏览，底部提供重试。
+每个页面底部公开展示累计访问次数与注册人数，由每日汇总求和得到。每次打开或刷新网站计一次，Next.js 站内切换页面不重复计数；Redis 保存随机访问 UUID 去重 24 小时，数据库只保存北京时间自然日的新增访问数和注册数，不长期保存访问 UUID 或逐次访问时间。访问从本功能启用后开始累计，无法恢复历史未采集访问；统计的是次数，不是独立人数。不保存访客 IP 或账号关联信息。Redis 不可用时暂停访问计数，已有汇总仍可查询；统计故障不影响浏览，底部提供重试。短期去重及故障边界见统计模块说明。
 
-升级先停止旧 Go，运行 `make db-migrate` 后启动新 Go 并重启 Next.js。生产环境代理配置同样在构建前设置 `API_BASE_URL`。接口：`GET /api/stats` 查询统计，`POST /api/stats/visits` 上报访问。具体口径、持久化和测试见 [统计模块说明](backend/internal/statistics/README.md)。
+升级先备份并停止旧 Go，运行 `make db-migrate` 后启动新 Go 并重启 Next.js。00008 会先汇总旧访问记录及注册资料，保留累计值，再删除 site_visits 和 site_counters；无法恢复日期的历史差额计入迁移日。生产环境代理配置同样在构建前设置 `API_BASE_URL`。接口：`GET /api/stats` 查询统计，`POST /api/stats/visits` 上报访问。具体口径、持久化和测试见 [统计模块说明](backend/internal/statistics/README.md)。
 
 ## 项目数据接口与同步
 
 - `GET /healthz`：进程存活。
 - `GET /readyz`：PostgreSQL 和 Redis 依赖检查。
 - `GET /api/v1/projects`：项目按 Star 数降序、同分按 id 升序返回，空 Star 值排最后；包含 `unavailable`、`dataAvailable` 和 `syncedAt`。
+- `GET/PUT/DELETE /api/v1/me/favorites`：读取、添加或取消当前登录用户收藏；写操作会同步 GitHub Star。
+- `POST /api/v1/me/favorites/sync`：读取 GitHub `/user/starred`，导入未知仓库，并删除 GitHub 已取消的收藏。
 - `GET /api/v1/trending?period=daily`：GitHub Trending 官网对应周期的前 15 个项目，支持 daily / weekly / monthly，保留官网排序及增长量，不分页；官网不足 15 个时按实际展示。
 - `make sync`：立即同步一次并退出；部分同步失败时以非零状态退出，已成功的数据仍写入数据库。
 - `make sync-stars`：立即同步一次已有项目的官方 Star 历史并计算增长量；与元数据同步使用独立互斥锁。
@@ -132,7 +145,7 @@ go run ./cmd/import-projects -limit 1000 -checkpoint .local/import-high-stars-ne
 
 同步轮次上限为 30 分钟，优先处理未尝试或最久未尝试的项目，避免大量项目或上游故障导致末尾项目一直无法同步。遇到明确的 GitHub 限流时结束本轮，不批量标记其他项目失败；改名后的项目使用当前 github_full_name 请求，保留应用 id。
 
-项目查询与 GitHub 同步分开执行，GitHub 不可用时仍可展示已保存的数据。前端保留本地搜索、分类筛选、图标、配色、主题和收藏；收藏继续使用原有仓库标识与 localStorage 键。
+项目查询与 GitHub 元数据同步分开执行，收藏同步单独读取用户授权的 GitHub Star 列表。前端保留本地搜索、分类筛选、图标、配色和主题；收藏使用稳定项目标识，按 GitHub starred_at 排序，写回受 GitHub Token 的实际仓库授权范围限制。
 
 ## 检查与生成
 

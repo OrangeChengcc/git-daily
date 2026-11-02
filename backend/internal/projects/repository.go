@@ -39,12 +39,12 @@ func githubMetadataParams(id string, repo github.Repository) db.SaveGitHubMetada
 	}
 	return db.SaveGitHubMetadataParams{
 		ID: id, GithubID: number(repo.ID), GithubDescription: text(repo.Description),
-		Language: text(repo.Language), Stars: number(*repo.Stars), Forks: number(*repo.Forks),
+		Language: text(repo.Language), Stars: optionalNumber(repo.Stars), Forks: optionalNumber(repo.Forks),
 		GithubCreatedAt: timestamp(repo.CreatedAt), GithubUpdatedAt: timestamp(repo.UpdatedAt),
 		PushedAt: timestamp(repo.PushedAt), OpenIssues: number(repo.OpenIssues),
 		DefaultBranch: text(&repo.DefaultBranch), Topics: repo.Topics, Homepage: text(repo.Homepage), Archived: repo.Archived,
 		GithubName: text(&repo.Name), GithubFullName: text(&repo.FullName), HtmlUrl: text(&repo.HTMLURL),
-		SubscribersCount: number(*repo.SubscribersCount), Disabled: repo.Disabled, Visibility: text(&repo.Visibility),
+		SubscribersCount: optionalNumber(repo.SubscribersCount), Disabled: repo.Disabled, Visibility: text(&repo.Visibility),
 		IsFork: repo.Fork, IsTemplate: repo.IsTemplate, CloneUrl: text(&repo.CloneURL), SshUrl: text(&repo.SSHURL),
 		OwnerLogin: text(login), OwnerAvatarUrl: text(avatar), License: text(licenseLabel(repo.License)),
 	}
@@ -98,6 +98,12 @@ func (r *Repository) trySyncLock(ctx context.Context, lockID int64) (func(), boo
 }
 
 func number(n int64) pgtype.Int8 { return pgtype.Int8{Int64: n, Valid: true} }
+func optionalNumber(n *int64) pgtype.Int8 {
+	if n == nil {
+		return pgtype.Int8{}
+	}
+	return number(*n)
+}
 func text(s *string) pgtype.Text {
 	if s == nil {
 		return pgtype.Text{}
@@ -153,4 +159,13 @@ func projectFromRow(row db.Project) Project {
 		p.Owner = &Owner{Login: row.OwnerLogin.String, AvatarURL: row.OwnerAvatarUrl.String}
 	}
 	return p
+}
+
+// GetProject resolves both the stable application ID and the current GitHub path.
+func (r *Repository) GetProject(ctx context.Context, path string) (Project, error) {
+	row, err := r.queries.GetProjectByPath(ctx, path)
+	if err != nil {
+		return Project{}, err
+	}
+	return projectFromRow(row), nil
 }

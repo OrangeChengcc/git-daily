@@ -70,26 +70,37 @@ func (q *Queries) GetUser(ctx context.Context, id pgtype.UUID) (User, error) {
 	return i, err
 }
 
-const lockRegistrationCounter = `-- name: LockRegistrationCounter :one
-SELECT value FROM site_counters WHERE name = 'registrations' FOR UPDATE
+const lockRegistrations = `-- name: LockRegistrations :exec
+SELECT pg_advisory_xact_lock(734210, 1)
 `
 
-func (q *Queries) LockRegistrationCounter(ctx context.Context) (int64, error) {
-	row := q.db.QueryRow(ctx, lockRegistrationCounter)
-	var value int64
-	err := row.Scan(&value)
-	return value, err
+func (q *Queries) LockRegistrations(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, lockRegistrations)
+	return err
 }
 
 const nextRegistrationNumber = `-- name: NextRegistrationNumber :one
-UPDATE site_counters SET value = value + 1 WHERE name = 'registrations' RETURNING value
+SELECT (COALESCE(sum(new_registrations), 0) + 1)::bigint AS number
+FROM site_daily_statistics
 `
 
 func (q *Queries) NextRegistrationNumber(ctx context.Context) (int64, error) {
 	row := q.db.QueryRow(ctx, nextRegistrationNumber)
-	var value int64
-	err := row.Scan(&value)
-	return value, err
+	var number int64
+	err := row.Scan(&number)
+	return number, err
+}
+
+const recordSiteRegistration = `-- name: RecordSiteRegistration :exec
+INSERT INTO site_daily_statistics (statistic_date, new_registrations)
+VALUES ((now() AT TIME ZONE 'Asia/Shanghai')::date, 1)
+ON CONFLICT (statistic_date) DO UPDATE
+SET new_registrations = site_daily_statistics.new_registrations + 1
+`
+
+func (q *Queries) RecordSiteRegistration(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, recordSiteRegistration)
+	return err
 }
 
 const updateGitHubUser = `-- name: UpdateGitHubUser :one

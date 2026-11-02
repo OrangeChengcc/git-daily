@@ -49,6 +49,35 @@ func TestGetRepository(t *testing.T) {
 	}
 }
 
+func TestGetREADME(t *testing.T) {
+	const commit = "0123456789abcdef0123456789abcdef01234567"
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer test-token" {
+			t.Error("missing authorization")
+		}
+		switch r.URL.Path {
+		case "/repos/owner/repo/commits":
+			if r.URL.Query().Get("per_page") != "1" {
+				t.Error("must request the current commit")
+			}
+			_, _ = w.Write([]byte(`[{"sha":"` + commit + `"}]`))
+		case "/repos/owner/repo/readme":
+			if r.URL.Query().Get("ref") != commit {
+				t.Error("README must use a repository commit, not its blob SHA")
+			}
+			_, _ = w.Write([]byte(`{"name":"README.md","path":"docs/README.md","sha":"blob-sha","encoding":"base64","content":"IyBIZWxsbyBXb3JsZAo="}`))
+		default:
+			t.Error("unexpected GitHub path")
+			w.WriteHeader(404)
+		}
+	}))
+	defer server.Close()
+	readme, err := NewClient(server.URL, "test-token").GetREADME(context.Background(), "owner/repo")
+	if err != nil || readme.Content != "# Hello World\n" || readme.CommitSHA != commit || readme.SHA != "blob-sha" || readme.Path != "docs/README.md" {
+		t.Fatal("README was not decoded or pinned", err)
+	}
+}
+
 func TestRejectsBadUpstreamResponses(t *testing.T) {
 	for _, test := range []struct {
 		name   string

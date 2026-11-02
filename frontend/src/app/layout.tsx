@@ -2,6 +2,8 @@ import type { Metadata, Viewport } from "next";
 import localFont from "next/font/local";
 import type { ReactNode } from "react";
 import { AuthProvider } from "@/features/auth/auth-provider";
+import { FavoritesProvider } from "@/features/favorites/favorites-provider";
+import { RecommendationsProvider } from "@/features/recommendations/recommendations-provider";
 import { StatisticsProvider } from "@/features/statistics/statistics-provider";
 import "./site.css";
 
@@ -26,7 +28,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html lang="zh-CN" className={geist.variable} suppressHydrationWarning>
       <head><script dangerouslySetInnerHTML={{ __html: themeScript }} /></head>
-      <body><StatisticsProvider><AuthProvider>{children}</AuthProvider></StatisticsProvider></body>
+      <body><StatisticsProvider><AuthProvider><FavoritesProvider><RecommendationsProvider>{children}</RecommendationsProvider></FavoritesProvider></AuthProvider></StatisticsProvider></body>
     </html>
   );
 }

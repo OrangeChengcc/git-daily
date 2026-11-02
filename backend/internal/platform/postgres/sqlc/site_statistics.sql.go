@@ -7,14 +7,12 @@ package db
 
 import (
 	"context"
-
-	"github.com/jackc/pgx/v5/pgtype"
 )
 
 const getSiteStatistics = `-- name: GetSiteStatistics :one
-SELECT visits.value AS total_visits, registrations.value AS total_registered_users
-FROM site_counters AS visits CROSS JOIN site_counters AS registrations
-WHERE visits.name = 'visits' AND registrations.name = 'registrations'
+SELECT COALESCE(sum(new_visits), 0)::bigint AS total_visits,
+       COALESCE(sum(new_registrations), 0)::bigint AS total_registered_users
+FROM site_daily_statistics
 `
 
 type GetSiteStatisticsRow struct {
@@ -30,16 +28,13 @@ func (q *Queries) GetSiteStatistics(ctx context.Context) (GetSiteStatisticsRow, 
 }
 
 const recordSiteVisit = `-- name: RecordSiteVisit :exec
-WITH accepted AS (
-    INSERT INTO site_visits (id) VALUES ($1)
-    ON CONFLICT (id) DO NOTHING
-    RETURNING id
-)
-UPDATE site_counters SET value = value + 1
-WHERE name = 'visits' AND EXISTS (SELECT 1 FROM accepted)
+INSERT INTO site_daily_statistics (statistic_date, new_visits)
+VALUES ((now() AT TIME ZONE 'Asia/Shanghai')::date, 1)
+ON CONFLICT (statistic_date) DO UPDATE
+SET new_visits = site_daily_statistics.new_visits + 1
 `
 
-func (q *Queries) RecordSiteVisit(ctx context.Context, id pgtype.UUID) error {
-	_, err := q.db.Exec(ctx, recordSiteVisit, id)
+func (q *Queries) RecordSiteVisit(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, recordSiteVisit)
 	return err
 }

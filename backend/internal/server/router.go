@@ -7,13 +7,15 @@ import (
 	"time"
 
 	"gitdaily/api/internal/auth"
+	"gitdaily/api/internal/favorites"
 	"gitdaily/api/internal/projects"
+	"gitdaily/api/internal/readme"
 	"gitdaily/api/internal/statistics"
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
 )
 
-func NewRouter(service *projects.Service, trending *projects.OfficialTrendingService, ready func(context.Context) error, login *auth.Handler, stats *statistics.Handler) http.Handler {
+func NewRouter(service *projects.Service, trending *projects.OfficialTrendingService, ready func(context.Context) error, login *auth.Handler, favorite *favorites.Handler, readmeHandler *readme.Handler, stats *statistics.Handler) http.Handler {
 	router := chi.NewRouter()
 	router.Use(middleware.RequestID)
 	router.Use(middleware.Recoverer)
@@ -35,6 +37,9 @@ func NewRouter(service *projects.Service, trending *projects.OfficialTrendingSer
 	router.With(middleware.Timeout(5*time.Second)).Get("/api/v1/projects", service.Handler)
 	router.With(middleware.Timeout(5*time.Second)).Get("/api/v1/trending", trending.Handler)
 	router.Mount("/api/auth", login.Routes())
+	router.With(middleware.Timeout(5*time.Second)).Mount("/api/v1/me/favorites", favorite.Routes())
+	router.With(middleware.Timeout(5*time.Second)).Get("/api/v1/projects/{owner}/{repo}", readmeHandler.Detail)
+	router.With(middleware.Timeout(5*time.Second)).Get("/api/v1/projects/{owner}/{repo}/readme-media", readmeHandler.Media)
 	router.With(middleware.Timeout(5*time.Second)).Get("/api/stats", stats.Get)
 	router.With(middleware.Timeout(5*time.Second)).Post("/api/stats/visits", stats.RecordVisit)
 	return router

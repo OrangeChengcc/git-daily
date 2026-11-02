@@ -2,7 +2,7 @@
 
 ## 当前实现
 
-Next.js 在服务端通过 HTTP 调用 Go，Go 提供项目与分类数据。前端只负责渲染、交互、展示配置和本地收藏。
+Next.js 在服务端通过 HTTP 调用 Go，Go 提供项目、分类、README 摘要和登录用户收藏数据。前端只负责渲染、交互和展示配置；收藏必须登录，并由 PostgreSQL 持久化。GitHub App 用户令牌只在 Go 后端加密保存。
 
 ```text
 页面请求 → Next.js → Go /api/v1/projects → Redis
@@ -13,6 +13,9 @@ Go 启动/周期任务 → GitHub Trending 网页各周期前 15 → 官方仓�
 Trending 页面 → Next.js → Go /api/v1/trending → 官网榜单快照（Redis / 进程内）
 make sync-stars → GitHub Star History API → PostgreSQL 周历史与增长统计（独立于 Trending 排名）
 Go 导入命令 → GitHub Search 按 Star 发现仓库 → 逐仓库 GET 完整详情 → PostgreSQL 去重入库
+浏览器 → Next.js 同源代理 → Go /api/v1/me/favorites → PostgreSQL user_favorites（按 starred_at/created_at 倒序）
+Go 周期任务 → GitHub /user/starred → PostgreSQL user_favorites（按 starred_at 对齐）
+项目同步 → GitHub README API → PostgreSQL project_readmes → 摘要任务 → AI 兼容接口 → projects.description
 ```
 
 Go 查询接口不等待 GitHub。前端不再保存精选清单、分类定义或 GitHub 凭据，项目与分类来自数据库；图标和颜色保留在 `frontend/src/features/projects/presentation.ts`。新仓库没有专属展示配置时使用默认样式。
@@ -49,11 +52,11 @@ Go 加载工作目录的 `.env`，已有进程环境变量优先。GitHub Token 
 
 页面只显示 GitHub 官网 `https://github.com/trending?since=daily|weekly|monthly` 各周期前 15 项；官网不足 15 项时按实际数量。github/trending.go 解析公开网页中的 article.Box-row、仓库标题链接和增长量 span，保留原顺序，不按 Star 或站内增长量重排。网页请求不携带 GitHub API 凭据，可单独配置 GITHUB_WEB_PROXY；未配置时使用标准 HTTP 代理环境变量。
 
-official_trending.go 在启动和 SYNC_INTERVAL 周期任务中读取三个官网榜单，对去重后的仓库以 300 毫秒间隔调用官方仓库 API 补齐资料。导入复用稳定应用 id、分类、中文介绍，新仓库归入未分类，收藏仍可在发现页查询。使用专用榜单互斥锁，并在资料导入期间持有原元数据同步锁；首次榜单刷新完成后再启动全库元数据后台任务，避免初始榜单等待全库同步。
+official_trending.go 在启动和 SYNC_INTERVAL 周期任务中读取三个官网榜单，对去重后的仓库以 300 毫秒间隔调用官方仓库 API 补齐资料。导入复用稳定应用 id、分类、中文介绍，新仓库归入未分类，收藏可在独立的 /saved 页面查询。使用专用榜单互斥锁，并在资料导入期间持有原元数据同步锁；首次榜单刷新完成后再启动全库元数据后台任务，避免初始榜单等待全库同步。
 
 每个周期的完整结果发布为不可变的进程内快照，并写入 `gitdaily:trending:official:v1:{period}` Redis 键。缓存不设过期以保留上次成功结果，接口依据更新时间与最近失败状态标记 unavailable；Redis 故障时已有进程内快照仍可读。网页结构改变、上游失败或资料补齐不完整时不覆盖旧榜单。正常更新按 SYNC_INTERVAL，失败最多五分钟后重试，明确 API 限流时按 RetryAt 恢复。
 
-GET /api/v1/trending 只读取快照；period 接受 daily/weekly/monthly，默认 daily，无效周期返回 400。返回最多 15 个项目，page 固定 1、pageSize 固定 15、total 为实际数量，不支持分页；未获取到该周期时返回空数组与 unavailable=true，不回退到全库项目。Next.js 服务端校验响应并合并展示配置，浏览器不持有凭据、不使用演示数据。页面沿用标题区域高度、主题与本地收藏；尚未同步或刷新失败时每 30 秒刷新可见页面。
+GET /api/v1/trending 只读取快照；period 接受 daily/weekly/monthly，默认 daily，无效周期返回 400。返回最多 15 个项目，page 固定 1、pageSize 固定 15、total 为实际数量，不支持分页；未获取到该周期时返回空数组与 unavailable=true，不回退到全库项目。Next.js 服务端校验响应并合并展示配置，浏览器不持有凭据；页面沿用标题区域高度、主题与登录用户收藏状态；尚未同步或刷新失败时每 30 秒刷新可见页面。
 
 00005 的 project_star_history 和 project_trending_stats 保留为独立历史能力，make sync-stars 使用官方 stargazers/history（2026-03-10）读取最近六周并计算 1/7/30 日窗口。日桶以 week 时间戳为锚点；缺失历史不当作零，仓库创建前可补零，周历史和统计事务覆盖写入，失败保留成功值。当前页面的排名与增长量均来自官网，不使用此统计重新排列官网项目，也不启动全库 Star 历史定时同步。
 
@@ -61,21 +64,21 @@ GET /api/v1/trending 只读取快照；period 接受 daily/weekly/monthly，默�
 
 ## 尚未加入
 
-跨设备收藏、项目管理后台、AI 中文总结和更大规模的任务队列尚未实现。本地收藏与主题沿用原有 localStorage 行为。项目发现与导入通过手动 Go 命令提供，定时任务仅负责刷新已入库项目。
+项目管理后台和更大规模的任务队列尚未实现。主题等浏览器偏好沿用 localStorage；收藏需要登录，GitHub Star 列表同步到 user_favorites，写回 GitHub 受 Token 的仓库授权范围限制，GitHub App 不支持给未安装该 App 的第三方仓库写入 Star。README 原文、摘要任务和外部媒体链接保存在 PostgreSQL，媒体文件不下载；AI 未配置时仍会保存 README，摘要任务等待配置后处理。项目发现与导入通过手动 Go 命令提供，定时任务同时负责刷新已入库项目、README 和已授权用户的 Star 列表。
 
 ## 用户登录
 
 00007 在 users 增加固定 registration_number 并按已有注册时间补号。首次创建新账号时对 registrations 计数行加事务锁，再次检查 GitHub ID，将序号分配、用户插入和累计注册更新一并提交，失败回滚。已注册用户直接更新资料，不推进注册序号。累计注册数不因未来删除账号而减少。
 
-Next.js 将 /api/auth/* 同源代理到 Go，浏览器不跨域读取 API。Go 使用 GitHub OAuth Authorization Code + PKCE，state 与 HttpOnly 浏览器 Cookie 绑定，Redis GETDEL 原子消费 10 分钟有效的登录流程，拒绝跨浏览器回调与重放。成功后读取 GitHub /user，按 github_id 在 users 表 upsert，创建固定有效期的 Redis 会话；GitHub Access Token 仅用于当次获取资料，不持久化，也不返回浏览器。
+Next.js 将 /api/auth/* 同源代理到 Go，浏览器不跨域读取 API。Go 使用 GitHub OAuth Authorization Code + PKCE，state 与 HttpOnly 浏览器 Cookie 绑定，Redis GETDEL 原子消费 10 分钟有效的登录流程，拒绝跨浏览器回调与重放。成功后读取 GitHub /user，按 github_id 在 users 表 upsert，创建固定有效期的 Redis 会话；GitHub Access Token 和 Refresh Token 使用 AES-GCM 加密保存在 PostgreSQL，不返回浏览器。
 
 00006 新增 users，内部 UUID 与 GitHub 数字 ID 分开。昵称、头像允许为空，created_at 保留首次注册时间，每次登录更新资料、updated_at 和 last_login_at。会话通过 Cookie 中的随机令牌识别，Redis 键只包含 SHA-256 哈希，默认 7 天过期。HTTPS 自动使用 Secure 与 __Host- Cookie；SameSite=Lax 允许 GitHub 顶层导航回调。退出通过 POST 校验配置的 Origin，删除当前会话并清除 Cookie。不存在有效会话时 /me 返回 user:null，依赖故障返回 503 并保留 Cookie 供重试。
 
-前端根布局提供 AuthProvider，各页面导航复用 AuthMenu，/login 展示登录、取消授权、流程过期和服务异常状态。登录成功返回校验过的站内路径；公开项目浏览不需要登录。本地收藏保持现有行为。配置、Redis 命名空间与测试方式见 backend/internal/auth/README.md。
+前端根布局提供 AuthProvider 和 FavoritesProvider，各页面导航复用 AuthMenu，/login 展示登录、取消授权、流程过期和服务异常状态。登录成功返回校验过的站内路径；公开项目浏览不需要登录，但收藏操作会引导登录。收藏列表通过 `/api/v1/me/favorites/sync` 触发一次 GitHub 对齐，新增和删除分别使用幂等 PUT/DELETE，列表按 GitHub starred_at 倒序。README 媒体通过 `/api/v1/projects/{owner}/{repo}/readme-media` 返回原始外链，不经过本站代理。配置、Redis 命名空间与测试方式见 backend/internal/auth/README.md。
 
 ## 网站统计
 
-根布局 StatisticsProvider 为每个新浏览器文档生成一个随机 UUID，首次挂载后通过同源 POST /api/stats/visits 上报。站内切页复用根布局，不重复上报；刷新会生成新 ID。site_visits 主键去重和 visits 计数更新在同一 SQL 中执行，重试不重复计数。记录只含随机 ID 和服务端时间，不关联用户或 IP。GET /api/stats 只读累计访问与注册计数，所有现有页面通过 SiteFooter 展示；数据库不可用时提示暂不可用。口径与限制见 backend/internal/statistics/README.md。
+根布局 StatisticsProvider 为每个新浏览器文档生成一个随机 UUID，首次挂载后通过同源 POST /api/stats/visits 上报。站内切页复用根布局，不重复上报；刷新会生成新 ID。Go 使用 Redis SET NX、24 小时 TTL 对 UUID 去重，只有首次接受才增加 PostgreSQL site_daily_statistics 的当日 new_visits。数据库仅保留日期、当日新增访问数与注册数，日期按 Asia/Shanghai 计算，不保留访问 UUID 或逐次访问时间。首次注册在用户创建事务内增加 new_registrations，重复登录不增加。GET /api/stats 对每日汇总求和，继续向 SiteFooter 返回累计数。Redis 故障时不上报未去重的访问，查询汇总仍可用；去重键丢失或到期后相同 UUID 可再次计数。跨 Redis/PostgreSQL 无分布式事务，明确 SQL 失败时释放去重键，结果不明时保留以避免重复增加，极端故障可能漏计。迁移、口径和测试见 backend/internal/statistics/README.md。
 
 ## 字段范围变更
 
@@ -84,3 +87,5 @@ Next.js 将 /api/auth/* 同源代理到 Go，浏览器不跨域读取 API。Go �
 00003 从 GitHub owner 对象提取用户名和头像地址，从 license 对象提取 SPDX 标识（无法识别时回退名称），单独存列，不保留其他嵌套属性。成功请求中的 null 会清除旧值，请求失败继续保留历史数据。
 
 00004 合并项目名称、删除项目预置语言和人工排序，并在事务中复制、替换项目表以调整实际列顺序。保留字段逐项复制并恢复约束、索引；已有 github_name 优先，缺失时承接旧 name。当前 API 仅提供 githubName，Redis 缓存版本升级为 v4。AI 中文总结尚未实现。
+
+项目详情页通过 `GET /api/v1/projects/{owner}/{repo}` 获取 PostgreSQL 中的项目、README 与当前版本摘要，不再使用详情示例文案。Next.js 按请求读取，分别显示未收录、后端故障、等待同步和摘要生成状态。README 支持 GFM 与经过清理的 HTML，媒体由浏览器直接加载 HTTPS 外链；相对路径固定到同步时的真实仓库 commit。详情接口及验证方式见 [README 模块说明](../backend/internal/readme/README.md)。

@@ -15,9 +15,15 @@ import (
 )
 
 type memoryStore struct {
-	flows    map[string]Flow
-	sessions map[string]Session
-	fail     bool
+	flows      map[string]Flow
+	sessions   map[string]Session
+	fail       bool
+	limitRetry time.Duration
+	limitErr   error
+}
+
+func (s *memoryStore) AllowLogin(_ context.Context, _, _ string) (time.Duration, error) {
+	return s.limitRetry, s.limitErr
 }
 
 func (s *memoryStore) SaveFlow(_ context.Context, state, browser string, flow Flow) error {
@@ -92,6 +98,7 @@ type fakeOAuth struct {
 	calls    int
 	verifier string
 	fail     bool
+	err      error
 }
 
 func (o *fakeOAuth) AuthorizationURL(state, challenge string) string {
@@ -100,6 +107,9 @@ func (o *fakeOAuth) AuthorizationURL(state, challenge string) string {
 func (o *fakeOAuth) Authenticate(_ context.Context, code, verifier string) (Profile, error) {
 	o.calls++
 	o.verifier = verifier
+	if o.err != nil {
+		return Profile{}, o.err
+	}
 	if o.fail || code != "test-code" {
 		return Profile{}, errors.New("rejected")
 	}

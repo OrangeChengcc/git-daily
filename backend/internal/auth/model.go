@@ -27,6 +27,14 @@ type Profile struct {
 	AvatarURL *string `json:"avatar_url"`
 }
 
+type GitHubToken struct {
+	AccessToken           string
+	RefreshToken          string
+	AccessTokenExpiresAt  *time.Time
+	RefreshTokenExpiresAt *time.Time
+	Scopes                []string
+}
+
 type Flow struct {
 	Verifier string `json:"verifier"`
 	ReturnTo string `json:"returnTo"`
@@ -44,6 +52,7 @@ type Users interface {
 }
 
 type Store interface {
+	AllowLogin(context.Context, string, string) (time.Duration, error)
 	SaveFlow(context.Context, string, string, Flow) error
 	ConsumeFlow(context.Context, string, string) (Flow, error)
 	SaveSession(context.Context, string, Session, time.Duration) error
@@ -54,4 +63,19 @@ type Store interface {
 type OAuth interface {
 	AuthorizationURL(state, challenge string) string
 	Authenticate(context.Context, string, string) (Profile, error)
+}
+
+type TokenOAuth interface {
+	AuthenticateWithToken(context.Context, string, string) (Profile, GitHubToken, error)
+}
+
+type TokenRefresher interface {
+	RefreshToken(context.Context, string) (GitHubToken, error)
+}
+
+type TokenStore interface {
+	SaveGitHubToken(context.Context, string, GitHubToken) error
+	GetGitHubToken(context.Context, string) (GitHubToken, error)
+	RevokeGitHubToken(context.Context, string) error
+	ListGitHubTokenUserIDs(context.Context) ([]string, error)
 }

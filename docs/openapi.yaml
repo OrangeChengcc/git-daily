@@ -1,8 +1,8 @@
 openapi: 3.0.3
 info:
   title: GitDaily API
-  version: 0.7.0
-  description: Go 提供项目查询，GitHub 元数据由后台同步到 PostgreSQL，Redis 缓存查询结果。
+  version: 0.8.0
+  description: Go 提供项目查询、README 摘要和登录用户收藏，GitHub 元数据由后台同步到 PostgreSQL，Redis 缓存查询结果。
 servers:
   - url: http://127.0.0.1:8080
 paths:
@@ -26,7 +26,7 @@ paths:
   /api/stats/visits:
     post:
       operationId: recordSiteVisit
-      summary: 每次浏览器打开或刷新页面上报一次，同一 visitId 的重试不重复计数
+      summary: 每次浏览器打开或刷新上报一次，Redis 对 visitId 去重 24 小时，数据库仅存每日汇总
       parameters:
         - name: Origin
           in: header
@@ -46,7 +46,7 @@ paths:
                 visitId:
                   type: string
                   format: uuid
-                  description: 每个浏览器文档随机生成一次 UUID，站内切页和请求重试保持不变
+                  description: 每个浏览器文档随机生成一次 UUID，站内切页和请求重试保持不变；仅在 Redis 保留 24 小时去重
       responses:
         '200':
           description: 已记录或已去重，返回最新累计统计
@@ -61,7 +61,7 @@ paths:
         '415':
           description: 需要 application/json
         '503':
-          description: 统计暂时不可用，可使用同一 visitId 重试
+          description: 数据库或 Redis 暂不可用，可使用同一 visitId 重试；跨存储故障可能漏计，去重键过期或丢失后可能重复计数
           content:
             application/json:
               schema:
@@ -69,7 +69,7 @@ paths:
   /api/auth/github:
     get:
       operationId: startGitHubLogin
-      summary: 发起 GitHub OAuth 登录，使用 state、浏览器绑定 Cookie 与 PKCE，不申请额外 scope
+      summary: 发起 GitHub App 用户授权，使用 state、浏览器绑定 Cookie 与 PKCE，申请 Star 列表读写权限
       parameters:
         - name: return_to
           in: query
@@ -80,6 +80,10 @@ paths:
       responses:
         '302':
           description: 跳转 GitHub 授权页；未配置凭据或服务不可用时跳回登录页
+        '429':
+          $ref: '#/components/responses/LoginRateLimited'
+        '503':
+          $ref: '#/components/responses/LoginLimiterUnavailable'
   /api/auth/github/callback:
     get:
       operationId: completeGitHubLogin
@@ -101,6 +105,10 @@ paths:
       responses:
         '302':
           description: 成功时设置 HttpOnly 会话 Cookie 并跳回站内路径，失败时跳回登录页
+        '429':
+          $ref: '#/components/responses/LoginRateLimited'
+        '503':
+          $ref: '#/components/responses/LoginLimiterUnavailable'
   /api/auth/me:
     get:
       operationId: getCurrentUser
@@ -189,6 +197,238 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+  /api/v1/projects/{owner}/{repo}:
+    get:
+      operationId: getProjectDetail
+      summary: 获取已收录项目、当前 README 文本与对应版本的 AI 总结
+      description: 接受稳定项目 ID 或当前 GitHub 路径，不区分大小写。读取不触发 AI。媒体由浏览器直接加载外链。
+      parameters:
+        - name: owner
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: repo
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: 项目详情；README 尚未同步或总结尚未生成时相应字段为 null
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProjectDetailResponse'
+        '400':
+          description: 项目编号无效
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: 项目尚未收录
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: 项目详情暂时不可用
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/v1/projects/{owner}/{repo}/readme-media:
+    get:
+      operationId: listProjectReadmeMedia
+      summary: 获取当前 README 中解析出的外部媒体链接，不下载媒体文件
+      parameters:
+        - name: owner
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: repo
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: 当前 README 的图片、动图和视频外链
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReadmeMediaResponse'
+        '400':
+          description: 项目编号无效
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: README 媒体暂时不可用
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/v1/me/favorites:
+    get:
+      operationId: listMyFavorites
+      summary: 按收藏时间倒序获取当前用户的项目编号
+      responses:
+        '200':
+          description: 当前用户收藏的项目编号，最新收藏在前
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FavoritesResponse'
+        '401':
+          description: 需要登录
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: 收藏或登录服务暂时不可用
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+    put:
+      operationId: addMyFavorite
+      summary: 收藏一个项目，需要登录并保持幂等
+      parameters:
+        - name: Origin
+          in: header
+          required: true
+          schema:
+            type: string
+          description: 必须与 APP_BASE_URL 一致
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FavoriteMutation'
+      responses:
+        '204':
+          description: 收藏成功或已经收藏
+        '400':
+          description: 项目编号无效
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: 需要登录
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: 项目不存在
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: 收藏或登录服务暂时不可用
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+    delete:
+      operationId: removeMyFavorite
+      summary: 取消收藏，需要登录并保持幂等
+      parameters:
+        - name: Origin
+          in: header
+          required: true
+          schema:
+            type: string
+          description: 必须与 APP_BASE_URL 一致
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FavoriteMutation'
+      responses:
+        '204':
+          description: 取消成功或本来就未收藏
+        '400':
+          description: 项目编号无效
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: 需要登录
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: 请求来源无效
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: 项目不存在
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: 收藏或登录服务暂时不可用
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/v1/me/favorites/sync:
+    post:
+      operationId: syncMyGitHubFavorites
+      summary: 从 GitHub Star 列表同步并完全对齐当前用户的收藏
+      parameters:
+        - name: Origin
+          in: header
+          required: true
+          schema:
+            type: string
+          description: 必须与 APP_BASE_URL 一致
+      responses:
+        '200':
+          description: 同步完成后的收藏编号，按 GitHub starred_at 倒序
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FavoritesResponse'
+        '401':
+          description: 需要登录
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: 请求来源无效
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: 当前用户尚未完成 GitHub App 授权
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: GitHub 或收藏服务暂时不可用
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
   /api/v1/trending:
     get:
       operationId: listTrendingProjects
@@ -221,6 +461,30 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
 components:
+  responses:
+    LoginRateLimited:
+      description: 发起登录每来源 10 次/分钟、全站 100 次/分钟；回调独立为每来源 30 次/分钟、全站 300 次/分钟。超限不消费授权流程或修改 Cookie
+      headers:
+        Retry-After:
+          description: 距离可重试的秒数，向上取整
+          schema:
+            type: integer
+            minimum: 1
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    LoginLimiterUnavailable:
+      description: 限流存储暂不可用，停止登录，不消费授权流程或修改 Cookie
+      headers:
+        Retry-After:
+          schema:
+            type: integer
+            enum: [5]
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
   schemas:
     SiteStatistics:
       type: object
@@ -278,6 +542,50 @@ components:
             - $ref: '#/components/schemas/User'
         loginEnabled:
           type: boolean
+    FavoritesResponse:
+      type: object
+      required: [projectIds]
+      properties:
+        projectIds:
+          type: array
+          description: 按收藏时间倒序，最新收藏在前
+          items:
+            type: string
+    FavoriteMutation:
+      type: object
+      required: [projectId]
+      additionalProperties: false
+      properties:
+        projectId:
+          type: string
+          description: owner/repository 项目编号
+    ReadmeMediaResponse:
+      type: object
+      required: [media]
+      properties:
+        media:
+          type: array
+          items:
+            $ref: '#/components/schemas/ReadmeMedia'
+    ReadmeMedia:
+      type: object
+      required: [position, kind, url, recommended]
+      properties:
+        position:
+          type: integer
+          minimum: 0
+        kind:
+          type: string
+          enum: [image, animation, video]
+        url:
+          type: string
+          format: uri
+        altText:
+          type: string
+        title:
+          type: string
+        recommended:
+          type: boolean
     Health:
       type: object
       required: [status]
@@ -299,13 +607,52 @@ components:
           type: string
         avatarUrl:
           type: string
+    ProjectDetailResponse:
+      type: object
+      required: [project, readme, summary]
+      properties:
+        project:
+          $ref: '#/components/schemas/Project'
+        readme:
+          type: object
+          nullable: true
+          required: [content, sourceUrl, contentHash, fetchedAt]
+          properties:
+            content:
+              type: string
+              description: 原始 Markdown；渲染前必须清理不安全 HTML 与 URL
+            sourceUrl:
+              type: string
+              format: uri
+              description: 固定到真实仓库 commit 的 GitHub README 地址
+            commitSha:
+              type: string
+            contentHash:
+              type: string
+            fetchedAt:
+              type: string
+              format: date-time
+        summary:
+          type: object
+          nullable: true
+          required: [status]
+          properties:
+            status:
+              type: string
+              enum: [pending, processing, ready, failed]
+            text:
+              type: string
+              description: 仅在 ready 状态返回当前 README 版本的总结
+            generatedAt:
+              type: string
+              format: date-time
     Project:
       type: object
       required: [id, description, category, language, stars, topics, archived, disabled, fork, isTemplate, dataAvailable]
       properties:
         id:
           type: string
-          description: owner/repository，保持现有本地收藏标识兼容
+          description: owner/repository，作为稳定的项目收藏标识
         description:
           type: string
           description: 中文短介绍，预留给 AI 总结，GitHub 同步不会覆盖
@@ -328,7 +675,7 @@ components:
           description: GitHub 仓库名称，也是项目展示名称；未获取时前端从仓库路径推导
         fullName:
           type: string
-          description: GitHub 当前仓库路径，应用 id 保持稳定以兼容收藏
+          description: GitHub 当前仓库路径，应用 id 保持稳定以兼容收藏关系
         htmlUrl:
           type: string
         owner:

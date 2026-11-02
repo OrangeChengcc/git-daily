@@ -1,9 +1,10 @@
-import { GitDaily } from "@/features/projects/components/gitdaily";
-import { getProjects } from "@/features/projects/api";
+import { redirect } from "next/navigation";
 
 export const dynamic = "force-dynamic";
 
-export default async function Home() {
-  const data = await getProjects();
-  return <GitDaily {...data} renderedAt={Date.now()} />;
+export default async function Home({ searchParams }: {
+  searchParams: Promise<{ view?: string | string[] }>;
+}) {
+  const params = await searchParams;
+  redirect(params.view === "saved" ? "/saved" : "/daily");
 }

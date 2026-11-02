@@ -46,6 +46,53 @@ func (q *Queries) FindProjectForImport(ctx context.Context, arg FindProjectForIm
 	return i, err
 }
 
+const getProjectByPath = `-- name: GetProjectByPath :one
+SELECT id, github_id, github_name, github_full_name, owner_login, owner_avatar_url, description, github_description, category, language, topics, license, stars, forks, subscribers_count, open_issues, default_branch, visibility, archived, disabled, is_fork, is_template, html_url, homepage, clone_url, ssh_url, github_created_at, github_updated_at, pushed_at, synced_at, sync_attempted_at, sync_failed FROM projects
+WHERE lower(id) = lower($1::text) OR lower(github_full_name) = lower($1::text)
+ORDER BY (lower(id) = lower($1::text)) DESC, id
+LIMIT 1
+`
+
+func (q *Queries) GetProjectByPath(ctx context.Context, dollar_1 string) (Project, error) {
+	row := q.db.QueryRow(ctx, getProjectByPath, dollar_1)
+	var i Project
+	err := row.Scan(
+		&i.ID,
+		&i.GithubID,
+		&i.GithubName,
+		&i.GithubFullName,
+		&i.OwnerLogin,
+		&i.OwnerAvatarUrl,
+		&i.Description,
+		&i.GithubDescription,
+		&i.Category,
+		&i.Language,
+		&i.Topics,
+		&i.License,
+		&i.Stars,
+		&i.Forks,
+		&i.SubscribersCount,
+		&i.OpenIssues,
+		&i.DefaultBranch,
+		&i.Visibility,
+		&i.Archived,
+		&i.Disabled,
+		&i.IsFork,
+		&i.IsTemplate,
+		&i.HtmlUrl,
+		&i.Homepage,
+		&i.CloneUrl,
+		&i.SshUrl,
+		&i.GithubCreatedAt,
+		&i.GithubUpdatedAt,
+		&i.PushedAt,
+		&i.SyncedAt,
+		&i.SyncAttemptedAt,
+		&i.SyncFailed,
+	)
+	return i, err
+}
+
 const insertImportedProject = `-- name: InsertImportedProject :exec
 INSERT INTO projects (id, github_id, github_name, description, category)
 VALUES ($1, $2, $3, '', $4)
@@ -160,20 +207,19 @@ func (q *Queries) MarkSyncFailed(ctx context.Context, id string) error {
 
 const saveGitHubMetadata = `-- name: SaveGitHubMetadata :exec
 UPDATE projects SET
-    github_id = $2, github_description = $3, language = $4,
-    stars = $5, forks = $6, github_created_at = $7,
-    github_updated_at = $8, pushed_at = $9, open_issues = $10,
-    default_branch = $11, topics = $12, homepage = $13, archived = $14,
-    github_name = $15, github_full_name = $16, html_url = $17,
-    subscribers_count = $18, disabled = $19, visibility = $20,
-    is_fork = $21, is_template = $22, clone_url = $23, ssh_url = $24,
-    owner_login = $25, owner_avatar_url = $26, license = $27,
+    github_id = $1, github_description = $2, language = $3,
+    stars = $4, forks = $5, github_created_at = $6,
+    github_updated_at = $7, pushed_at = $8, open_issues = $9,
+    default_branch = $10, topics = $11, homepage = $12, archived = $13,
+    github_name = $14, github_full_name = $15, html_url = $16,
+    subscribers_count = COALESCE($17::bigint, subscribers_count), disabled = $18, visibility = $19,
+    is_fork = $20, is_template = $21, clone_url = $22, ssh_url = $23,
+    owner_login = $24, owner_avatar_url = $25, license = $26,
     synced_at = now(), sync_attempted_at = now(), sync_failed = false
-WHERE id = $1
+WHERE id = $27
 `
 
 type SaveGitHubMetadataParams struct {
-	ID                string
 	GithubID          pgtype.Int8
 	GithubDescription pgtype.Text
 	Language          pgtype.Text
@@ -200,11 +246,11 @@ type SaveGitHubMetadataParams struct {
 	OwnerLogin        pgtype.Text
 	OwnerAvatarUrl    pgtype.Text
 	License           pgtype.Text
+	ID                string
 }
 
 func (q *Queries) SaveGitHubMetadata(ctx context.Context, arg SaveGitHubMetadataParams) error {
 	_, err := q.db.Exec(ctx, saveGitHubMetadata,
-		arg.ID,
 		arg.GithubID,
 		arg.GithubDescription,
 		arg.Language,
@@ -231,6 +277,7 @@ func (q *Queries) SaveGitHubMetadata(ctx context.Context, arg SaveGitHubMetadata
 		arg.OwnerLogin,
 		arg.OwnerAvatarUrl,
 		arg.License,
+		arg.ID,
 	)
 	return err
 }

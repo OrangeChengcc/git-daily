@@ -1,13 +1,15 @@
 "use client";
 
 import Link from "next/link";
+import { BrandMark } from "@/components/ui/brand-mark";
 import { useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent } from "react";
 import { Icon } from "@/components/ui/icon";
 import { ThemeToggle } from "@/components/ui/theme-toggle";
 import { SiteFooter } from "@/components/ui/site-footer";
 import { AuthMenu } from "@/features/auth/components/auth-menu";
-import { usePersistentValue } from "@/hooks/use-persistent-value";
+import { useFavorites } from "@/features/favorites/favorites-provider";
+import { useRecommendations } from "@/features/recommendations/recommendations-provider";
 import { projectPresentation } from "@/features/projects/presentation";
 import { projectDetailHref } from "@/features/projects/links";
 import { findSearchProjects, inspirationRows, suggestedQueries } from "../data";
@@ -18,14 +20,10 @@ export function InspirationSearch() {
   const [query, setQuery] = useState(submitted);
   const [paused, setPaused] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
-  const [savedSnapshot] = usePersistentValue("gitdaily-saved", "[]");
-  const savedCount = useMemo(() => {
-    try {
-      const ids: unknown = JSON.parse(savedSnapshot ?? "[]");
-      return Array.isArray(ids) ? new Set(ids.filter(id => typeof id === "string")).size : 0;
-    } catch { return 0; }
-  }, [savedSnapshot]);
-  const results = useMemo(() => findSearchProjects(submitted), [submitted]);
+  const { saved } = useFavorites();
+  const { counts: recommendationCounts } = useRecommendations();
+  const savedCount = saved.size;
+  const results = useMemo(() => [...findSearchProjects(submitted)].sort((a, b) => (recommendationCounts[b.id] || 0) - (recommendationCounts[a.id] || 0)), [submitted, recommendationCounts]);
 
   useEffect(() => { setQuery(submitted); }, [submitted]);
 
@@ -65,13 +63,12 @@ export function InspirationSearch() {
 
   return <>
     <header className="header-wrap"><div className="header shell">
-      <Link className="brand" href="/" prefetch={false} aria-label="GitDaily 首页">GitDaily</Link>
+      <Link className="brand" href="/daily" prefetch={false} aria-label="GitDaily 首页"><BrandMark /></Link>
       <div className="header-right"><nav className="nav" aria-label="主导航">
-        <Link className="nav-button" href="/" prefetch={false}>发现</Link>
-        <Link className="nav-button active" href="/search" aria-current="page">搜索</Link>
         <Link className="nav-button" href="/daily" prefetch={false}>每日推荐</Link>
+        <Link className="nav-button active" href="/search" aria-current="page">搜索</Link>
         <Link className="nav-button" href="/trending" prefetch={false}>Trending</Link>
-        <Link className="nav-button" href="/?view=saved" prefetch={false}>收藏 <span className="saved-count" hidden={!savedCount}>{savedCount}</span></Link>
+        <Link className="nav-button" href="/saved" prefetch={false}>收藏 <span className="saved-count" hidden={!savedCount}>{savedCount}</span></Link>
       </nav><AuthMenu /><ThemeToggle /></div>
     </div></header>
     <main className={`inspiration-page${submitted ? " has-results" : ""}`}>
@@ -109,7 +106,7 @@ export function InspirationSearch() {
           const presentation = projectPresentation(project.id);
           return <article className="project inspiration-result" key={project.id} style={{ "--repo-bg": presentation.background, "--repo-fg": presentation.foreground } as CSSProperties}>
             <Link className="repo-icon" href={projectDetailHref(project.id)} prefetch={false} aria-label={`查看 ${presentation.displayName} 项目详情`}>{presentation.letter}</Link>
-            <div className="project-main"><Link className="project-name" href={projectDetailHref(project.id)} prefetch={false}>{presentation.displayName}<Icon name="arrow" /></Link><p className="inspiration-result-owner">{project.id}</p><p className="inspiration-result-description">{project.description}</p><div className="project-meta"><span>{project.language}</span>{project.topics.map(topic => <span key={topic}>{topic}</span>)}</div></div>
+            <div className="project-main"><Link className="project-name" href={projectDetailHref(project.id)} prefetch={false}>{presentation.displayName}<Icon name="arrow" /></Link><p className="inspiration-result-owner">{project.id}</p><p className="inspiration-result-description">{project.description}</p><div className="project-meta"><span>{project.language}</span>{project.topics.map(topic => <span key={topic}>{topic}</span>)}{recommendationCounts[project.id] ? <span className="inspiration-result-recommendations">推荐 {recommendationCounts[project.id]}</span> : null}</div></div>
           </article>;
         })}</div> : <div className="empty inspiration-empty"><div className="empty-icon"><Icon name="search" /></div><h2>还没有找到相关的示例项目</h2><p>换个方向，试试 AI、白板或 Python。</p><button type="button" onClick={() => useInspiration("AI")}>探索 AI 项目</button></div>}
       </section>}

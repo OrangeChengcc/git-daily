@@ -30,7 +30,7 @@ func (r *Repository) Upsert(ctx context.Context, p Profile) (User, error) {
 	if !errors.Is(err, pgx.ErrNoRows) {
 		return User{}, err
 	}
-	// Lock only the registration counter, not visit counting. The second lookup handles
+	// Serialize new registrations with a dedicated transaction lock. The second lookup handles
 	// simultaneous first logins for the same GitHub account without consuming an ordinal.
 	tx, err := r.pool.Begin(ctx)
 	if err != nil {
@@ -38,7 +38,7 @@ func (r *Repository) Upsert(ctx context.Context, p Profile) (User, error) {
 	}
 	defer tx.Rollback(ctx)
 	queries := r.queries.WithTx(tx)
-	if _, err := queries.LockRegistrationCounter(ctx); err != nil {
+	if err := queries.LockRegistrations(ctx); err != nil {
 		return User{}, err
 	}
 	row, err = queries.UpdateGitHubUser(ctx, params)
@@ -51,6 +51,9 @@ func (r *Repository) Upsert(ctx context.Context, p Profile) (User, error) {
 			GithubID: p.ID, GithubLogin: p.Login, DisplayName: nullableText(p.Name), AvatarUrl: nullableText(p.AvatarURL), RegistrationNumber: number,
 		})
 		if err != nil {
+			return User{}, err
+		}
+		if err := queries.RecordSiteRegistration(ctx); err != nil {
 			return User{}, err
 		}
 	} else if err != nil {

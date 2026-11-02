@@ -1,30 +1,50 @@
 "use client";
 
 import Link from "next/link";
+import { BrandMark } from "@/components/ui/brand-mark";
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Icon } from "@/components/ui/icon";
 import { ThemeToggle } from "@/components/ui/theme-toggle";
 import { SiteFooter } from "@/components/ui/site-footer";
 import { AuthMenu } from "@/features/auth/components/auth-menu";
+import { useFavorites } from "@/features/favorites/favorites-provider";
 import { ProjectCard } from "@/features/projects/components/project-card";
-import { usePersistentValue } from "@/hooks/use-persistent-value";
 import type { TrendingData } from "../api";
 import { periods } from "../data";
+import { TOP100_PAGE_SIZE, TOP100_TOTAL_PAGES, top100Projects } from "../top100-data";
+import { Top100ProjectCard } from "./top100-project-card";
 
-export function Trending({ projects, period, unavailable, backendUnavailable, renderedAt }: TrendingData & { renderedAt: number }) {
+type TrendingProps = { renderedAt: number } & (
+  | (TrendingData & { board?: "trending" })
+  | { board: "top100"; page: number }
+);
+
+export function Trending(props: TrendingProps) {
+  const top100 = props.board === "top100";
+  const { projects, period, unavailable, backendUnavailable } = top100
+    ? { projects: [], period: "daily" as const, unavailable: false, backendUnavailable: false }
+    : props;
+  const { renderedAt } = props;
+  const currentPage = top100 ? props.page : 1;
+  const pageStart = (currentPage - 1) * TOP100_PAGE_SIZE;
+  const pageProjects = top100Projects.slice(pageStart, pageStart + TOP100_PAGE_SIZE);
   const router = useRouter();
   const periodInfo = periods.find((item) => item.value === period)!;
-  const [savedSnapshot, writeSaved] = usePersistentValue("gitdaily-saved", "[]");
   const [message, setMessage] = useState("");
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const projectListRef = useRef<HTMLDivElement>(null);
+  const previousPage = useRef(currentPage);
 
-  const saved = useMemo(() => {
-    try {
-      const ids: unknown = JSON.parse(savedSnapshot ?? "[]");
-      return new Set<string>(Array.isArray(ids) ? ids.filter((id): id is string => typeof id === "string") : []);
-    } catch { return new Set<string>(); }
-  }, [savedSnapshot]);
+  useEffect(() => {
+    if (previousPage.current === currentPage) return;
+    previousPage.current = currentPage;
+    if (!top100) return;
+    projectListRef.current?.focus({ preventScroll: true });
+    projectListRef.current?.scrollIntoView({ block: "start", behavior: "instant" });
+  }, [currentPage, top100]);
+
+  const { saved, toggle } = useFavorites();
 
   useEffect(() => {
     if (!unavailable) return;
@@ -38,48 +58,60 @@ export function Trending({ projects, period, unavailable, backendUnavailable, re
     if (toastTimer.current) clearTimeout(toastTimer.current);
   }, []);
 
-  function toggleSaved(id: string) {
-    const next = new Set(saved);
-    const wasSaved = next.has(id);
-    if (wasSaved) next.delete(id); else next.add(id);
-    const persisted = writeSaved(JSON.stringify([...next]));
-    setMessage(persisted ? (wasSaved ? "已移除" : "已收藏") : "仅本次浏览有效");
+  async function toggleSaved(id: string) {
+    const wasSaved = saved.has(id);
+    if (!await toggle(id)) return;
+    setMessage(wasSaved ? "已移除" : "已收藏");
     if (toastTimer.current) clearTimeout(toastTimer.current);
     toastTimer.current = setTimeout(() => setMessage(""), 1800);
   }
 
   return <>
     <header className="header-wrap"><div className="header shell">
-      <Link className="brand" href="/" prefetch={false} aria-label="GitDaily 首页">GitDaily</Link>
+      <Link className="brand" href="/daily" prefetch={false} aria-label="GitDaily 首页"><BrandMark /></Link>
       <div className="header-right"><nav className="nav" aria-label="主导航">
-        <Link className="nav-button" href="/" prefetch={false}>发现</Link>
-        <Link className="nav-button" href="/search">搜索</Link>
         <Link className="nav-button" href="/daily">每日推荐</Link>
+        <Link className="nav-button" href="/search">搜索</Link>
         <Link className="nav-button active" href="/trending" aria-current="page">Trending</Link>
-        <Link className="nav-button" href="/?view=saved" prefetch={false}>收藏 <span className="saved-count" hidden={!saved.size}>{saved.size}</span></Link>
+        <Link className="nav-button" href="/saved" prefetch={false}>收藏 <span className="saved-count" hidden={!saved.size}>{saved.size}</span></Link>
       </nav><AuthMenu /><ThemeToggle /></div>
     </div></header>
     <main className="shell trending-page">
       <section className="hero trending-hero fade-in">
-        <h1>Github Trending</h1>
-        <p>See what the GitHub community is most excited about today.</p>
+        <h1>{top100 ? "GitHub Top100" : "Github Trending"}</h1>
+        <p>Discover trending projects and community favorites on GitHub.</p>
       </section>
-      <section className="feed" aria-label={`${periodInfo.label}趋势项目`}>
+      <section className="feed" aria-label={top100 ? "Top100 热门项目" : `${periodInfo.label}趋势项目`}>
         <div className="toolbar">
-          <nav className="tabs" aria-label="趋势时间范围">{periods.map((item) => <Link key={item.value} className={`tab${period === item.value ? " active" : ""}`} href={`/trending?period=${item.value}`} aria-current={period === item.value ? "page" : undefined} scroll={false}>{item.label}</Link>)}</nav>
+          <nav className="tabs trending-tabs" aria-label="项目榜单">
+            {periods.map((item) => <Link key={item.value} className={`tab${!top100 && period === item.value ? " active" : ""}`} href={`/trending?period=${item.value}`} aria-current={!top100 && period === item.value ? "page" : undefined} scroll={false}>{item.label}</Link>)}
+            <span className="trending-tab-divider" aria-hidden="true" />
+            <Link className={`tab${top100 ? " active" : ""}`} href="/trending?board=top100" aria-current={top100 ? "page" : undefined} scroll={false}>Top100</Link>
+          </nav>
         </div>
+        {top100 && <p className="data-notice" role="note">演示榜单 · 排名与 Star 数仅供预览</p>}
         {unavailable && projects.length > 0 && <p className="data-notice" role="status">榜单暂时无法更新，当前展示上次获取的数据。</p>}
-        <div className="project-list" id="trending-list" aria-live="polite">
-          {projects.map((project) => <ProjectCard key={project.id} project={project} now={renderedAt} saved={saved.has(project.id)} onToggleSaved={toggleSaved} growth={{ count: project.growth, label: periodInfo.growth }} />)}
-          {!projects.length && <div className="empty">
+        <div ref={projectListRef} className="project-list" id="trending-list" tabIndex={-1} aria-label={top100 ? `Top100 项目列表，第 ${currentPage} 页` : `${periodInfo.label}趋势项目列表`} aria-live="polite">
+          {top100 ? pageProjects.map((project) => <Top100ProjectCard key={project.id} project={project} saved={saved.has(project.id)} onToggleSaved={toggleSaved} />) : projects.map((project) => <ProjectCard key={project.id} project={project} now={renderedAt} saved={saved.has(project.id)} onToggleSaved={toggleSaved} growth={{ count: project.growth, label: periodInfo.growth }} />)}
+          {!top100 && !projects.length && <div className="empty">
             <div className="empty-icon"><Icon name="star" /></div>
             <h2>{backendUnavailable ? "趋势服务暂时无法连接" : unavailable ? "趋势数据正在同步" : "暂无趋势项目"}</h2>
             <button type="button" onClick={() => router.refresh()}>刷新</button>
           </div>}
         </div>
+        {top100 && <nav className="pagination top100-pagination" aria-label="Top100 分页">
+          <span className="pagination-summary">第 {pageStart + 1}–{pageStart + pageProjects.length} 项，共 {top100Projects.length} 个项目</span>
+          <div className="pagination-controls">
+            <button type="button" className="pagination-button previous" aria-controls="trending-list" disabled={currentPage === 1} onClick={() => router.push(`/trending?board=top100&page=${currentPage - 1}`, { scroll: false })}><Icon name="chevron" />上一页</button>
+            <div className="pagination-pages">
+              {Array.from({ length: TOP100_TOTAL_PAGES }, (_, index) => index + 1).map((page) => <Link key={page} className="pagination-page" href={`/trending?board=top100&page=${page}`} aria-label={`第 ${page} 页，共 ${TOP100_TOTAL_PAGES} 页`} aria-current={page === currentPage ? "page" : undefined} scroll={false}>{page}</Link>)}
+            </div>
+            <button type="button" className="pagination-button next" aria-controls="trending-list" disabled={currentPage === TOP100_TOTAL_PAGES} onClick={() => router.push(`/trending?board=top100&page=${currentPage + 1}`, { scroll: false })}>下一页<Icon name="chevron" /></button>
+          </div>
+        </nav>}
       </section>
     </main>
-    <SiteFooter note="数据来源：GitHub Trending" />
+    <SiteFooter note={top100 ? "Top100 · 演示数据" : "数据来源：GitHub Trending"} />
     <div className={`toast${message ? " show" : ""}`} role="status" aria-atomic="true">{message && <Icon name="check" />}<span>{message}</span></div>
   </>;
 }

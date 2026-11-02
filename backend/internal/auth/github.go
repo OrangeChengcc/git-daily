@@ -4,7 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"strings"
@@ -21,15 +23,23 @@ type GitHubOAuth struct {
 	client       *http.Client
 }
 
-func NewGitHubOAuth(clientID, clientSecret, callbackURL string) *GitHubOAuth {
+func NewGitHubOAuth(clientID, clientSecret, callbackURL, proxyURL string) (*GitHubOAuth, error) {
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	if proxyURL != "" {
+		proxy, err := url.Parse(proxyURL)
+		if err != nil || proxy.Host == "" || (proxy.Scheme != "http" && proxy.Scheme != "https" && proxy.Scheme != "socks5") {
+			return nil, errors.New("GITHUB_OAUTH_PROXY must be an HTTP(S) or SOCKS5 proxy URL")
+		}
+		transport.Proxy = http.ProxyURL(proxy)
+	}
 	return &GitHubOAuth{
 		clientID: clientID, clientSecret: clientSecret, callbackURL: callbackURL,
 		authorizeURL: "https://github.com/login/oauth/authorize",
 		tokenURL:     "https://github.com/login/oauth/access_token", userURL: "https://api.github.com/user",
-		client: &http.Client{Timeout: 10 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error {
+		client: &http.Client{Transport: transport, Timeout: 10 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error {
 			return http.ErrUseLastResponse
 		}},
-	}
+	}, nil
 }
 
 func (g *GitHubOAuth) AuthorizationURL(state, challenge string) string {
@@ -37,62 +47,144 @@ func (g *GitHubOAuth) AuthorizationURL(state, challenge string) string {
 		"client_id": {g.clientID}, "redirect_uri": {g.callbackURL}, "state": {state},
 		"code_challenge": {challenge}, "code_challenge_method": {"S256"},
 	}
-	// No additional scopes: sign-in only needs public GitHub account information.
+	// GitHub App user permissions are configured in the App settings rather than
+	// requested as OAuth scopes here.
 	return g.authorizeURL + "?" + values.Encode()
 }
 
 func (g *GitHubOAuth) Authenticate(ctx context.Context, code, verifier string) (Profile, error) {
+	profile, _, err := g.AuthenticateWithToken(ctx, code, verifier)
+	return profile, err
+}
+
+func (g *GitHubOAuth) RefreshToken(ctx context.Context, refreshToken string) (GitHubToken, error) {
+	values := url.Values{"client_id": {g.clientID}, "client_secret": {g.clientSecret}, "grant_type": {"refresh_token"}, "refresh_token": {refreshToken}}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, g.tokenURL, strings.NewReader(values.Encode()))
+	if err != nil {
+		return GitHubToken{}, &githubAuthError{"token_refresh", "invalid_request", 0}
+	}
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	var token struct {
+		AccessToken           string `json:"access_token"`
+		RefreshToken          string `json:"refresh_token"`
+		AccessTokenExpiresIn  int64  `json:"expires_in"`
+		RefreshTokenExpiresIn int64  `json:"refresh_token_expires_in"`
+		Scope                 string `json:"scope"`
+		TokenType             string `json:"token_type"`
+		Error                 string `json:"error"`
+	}
+	if err := g.request(req, &token, "token_refresh"); err != nil {
+		return GitHubToken{}, err
+	}
+	if token.Error != "" || token.AccessToken == "" || !strings.EqualFold(token.TokenType, "bearer") {
+		return GitHubToken{}, &githubAuthError{"token_refresh", "token_rejected", http.StatusOK}
+	}
+	return tokenSet(token), nil
+}
+
+func (g *GitHubOAuth) AuthenticateWithToken(ctx context.Context, code, verifier string) (Profile, GitHubToken, error) {
 	values := url.Values{
 		"client_id": {g.clientID}, "client_secret": {g.clientSecret}, "code": {code},
 		"redirect_uri": {g.callbackURL}, "code_verifier": {verifier},
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, g.tokenURL, strings.NewReader(values.Encode()))
 	if err != nil {
-		return Profile{}, errors.New("cannot create GitHub token request")
+		return Profile{}, GitHubToken{}, &githubAuthError{"token_exchange", "invalid_request", 0}
 	}
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	var token struct {
-		AccessToken string `json:"access_token"`
-		TokenType   string `json:"token_type"`
-		Error       string `json:"error"`
+		AccessToken           string `json:"access_token"`
+		RefreshToken          string `json:"refresh_token"`
+		AccessTokenExpiresIn  int64  `json:"expires_in"`
+		RefreshTokenExpiresIn int64  `json:"refresh_token_expires_in"`
+		Scope                 string `json:"scope"`
+		TokenType             string `json:"token_type"`
+		Error                 string `json:"error"`
 	}
-	if err := g.request(req, &token); err != nil {
-		return Profile{}, err
+	if err := g.request(req, &token, "token_exchange"); err != nil {
+		return Profile{}, GitHubToken{}, err
 	}
 	if token.Error != "" || token.AccessToken == "" || !strings.EqualFold(token.TokenType, "bearer") || strings.ContainsAny(token.AccessToken, "\r\n") {
-		return Profile{}, errors.New("GitHub token exchange rejected")
+		reason := "token_rejected"
+		switch token.Error {
+		case "incorrect_client_credentials", "redirect_uri_mismatch", "bad_verification_code", "access_denied", "unverified_user_email":
+			reason = token.Error
+		}
+		return Profile{}, GitHubToken{}, &githubAuthError{"token_exchange", reason, http.StatusOK}
 	}
 	req, err = http.NewRequestWithContext(ctx, http.MethodGet, g.userURL, nil)
 	if err != nil {
-		return Profile{}, errors.New("cannot create GitHub user request")
+		return Profile{}, GitHubToken{}, &githubAuthError{"user_profile", "invalid_request", 0}
 	}
 	req.Header.Set("Authorization", "Bearer "+token.AccessToken)
 	req.Header.Set("X-GitHub-Api-Version", "2022-11-28")
 	var profile Profile
-	if err := g.request(req, &profile); err != nil {
-		return Profile{}, err
+	if err := g.request(req, &profile, "user_profile"); err != nil {
+		return Profile{}, GitHubToken{}, err
 	}
 	if profile.ID <= 0 || strings.TrimSpace(profile.Login) == "" {
-		return Profile{}, errors.New("invalid GitHub user response")
+		return Profile{}, GitHubToken{}, &githubAuthError{"user_profile", "invalid_profile", http.StatusOK}
 	}
-	// Never persist or return the access token to the browser.
-	return profile, nil
+	return profile, tokenSet(token), nil
 }
 
-func (g *GitHubOAuth) request(req *http.Request, target any) error {
+func tokenSet(token struct {
+	AccessToken           string `json:"access_token"`
+	RefreshToken          string `json:"refresh_token"`
+	AccessTokenExpiresIn  int64  `json:"expires_in"`
+	RefreshTokenExpiresIn int64  `json:"refresh_token_expires_in"`
+	Scope                 string `json:"scope"`
+	TokenType             string `json:"token_type"`
+	Error                 string `json:"error"`
+}) GitHubToken {
+	var accessExpires, refreshExpires *time.Time
+	if token.AccessTokenExpiresIn > 0 {
+		expires := time.Now().UTC().Add(time.Duration(token.AccessTokenExpiresIn) * time.Second)
+		accessExpires = &expires
+	}
+	if token.RefreshTokenExpiresIn > 0 {
+		expires := time.Now().UTC().Add(time.Duration(token.RefreshTokenExpiresIn) * time.Second)
+		refreshExpires = &expires
+	}
+	return GitHubToken{AccessToken: token.AccessToken, RefreshToken: token.RefreshToken,
+		AccessTokenExpiresAt: accessExpires, RefreshTokenExpiresAt: refreshExpires,
+		Scopes: strings.Fields(token.Scope)}
+}
+
+// Only fixed stages, whitelisted reasons and numeric statuses may reach logs.
+// Never retain the upstream error, URL, response body, code, or token here.
+type githubAuthError struct {
+	stage  string
+	reason string
+	status int
+}
+
+func (e *githubAuthError) Error() string {
+	return fmt.Sprintf("GitHub authentication failed: stage=%s reason=%s status=%d", e.stage, e.reason, e.status)
+}
+
+func networkReason(err error, fallback string) string {
+	var networkError net.Error
+	if errors.Is(err, context.DeadlineExceeded) || errors.As(err, &networkError) && networkError.Timeout() {
+		return "timeout"
+	}
+	return fallback
+}
+
+func (g *GitHubOAuth) request(req *http.Request, target any, stage string) error {
 	req.Header.Set("Accept", "application/json")
 	req.Header.Set("User-Agent", "GitDaily")
 	resp, err := g.client.Do(req)
 	if err != nil {
 		// Network errors can contain URLs. Do not propagate credentials or authorization codes to logs.
-		return errors.New("GitHub authentication request failed")
+		return &githubAuthError{stage, networkReason(err, "network_error"), 0}
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return errors.New("GitHub authentication request rejected")
+		return &githubAuthError{stage, "http_rejected", resp.StatusCode}
 	}
 	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(target); err != nil {
-		return errors.New("invalid GitHub authentication response")
+		return &githubAuthError{stage, networkReason(err, "invalid_response"), resp.StatusCode}
 	}
 	return nil
 }

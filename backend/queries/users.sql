@@ -13,11 +13,18 @@ INSERT INTO users (github_id, github_login, display_name, avatar_url, registrati
 VALUES ($1, $2, $3, $4, $5)
 RETURNING *;
 
--- name: LockRegistrationCounter :one
-SELECT value FROM site_counters WHERE name = 'registrations' FOR UPDATE;
+-- name: LockRegistrations :exec
+SELECT pg_advisory_xact_lock(734210, 1);
 
 -- name: NextRegistrationNumber :one
-UPDATE site_counters SET value = value + 1 WHERE name = 'registrations' RETURNING value;
+SELECT (COALESCE(sum(new_registrations), 0) + 1)::bigint AS number
+FROM site_daily_statistics;
+
+-- name: RecordSiteRegistration :exec
+INSERT INTO site_daily_statistics (statistic_date, new_registrations)
+VALUES ((now() AT TIME ZONE 'Asia/Shanghai')::date, 1)
+ON CONFLICT (statistic_date) DO UPDATE
+SET new_registrations = site_daily_statistics.new_registrations + 1;
 
 -- name: GetUser :one
 SELECT *

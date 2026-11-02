@@ -134,7 +134,10 @@ func TestPostgresRedisOAuthIntegration(t *testing.T) {
 		_ = json.NewEncoder(w).Encode(profile)
 	}))
 	defer github.Close()
-	oauth := NewGitHubOAuth("test-client", "test-secret", "http://127.0.0.1:8766/api/auth/github/callback")
+	oauth, err := NewGitHubOAuth("test-client", "test-secret", "http://127.0.0.1:8766/api/auth/github/callback", "")
+	if err != nil {
+		t.Fatal(err)
+	}
 	oauth.tokenURL, oauth.userURL = github.URL+"/token", github.URL+"/user"
 	h := NewHandler(repo, store, oauth, Options{AppBaseURL: "http://127.0.0.1:8766", SessionTTL: time.Hour, Enabled: true})
 	start := request(h.Routes(), "GET", "/github?return_to=%2Ftrending")
