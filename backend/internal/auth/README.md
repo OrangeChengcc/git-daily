@@ -1,23 +1,23 @@
 # GitHub 登录
 
-Go 负责 GitHub App 用户授权、Token 交换与用户资料读取，PostgreSQL 保存 users 和加密后的 GitHub 用户 Token，Redis 保存一次性授权流程与登录会话。浏览器通过 Next.js 的 /api/auth/* 同源代理访问 Go；授权回调必须指向前端公开地址。
+Go 负责 GitHub OAuth App 用户授权、Token 交换与用户资料读取，PostgreSQL 保存 users 和加密后的 GitHub 用户 Token，Redis 保存一次性授权流程与登录会话。浏览器通过 Next.js 的 /api/auth/* 同源代理访问 Go；授权回调必须指向前端公开地址。
 
-GitHub App 的 Star 读写权限不等同于任意公开仓库的写入权限。第三方仓库未安装 App 时，Star/Unstar 仍可能返回 403；安装到自己的账号不能解除第三方仓库限制。403 保留有效用户 Token 供读取同步，只有 GitHub 明确返回 401 时才撤销本地 Token。前端先读取已保存收藏，再触发 GitHub 对齐，上游故障不会隐藏已有收藏。
+GitHub OAuth App 请求 `public_repo offline_access`，实现公开仓库 Star 的直接写入和双向同步。`public_repo` 同时包含公开仓库代码及其他操作权限，登录页会明确提示；`offline_access` 使访问令牌 8 小时过期并支持刷新。独立 Star 服务负责令牌读取、刷新、撤销和 Star API 调用，收藏模块不接触明文令牌。详见 [验证记录](../../../docs/github-star-permission-validation.md)。只有 GitHub 明确返回 401 时才撤销本地 Token；上游故障不会隐藏已有收藏。
 
-- GET /api/auth/github：创建随机 state、浏览器绑定 Cookie、PKCE verifier，跳转 GitHub App 用户授权页。App 权限在 GitHub App 设置中配置为 Starring read/write 和必要的元数据读取。
+- GET /api/auth/github：创建随机 state、浏览器绑定 Cookie、PKCE verifier，跳转 GitHub OAuth App 用户授权页，固定申请 `public_repo offline_access`。
 - GET /api/auth/github/callback：通过 state 与浏览器 Cookie 原子消费流程，用 code/verifier 换用户 Token，读取 /user 并按 github_id 更新用户，Token 加密写入 PostgreSQL，撤销浏览器旧会话，再设置新会话 Cookie。
 - GET /api/auth/me：返回 {user, loginEnabled}；未登录或会话过期返回 user:null。Redis/数据库故障返回 503，不将故障误报为退出。
 - POST /api/auth/logout：Origin 必须与 APP_BASE_URL 一致，拒绝 Sec-Fetch-Site: cross-site，删除当前会话并清除 Cookie；删除失败保留 Cookie 供重试。
 
-用户表通过 sqlc 查询，只保存 ID、GitHub ID/用户名、昵称、头像和本地时间。GitHub App 用户 Token 使用 AES-GCM 加密后保存，明文只在后端调用 GitHub 时短暂存在；不保存密码、邮箱或原始 GitHub 响应，也不使用同步项目的 GITHUB_TOKEN 作为用户凭据。
+用户表通过 sqlc 查询，只保存 ID、GitHub ID/用户名、昵称、头像和本地时间。OAuth App Access Token 和 Refresh Token 使用 AES-GCM 加密后保存，明文只在后端调用 GitHub 时短暂存在；不保存密码、邮箱或原始 GitHub 响应，也不使用同步项目的 GITHUB_TOKEN 作为用户凭据。
 
 00007 新增 registration_number，作为固定注册序号通过 /me 返回，在账号菜单展示。00008 将计数改为每日汇总；首次注册使用独立的事务 advisory lock，复查账号后以每日注册数之和加一分配序号，在同一事务内创建用户并增加当日注册数；已有用户只更新资料，不占号。注册失败回滚，删除账号不减少汇总，不重用序号。数据迁移及计数口径见 ../statistics/README.md。
 
-Redis 键前缀为 gitdaily:auth:v1:。flow:<SHA256(state:browserSecret)> 保存 verifier 与站内返回路径，10 分钟过期，GETDEL 防重放；session:<SHA256(token)> 保存用户 ID、创建与过期时间，默认 7 天，固定有效期且不自动续期。GitHub App Token 不放入 Redis，浏览器只持有随机会话 Token。Redis 必须支持 GETDEL（6.2+）。Redis 重启或丢失会话后需要重新登录。
+Redis 键前缀为 gitdaily:auth:v1:。flow:<SHA256(state:browserSecret)> 保存 verifier 与站内返回路径，10 分钟过期，GETDEL 防重放；session:<SHA256(token)> 保存用户 ID、创建与过期时间，默认 7 天，固定有效期且不自动续期。GitHub OAuth Token 不放入 Redis，浏览器只持有随机会话 Token。Redis 必须支持 GETDEL（6.2+）。Redis 重启或丢失会话后需要重新登录。
 
 Cookie 为 HttpOnly、SameSite=Lax、Path=/、不设置 Domain。生产 APP_BASE_URL 必须 HTTPS，自动启用 Secure 和 __Host- 前缀；HTTP 仅允许 localhost/127.0.0.1/::1。本地访问地址、APP_BASE_URL 和 GitHub 回调域名必须保持一致。多个并行登录流程以同一浏览器最近发起的登录为准。
 
-配置见 backend/.env.example 和 README.md。没有配置 GitHub App Client ID/Secret 时保留公开浏览，登录页显示暂未开放；只配置其中一个会启动失败。启用登录时还必须配置 32 字节的 GITHUB_TOKEN_ENCRYPTION_KEY。AUTH_SESSION_TTL 支持 1m 到 720h。项目读取的 Redis 故障回退不适用于认证；认证始终依赖会话存储。
+配置见 backend/.env.example 和 README.md。没有配置 GitHub OAuth Client ID/Secret 时保留公开浏览，登录页显示暂未开放；只配置其中一个会启动失败。旧 GitHub App Client ID/Secret 不再作为 OAuth 凭据回退。启用登录时还必须配置 32 字节的 GITHUB_TOKEN_ENCRYPTION_KEY。AUTH_SESSION_TTL 支持 1m 到 720h。项目读取的 Redis 故障回退不适用于认证；认证始终依赖会话存储。
 
 OAuth 交换 Token 和读取 /user 可通过 GITHUB_OAUTH_PROXY 指定 HTTP(S)/SOCKS5 代理；留空时遵循 Go 标准 HTTP_PROXY、HTTPS_PROXY、NO_PROXY 环境变量。GITHUB_WEB_PROXY 仅用于 Trending，不会自动用于登录。配置只在启动时加载，修改后重启 Go，并重新发起登录；已经消费的回调地址不能刷新重试。
 

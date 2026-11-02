@@ -171,7 +171,7 @@ type UserFavorite struct {
 	LastGithubSeenAt pgtype.Timestamptz
 }
 
-// Encrypted GitHub App user-to-server tokens; plaintext tokens never leave the backend
+// Encrypted GitHub OAuth App user tokens; plaintext tokens never leave the backend
 type UserGithubToken struct {
 	UserID                pgtype.UUID
 	AccessToken           []byte

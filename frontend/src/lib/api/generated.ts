@@ -45,7 +45,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 发起 GitHub App 用户授权，使用 state、浏览器绑定 Cookie 与 PKCE，申请 Star 列表读写权限 */
+        /** 发起 GitHub OAuth App 用户授权，使用 state、浏览器绑定 Cookie 与 PKCE，申请 public_repo 和 offline_access */
         get: operations["startGitHubLogin"];
         put?: never;
         post?: never;
@@ -1036,7 +1036,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description 当前用户尚未完成 GitHub App 授权 */
+            /** @description 当前用户尚未完成 GitHub OAuth App 授权 */
             409: {
                 headers: {
                     [name: string]: unknown;

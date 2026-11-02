@@ -76,26 +76,26 @@ Go 从 `backend/.env` 加载配置（工作目录为 backend 时），已有进�
 
 ## GitHub 登录配置
 
-GitHub App 可读取用户 Star 列表并同步到本地，但不能保证对任意第三方仓库执行 Star/Unstar：写操作同时需要用户 `Starring: write` 和目标仓库的 `Metadata: read` 授权，未安装该 App 的第三方仓库会返回 403。仅安装到用户自己的账号不能解除此限制。完整的跨仓库双向同步需要另选 OAuth App 的 `public_repo` scope；该 scope 同时包含用户公开仓库的代码写权限，不能视作仅操作 Star 的授权。权限不足不会撤销仍可读取 Star 的有效 Token，也不会清空已保存收藏。参见 [GitHub Star API 权限要求](https://docs.github.com/en/rest/activity/starring#star-a-repository-for-the-authenticated-user)。
+GitHub OAuth App 通过 Authorization Code + PKCE 申请 `public_repo offline_access`，实现站内直接添加、取消公开仓库 Star 和双向同步。`public_repo` 同时包含公开仓库代码及其他公开仓库操作权限，不能视作仅操作 Star 的授权；登录页会明确展示这一点。`offline_access` 让访问令牌 8 小时过期并支持刷新，令牌只在 Go 后端加密保存。GitHub App 与细粒度 PAT 的最小权限验证记录仍保留在 [验证报告](docs/github-star-permission-validation.md)。参见 [GitHub Star API 权限要求](https://docs.github.com/en/rest/activity/starring#star-a-repository-for-the-authenticated-user)。
 
-在 [GitHub Developer settings](https://github.com/settings/apps) 创建 GitHub App，开启用户授权流程，在 User permissions 中只授予 Starring 的读写权限和必要的元数据读取权限。本地 Callback URL 填 `http://127.0.0.1:8766/api/auth/github/callback`，无需开启 Device Flow 或回调通配符。
+在 [GitHub Developer settings](https://github.com/settings/developers) 创建 OAuth App，Authorization callback URL 填 `http://127.0.0.1:8766/api/auth/github/callback`。启用 expiring user access tokens；无需开启 Device Flow 或回调通配符。应用会在授权页申请 `public_repo` 和 `offline_access`。
 
-在已有的 `backend/.env` 中追加配置，不要覆盖已有数据库和同步 Token：
+在已有的 `backend/.env` 中追加配置，并删除或留空旧的 `GITHUB_APP_CLIENT_ID` / `GITHUB_APP_CLIENT_SECRET`（它们不再用于登录）；不要覆盖已有数据库和同步 Token：
 
 ```dotenv
-GITHUB_APP_CLIENT_ID=你的AppClientID
-GITHUB_APP_CLIENT_SECRET=你的AppClientSecret
+GITHUB_OAUTH_CLIENT_ID=你的OAuthAppClientID
+GITHUB_OAUTH_CLIENT_SECRET=你的OAuthAppClientSecret
 GITHUB_TOKEN_ENCRYPTION_KEY=openssl_rand_base64_32
 APP_BASE_URL=http://127.0.0.1:8766
 GITHUB_OAUTH_CALLBACK_URL=http://127.0.0.1:8766/api/auth/github/callback
 AUTH_SESSION_TTL=168h
 ```
 
-运行 `make db-migrate` 创建 users、user_favorites 和 GitHub App Token 表，然后重启 Go 和 Next.js。访问导航栏的“登录”或 `/login`。首次登录创建用户，后续按稳定 GitHub ID 更新用户名、昵称和头像；浏览器通过 HttpOnly Cookie 保持登录，退出仅撤销当前设备的会话。GitHub App 登录申请 Star 列表读写权限，GitHub 用户 Token 只在后端加密保存。收藏需要登录，从 GitHub Star 同步并按 GitHub starred_at 倒序展示；写回受上方仓库授权范围限制。
+运行 `make db-migrate` 创建 users、user_favorites 和加密 GitHub Token 表，然后重启 Go 和 Next.js。访问导航栏的“登录”或 `/login`。首次登录创建用户，后续按稳定 GitHub ID 更新用户名、昵称和头像；浏览器通过 HttpOnly Cookie 保持登录，退出仅撤销当前设备的会话。收藏需要登录，从 GitHub Star 同步并按 GitHub `starred_at` 倒序展示；网站点击收藏会直接通过独立 Star 服务写回 GitHub。
 
-App Client ID/Secret 同时留空时，公开页面仍可浏览，登录页显示暂未开放。项目同步的 `GITHUB_TOKEN` 与登录凭据独立。Redis 故障时认证返回不可用，已有会话不会因为临时故障被清除；Redis 会话丢失或过期后需重新登录。启用登录时必须配置 `GITHUB_TOKEN_ENCRYPTION_KEY`，可用 `openssl rand -base64 32` 生成。
+OAuth Client ID/Secret 同时留空时，公开页面仍可浏览，登录页显示暂未开放。项目同步的 `GITHUB_TOKEN` 与登录凭据独立。Redis 故障时认证返回不可用，已有会话不会因为临时故障被清除；Redis 会话丢失或过期后需重新登录。启用登录时必须配置 `GITHUB_TOKEN_ENCRYPTION_KEY`，可用 `openssl rand -base64 32` 生成。
 
-生产环境创建 GitHub App，配置用户授权回调，将网站地址与回调替换为 HTTPS 正式域名；APP_BASE_URL 只包含协议、域名和可选端口，不带路径。GitHub App 只申请 `Starring: read/write` 与必要的元数据读取权限。HTTPS 自动启用 Secure、__Host- Cookie。登录页面、回调和 API 通过同一个公开域名访问。Next.js `/api/auth/*` rewrites 根据 `API_BASE_URL` 在构建时生成，生产构建前配置正确的 Go 地址，修改后重新构建；App Secret 和 `GITHUB_TOKEN_ENCRYPTION_KEY` 只交给 Go，不放入 NEXT_PUBLIC 变量。会话默认 7 天，AUTH_SESSION_TTL 可设置 1m–720h。
+生产环境创建 OAuth App，配置授权回调，将网站地址与回调替换为 HTTPS 正式域名；APP_BASE_URL 只包含协议、域名和可选端口，不带路径。启用 OAuth App 的 expiring access tokens。HTTPS 自动启用 Secure、__Host- Cookie。登录页面、回调和 API 通过同一个公开域名访问。Next.js `/api/auth/*` rewrites 根据 `API_BASE_URL` 在构建时生成，生产构建前配置正确的 Go 地址，修改后重新构建；OAuth Client Secret 和 `GITHUB_TOKEN_ENCRYPTION_KEY` 只交给 Go，不放入 NEXT_PUBLIC 变量。会话默认 7 天，AUTH_SESSION_TTL 可设置 1m–720h。
 
 接口和会话细节见 [认证模块说明](backend/internal/auth/README.md)。
 
@@ -145,7 +145,7 @@ go run ./cmd/import-projects -limit 1000 -checkpoint .local/import-high-stars-ne
 
 同步轮次上限为 30 分钟，优先处理未尝试或最久未尝试的项目，避免大量项目或上游故障导致末尾项目一直无法同步。遇到明确的 GitHub 限流时结束本轮，不批量标记其他项目失败；改名后的项目使用当前 github_full_name 请求，保留应用 id。
 
-项目查询与 GitHub 元数据同步分开执行，收藏同步单独读取用户授权的 GitHub Star 列表。前端保留本地搜索、分类筛选、图标、配色和主题；收藏使用稳定项目标识，按 GitHub starred_at 排序，写回受 GitHub Token 的实际仓库授权范围限制。
+项目查询与 GitHub 元数据同步分开执行，收藏同步单独读取用户授权的 GitHub Star 列表。前端保留本地搜索、分类筛选、图标、配色和主题；收藏使用稳定项目标识，按 GitHub starred_at 排序，写回由独立 Star 服务处理。
 
 ## 检查与生成
 

@@ -10,6 +10,7 @@ const messages: Record<string, string> = {
   expired: "本次登录已失效，请重新发起登录。",
   denied: "你已取消 GitHub 授权，可以随时重新登录。",
   github: "暂时无法完成 GitHub 授权，请重试。",
+  scope: "GitHub 授权未包含 public_repo，无法在站内修改公开仓库 Star。请重新授权并接受该权限。",
   github_network: "登录服务暂时无法连接 GitHub，请稍后重新发起登录。",
 };
 
@@ -31,7 +32,11 @@ export function Login() {
         <button className="login-primary" type="button" onClick={() => void refresh()}>重试</button> : loginEnabled ?
         <a className="login-primary" href={`/api/auth/github?return_to=${encodeURIComponent(returnTo)}`}><Icon name="github" />使用 GitHub 登录</a> :
         <p className="login-hint" role="status">登录暂未开放，请稍后再来。</p>}
-      {!user && <p className="login-hint">仅请求公开账号资料，无需提供密码或授予仓库权限。</p>}
+      {!user && <div className="login-consent" role="note">
+        <strong>GitHub 授权说明</strong>
+        <p>为实现站内直接添加和取消公开仓库 Star，需要授权 <code>public_repo</code>。</p>
+        <p>该权限也包含公开仓库代码及其他公开仓库操作权限。令牌只保存在后端并加密，访问令牌 8 小时后过期。</p>
+      </div>}
       <Link className="login-back" href="/daily">{user ? "查看每日推荐" : "先逛逛，返回首页"}</Link>
     </section>
   </main>;

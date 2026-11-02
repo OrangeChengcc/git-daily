@@ -88,13 +88,13 @@ export function FavoritesProvider({ children }: { children: ReactNode }) {
         body: JSON.stringify({ projectId }),
         signal: AbortSignal.timeout(8000),
       });
-      if (response.status === 403) throw new Error("GitHub write permission required");
+      if (response.status === 403) throw new Error("GitHub Star authorization rejected");
       if (!response.ok) throw new Error("Favorite update failed");
       return true;
     } catch (caught) {
       if (activeUserID.current === requestUserID) {
         setIds(previous);
-        setError(caught instanceof Error && caught.message === "GitHub write permission required" ? "GitHub 不允许此应用修改该仓库的 Star，请前往 GitHub 操作。" : "收藏保存失败，请重试。");
+        setError(caught instanceof Error && caught.message === "GitHub Star authorization rejected" ? "GitHub 拒绝了 Star 操作，请重新连接并确认 public_repo 权限。" : "收藏保存失败，请重试。");
       }
       return false;
     }

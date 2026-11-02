@@ -23,6 +23,7 @@ import (
 	"gitdaily/api/internal/projects"
 	"gitdaily/api/internal/readme"
 	"gitdaily/api/internal/server"
+	"gitdaily/api/internal/stars"
 	"gitdaily/api/internal/statistics"
 )
 
@@ -115,7 +116,7 @@ func run(once, starOnce, trendingOnce bool) error {
 	var tokenRepository auth.TokenStore
 	if cfg.GitHubOAuthClientID != "" {
 		if len(cfg.GitHubTokenEncryptionKey) != 32 {
-			return fmt.Errorf("GITHUB_TOKEN_ENCRYPTION_KEY is required when GitHub App login is enabled")
+			return fmt.Errorf("GITHUB_TOKEN_ENCRYPTION_KEY is required when GitHub OAuth login is enabled")
 		}
 		tokenRepository, err = auth.NewTokenRepository(pool, cfg.GitHubTokenEncryptionKey)
 		if err != nil {
@@ -129,7 +130,8 @@ func run(once, starOnce, trendingOnce bool) error {
 	if err != nil {
 		return err
 	}
-	favoriteSync := favorites.NewSyncService(favoriteRepository, tokenRepository, oauth, starClient, repository, projectCache)
+	starService := stars.NewService(tokenRepository, oauth, starClient)
+	favoriteSync := favorites.NewSyncService(favoriteRepository, starService, repository, projectCache)
 	favoriteHandler := favorites.NewHandlerWithSync(favoriteRepository, favoriteSync, login, cfg.AppBaseURL)
 
 	workerCtx, stopWorker := context.WithCancel(ctx)

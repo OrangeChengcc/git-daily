@@ -5,13 +5,12 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"sync"
 	"time"
 
-	"gitdaily/api/internal/auth"
 	"gitdaily/api/internal/github"
 	db "gitdaily/api/internal/platform/postgres/sqlc"
 	"gitdaily/api/internal/projects"
+	"gitdaily/api/internal/stars"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 )
@@ -20,31 +19,22 @@ var ErrGitHubNotConnected = errors.New("GitHub account is not connected")
 
 type SyncService struct {
 	store        *Repository
-	tokens       auth.TokenStore
-	refresher    auth.TokenRefresher
-	stars        *github.StarClient
+	stars        *stars.Service
 	projectRepo  *projects.Repository
 	projectCache projects.ProjectCache
-	mu           sync.Mutex
 }
 
-func NewSyncService(store *Repository, tokens auth.TokenStore, refresher auth.TokenRefresher, stars *github.StarClient, projectRepo *projects.Repository, projectCache projects.ProjectCache) *SyncService {
-	return &SyncService{store: store, tokens: tokens, refresher: refresher, stars: stars, projectRepo: projectRepo, projectCache: projectCache}
+func NewSyncService(store *Repository, starService *stars.Service, projectRepo *projects.Repository, projectCache projects.ProjectCache) *SyncService {
+	return &SyncService{store: store, stars: starService, projectRepo: projectRepo, projectCache: projectCache}
 }
 
 func (s *SyncService) Add(ctx context.Context, userID, projectID string) error {
-	token, err := s.token(ctx, userID)
-	if err != nil {
-		return err
-	}
 	path, err := s.store.githubPath(ctx, projectID)
 	if err != nil {
 		return err
 	}
-	if err := s.stars.Star(ctx, token.AccessToken, path); err != nil {
-		var authorization github.AuthorizationError
-		if errors.As(err, &authorization) {
-			_ = s.tokens.RevokeGitHubToken(ctx, userID)
+	if err := s.stars.Add(ctx, userID, path); err != nil {
+		if errors.Is(err, stars.ErrNotConnected) {
 			return ErrGitHubNotConnected
 		}
 		return err
@@ -53,18 +43,12 @@ func (s *SyncService) Add(ctx context.Context, userID, projectID string) error {
 }
 
 func (s *SyncService) Remove(ctx context.Context, userID, projectID string) error {
-	token, err := s.token(ctx, userID)
-	if err != nil {
-		return err
-	}
 	path, err := s.store.githubPath(ctx, projectID)
 	if err != nil {
 		return err
 	}
-	if err := s.stars.Unstar(ctx, token.AccessToken, path); err != nil {
-		var authorization github.AuthorizationError
-		if errors.As(err, &authorization) {
-			_ = s.tokens.RevokeGitHubToken(ctx, userID)
+	if err := s.stars.Remove(ctx, userID, path); err != nil {
+		if errors.Is(err, stars.ErrNotConnected) {
 			return ErrGitHubNotConnected
 		}
 		return err
@@ -73,18 +57,15 @@ func (s *SyncService) Remove(ctx context.Context, userID, projectID string) erro
 }
 
 func (s *SyncService) SyncUser(ctx context.Context, userID string) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	token, err := s.token(ctx, userID)
-	if err != nil {
-		return err
+	if s.stars == nil {
+		return ErrGitHubNotConnected
 	}
+	unlock := s.stars.Lock()
+	defer unlock()
 	started := time.Now().UTC()
-	items, err := s.stars.ListStarred(ctx, token.AccessToken)
+	items, err := s.stars.List(ctx, userID)
 	if err != nil {
-		var authorization github.AuthorizationError
-		if errors.As(err, &authorization) {
-			_ = s.tokens.RevokeGitHubToken(ctx, userID)
+		if errors.Is(err, stars.ErrNotConnected) {
 			return ErrGitHubNotConnected
 		}
 		return err
@@ -106,7 +87,7 @@ func (s *SyncService) SyncUser(ctx context.Context, userID string) error {
 }
 
 func (s *SyncService) RunScheduler(ctx context.Context, interval time.Duration) {
-	if s.tokens == nil || s.stars == nil {
+	if s.stars == nil {
 		return
 	}
 	s.runAll(ctx)
@@ -123,7 +104,7 @@ func (s *SyncService) RunScheduler(ctx context.Context, interval time.Duration) 
 }
 
 func (s *SyncService) runAll(ctx context.Context) {
-	ids, err := s.tokens.ListGitHubTokenUserIDs(ctx)
+	ids, err := s.stars.UserIDs(ctx)
 	if err != nil {
 		slog.Warn("GitHub favorites sync could not list users", "error", err)
 		return
@@ -133,33 +114,6 @@ func (s *SyncService) runAll(ctx context.Context) {
 			slog.Warn("GitHub favorites sync failed", "user_id", userID, "error", err)
 		}
 	}
-}
-
-func (s *SyncService) token(ctx context.Context, userID string) (auth.GitHubToken, error) {
-	if s.tokens == nil || s.stars == nil {
-		return auth.GitHubToken{}, ErrGitHubNotConnected
-	}
-	token, err := s.tokens.GetGitHubToken(ctx, userID)
-	if err != nil {
-		if errors.Is(err, auth.ErrNotFound) {
-			return auth.GitHubToken{}, ErrGitHubNotConnected
-		}
-		return auth.GitHubToken{}, err
-	}
-	if token.AccessTokenExpiresAt != nil && time.Now().Add(time.Minute).After(*token.AccessTokenExpiresAt) && token.RefreshToken != "" && s.refresher != nil {
-		refreshed, refreshErr := s.refresher.RefreshToken(ctx, token.RefreshToken)
-		if refreshErr != nil {
-			return auth.GitHubToken{}, refreshErr
-		}
-		if refreshed.RefreshToken == "" {
-			refreshed.RefreshToken = token.RefreshToken
-		}
-		if err := s.tokens.SaveGitHubToken(ctx, userID, refreshed); err != nil {
-			return auth.GitHubToken{}, err
-		}
-		token = refreshed
-	}
-	return token, nil
 }
 
 func (s *SyncService) ensureProject(ctx context.Context, repo github.Repository) (string, error) {

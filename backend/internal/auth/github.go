@@ -46,9 +46,11 @@ func (g *GitHubOAuth) AuthorizationURL(state, challenge string) string {
 	values := url.Values{
 		"client_id": {g.clientID}, "redirect_uri": {g.callbackURL}, "state": {state},
 		"code_challenge": {challenge}, "code_challenge_method": {"S256"},
+		// public_repo is required by GitHub for adding or removing Stars on
+		// public repositories. offline_access opts this OAuth App into short-
+		// lived access tokens and refresh-token rotation.
+		"scope": {"public_repo offline_access"},
 	}
-	// GitHub App user permissions are configured in the App settings rather than
-	// requested as OAuth scopes here.
 	return g.authorizeURL + "?" + values.Encode()
 }
 
@@ -112,6 +114,10 @@ func (g *GitHubOAuth) AuthenticateWithToken(ctx context.Context, code, verifier 
 		}
 		return Profile{}, GitHubToken{}, &githubAuthError{"token_exchange", reason, http.StatusOK}
 	}
+	tokenSet := tokenSet(token)
+	if !tokenSet.HasScope("public_repo") {
+		return Profile{}, GitHubToken{}, &githubAuthError{"token_exchange", "missing_public_repo", http.StatusOK}
+	}
 	req, err = http.NewRequestWithContext(ctx, http.MethodGet, g.userURL, nil)
 	if err != nil {
 		return Profile{}, GitHubToken{}, &githubAuthError{"user_profile", "invalid_request", 0}
@@ -125,7 +131,7 @@ func (g *GitHubOAuth) AuthenticateWithToken(ctx context.Context, code, verifier 
 	if profile.ID <= 0 || strings.TrimSpace(profile.Login) == "" {
 		return Profile{}, GitHubToken{}, &githubAuthError{"user_profile", "invalid_profile", http.StatusOK}
 	}
-	return profile, tokenSet(token), nil
+	return profile, tokenSet, nil
 }
 
 func tokenSet(token struct {

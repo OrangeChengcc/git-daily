@@ -43,15 +43,17 @@ func Load() (Config, error) {
 		return Config{}, fmt.Errorf("read .env: %w", err)
 	}
 	cfg := Config{
-		HTTPAddr:                value("HTTP_ADDR", "127.0.0.1:8080"),
-		DatabaseURL:             value("DATABASE_URL", "postgres://gitdaily:gitdaily_dev@127.0.0.1:5432/gitdaily?sslmode=disable"),
-		RedisAddr:               value("REDIS_ADDR", "127.0.0.1:6379"),
-		RedisPassword:           os.Getenv("REDIS_PASSWORD"),
-		GitHubToken:             strings.TrimSpace(os.Getenv("GITHUB_TOKEN")),
-		GitHubAPIURL:            value("GITHUB_API_URL", "https://api.github.com"),
-		GitHubWebProxy:          strings.TrimSpace(os.Getenv("GITHUB_WEB_PROXY")),
-		GitHubOAuthClientID:     firstNonEmptyEnv("GITHUB_APP_CLIENT_ID", "GITHUB_OAUTH_CLIENT_ID"),
-		GitHubOAuthClientSecret: firstNonEmptyEnv("GITHUB_APP_CLIENT_SECRET", "GITHUB_OAUTH_CLIENT_SECRET"),
+		HTTPAddr:       value("HTTP_ADDR", "127.0.0.1:8080"),
+		DatabaseURL:    value("DATABASE_URL", "postgres://gitdaily:gitdaily_dev@127.0.0.1:5432/gitdaily?sslmode=disable"),
+		RedisAddr:      value("REDIS_ADDR", "127.0.0.1:6379"),
+		RedisPassword:  os.Getenv("REDIS_PASSWORD"),
+		GitHubToken:    strings.TrimSpace(os.Getenv("GITHUB_TOKEN")),
+		GitHubAPIURL:   value("GITHUB_API_URL", "https://api.github.com"),
+		GitHubWebProxy: strings.TrimSpace(os.Getenv("GITHUB_WEB_PROXY")),
+		// OAuth App credentials are intentionally separate from any GitHub App
+		// credentials. Star write support requires the OAuth public_repo scope.
+		GitHubOAuthClientID:     strings.TrimSpace(os.Getenv("GITHUB_OAUTH_CLIENT_ID")),
+		GitHubOAuthClientSecret: strings.TrimSpace(os.Getenv("GITHUB_OAUTH_CLIENT_SECRET")),
 		GitHubOAuthProxy:        strings.TrimSpace(os.Getenv("GITHUB_OAUTH_PROXY")),
 		AIAPIURL:                value("AI_API_URL", "https://api.openai.com/v1"),
 		AIAPIKey:                strings.TrimSpace(os.Getenv("AI_API_KEY")),
@@ -132,15 +134,6 @@ func value(key, fallback string) string {
 		return v
 	}
 	return fallback
-}
-
-func firstNonEmptyEnv(keys ...string) string {
-	for _, key := range keys {
-		if value := strings.TrimSpace(os.Getenv(key)); value != "" {
-			return value
-		}
-	}
-	return ""
 }
 
 func duration(key, fallback string) (time.Duration, error) {

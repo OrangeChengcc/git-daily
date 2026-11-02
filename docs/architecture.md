@@ -2,7 +2,7 @@
 
 ## 当前实现
 
-Next.js 在服务端通过 HTTP 调用 Go，Go 提供项目、分类、README 摘要和登录用户收藏数据。前端只负责渲染、交互和展示配置；收藏必须登录，并由 PostgreSQL 持久化。GitHub App 用户令牌只在 Go 后端加密保存。
+Next.js 在服务端通过 HTTP 调用 Go，Go 提供项目、分类、README 摘要和登录用户收藏数据。前端只负责渲染、交互和展示配置；收藏必须登录，并由 PostgreSQL 持久化。GitHub OAuth App 令牌只在 Go 后端加密保存。
 
 ```text
 页面请求 → Next.js → Go /api/v1/projects → Redis
@@ -64,7 +64,7 @@ GET /api/v1/trending 只读取快照；period 接受 daily/weekly/monthly，默�
 
 ## 尚未加入
 
-项目管理后台和更大规模的任务队列尚未实现。主题等浏览器偏好沿用 localStorage；收藏需要登录，GitHub Star 列表同步到 user_favorites，写回 GitHub 受 Token 的仓库授权范围限制，GitHub App 不支持给未安装该 App 的第三方仓库写入 Star。README 原文、摘要任务和外部媒体链接保存在 PostgreSQL，媒体文件不下载；AI 未配置时仍会保存 README，摘要任务等待配置后处理。项目发现与导入通过手动 Go 命令提供，定时任务同时负责刷新已入库项目、README 和已授权用户的 Star 列表。
+项目管理后台和更大规模的任务队列尚未实现。主题等浏览器偏好沿用 localStorage；收藏需要登录，GitHub Star 列表同步到 user_favorites，独立 Star 服务负责 OAuth Token 刷新和 GitHub Star 写入，当前使用 `public_repo offline_access`；访问令牌 8 小时过期，令牌在 PostgreSQL 中 AES-GCM 加密。README 原文、摘要任务和外部媒体链接保存在 PostgreSQL，媒体文件不下载；AI 未配置时仍会保存 README，摘要任务等待配置后处理。项目发现与导入通过手动 Go 命令提供，定时任务同时负责刷新已入库项目、README 和已授权用户的 Star 列表。
 
 ## 用户登录
 

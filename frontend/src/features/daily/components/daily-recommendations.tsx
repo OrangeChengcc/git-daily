@@ -10,12 +10,14 @@ import { AuthMenu } from "@/features/auth/components/auth-menu";
 import { useFavorites } from "@/features/favorites/favorites-provider";
 import type { Project } from "@/features/projects/types";
 import { DailyProjectCard } from "./daily-project-card";
+import { DailyCalendar } from "./daily-calendar";
 
 type CardTransition = { from: number; to: number; direction: "previous" | "next" };
 
-export function DailyRecommendations({ projects, date, unavailable, backendUnavailable }: {
+export function DailyRecommendations({ projects, date, today, unavailable, backendUnavailable }: {
   projects: readonly Project[];
   date: string;
+  today: string;
   unavailable: boolean;
   backendUnavailable: boolean;
 }) {
@@ -26,6 +28,8 @@ export function DailyRecommendations({ projects, date, unavailable, backendUnava
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [message, setMessage] = useState("");
   const { saved, toggle } = useFavorites();
+  const isToday = date === today;
+  const recommendationTitle = isToday ? "今日推荐" : `${Number(date.slice(5, 7))}月${Number(date.slice(8, 10))}日推荐`;
 
   useEffect(() => () => {
     if (transitionTimer.current) clearTimeout(transitionTimer.current);
@@ -73,27 +77,28 @@ export function DailyRecommendations({ projects, date, unavailable, backendUnava
     </div></header>
     <main className="shell daily-page">
       <section className="hero daily-hero fade-in">
-        <h1>每日推荐</h1>
-        <p>{projects.length ? `今天，发现 ${projects.length} 个值得关注的开源项目。` : "每天一点灵感，发现值得关注的开源项目。"}</p>
+        <h1>{recommendationTitle}</h1>
       </section>
-      <section className="daily-recommendations" aria-label="今日项目推荐">
-        <div className="daily-meta"><time dateTime={date}>{date.replaceAll("-", ".")}</time>{!!projects.length && <span className="daily-position" role="status" aria-live="polite" aria-atomic="true" aria-label={`第 ${index + 1} 个，共 ${projects.length} 个项目`}>{String(index + 1).padStart(2, "0")} <span>/ {String(projects.length).padStart(2, "0")}</span><span className="sr-only"> · {current?.displayName}</span></span>}</div>
-        {current ? <>
-          <div className={`daily-deck${transition ? ` is-changing direction-${transition.direction}` : ""}`} id="daily-deck" aria-busy={!!transition}>
-            {projects.length > 2 && <div className="daily-stack-layer back" aria-hidden="true" />}
-            {projects.length > 1 && <div className="daily-stack-layer" aria-hidden="true" />}
-            {transition && <DailyProjectCard key={`out-${projects[transition.from].id}`} project={projects[transition.from]} className="daily-card-out" inactive />}
-            <DailyProjectCard key={current.id} project={current} className={transition ? "daily-card-in" : undefined} inactive={!!transition} onAnimationEnd={finishTransition} />
-          </div>
-          <div className="daily-controls" role="group" aria-label="推荐卡片操作">
-            <div className="daily-control-item"><button type="button" className="daily-control previous" aria-label="上一个项目" aria-controls="daily-deck" disabled={index === 0 || !!transition} onClick={() => move("previous")}><Icon name="chevron" /></button><span>上一个</span></div>
-            <div className="daily-control-item"><button type="button" className="daily-control save" aria-label={`${isSaved ? "取消收藏" : "收藏"} ${current.displayName}`} aria-pressed={isSaved} disabled={!!transition} onClick={toggleSaved}><Icon name="bookmark" /></button><span>{isSaved ? "已收藏" : "收藏"}</span></div>
-            <div className="daily-control-item"><button type="button" className="daily-control next" aria-label="下一个项目" aria-controls="daily-deck" disabled={index === projects.length - 1 || !!transition} onClick={() => move("next")}><Icon name="chevron" /></button><span>下一个</span></div>
-          </div>
-          <p className="daily-caption">{index === projects.length - 1 ? "今天的推荐已看完，喜欢的项目记得收藏。" : "遇到喜欢的项目，收藏后慢慢探索。"}</p>
-        </> : <div className="empty daily-empty"><div className="empty-icon"><Icon name="search" /></div><h2>{backendUnavailable ? "暂时无法加载推荐" : "今日暂无推荐"}</h2><p>{backendUnavailable ? "项目服务暂时无法连接，请稍后重试。" : "暂时没有可推荐的项目，稍后再来看看。"}</p><Link href="/trending" prefetch={false}>查看 Trending</Link></div>}
-        {unavailable && !!projects.length && <p className="data-notice daily-notice" role="status">部分 GitHub 数据暂时无法更新，正在显示已保存的数据。</p>}
-      </section>
+      <DailyCalendar date={date} today={today} />
+      <div className="daily-layout">
+        <section className="daily-recommendations" aria-label={`${date} 项目推荐`}>
+          {current ? <>
+            <div className={`daily-deck${transition ? ` is-changing direction-${transition.direction}` : ""}`} id="daily-deck" aria-busy={!!transition}>
+              {projects.length > 2 && <div className="daily-stack-layer back" aria-hidden="true" />}
+              {projects.length > 1 && <div className="daily-stack-layer" aria-hidden="true" />}
+              {transition && <DailyProjectCard key={`out-${projects[transition.from].id}`} project={projects[transition.from]} className="daily-card-out" inactive />}
+              <DailyProjectCard key={current.id} project={current} className={transition ? "daily-card-in" : undefined} inactive={!!transition} onAnimationEnd={finishTransition} />
+            </div>
+            <div className="daily-position" role="status" aria-live="polite" aria-atomic="true" aria-label={`第 ${index + 1} 个，共 ${projects.length} 个项目`}><span className="daily-position-current">{String(index + 1).padStart(2, "0")}</span><span className="daily-position-total">/ {String(projects.length).padStart(2, "0")}</span><span className="sr-only"> · {current.displayName}</span></div>
+            <div className="daily-controls" role="group" aria-label="推荐卡片操作">
+              <div className="daily-control-item"><button type="button" className="daily-control previous" aria-label="上一个项目" aria-controls="daily-deck" disabled={index === 0 || !!transition} onClick={() => move("previous")}><Icon name="chevron" /></button><span>上一个</span></div>
+              <div className="daily-control-item"><button type="button" className="daily-control save" aria-label={`${isSaved ? "取消收藏" : "收藏"} ${current.displayName}`} aria-pressed={isSaved} disabled={!!transition} onClick={toggleSaved}><Icon name="bookmark" /></button><span>{isSaved ? "已收藏" : "收藏"}</span></div>
+              <div className="daily-control-item"><button type="button" className="daily-control next" aria-label="下一个项目" aria-controls="daily-deck" disabled={index === projects.length - 1 || !!transition} onClick={() => move("next")}><Icon name="chevron" /></button><span>下一个</span></div>
+            </div>
+          </> : <div className="empty daily-empty"><div className="empty-icon"><Icon name="search" /></div><h2>{backendUnavailable ? "暂时无法加载推荐" : `${isToday ? "今日" : "这一天"}暂无推荐`}</h2><p>{backendUnavailable ? "项目服务暂时无法连接，请稍后重试。" : "暂时没有可推荐的项目，稍后再来看看。"}</p><Link href="/trending" prefetch={false}>查看 Trending</Link></div>}
+          {unavailable && !!projects.length && <p className="data-notice daily-notice" role="status">部分 GitHub 数据暂时无法更新，正在显示已保存的数据。</p>}
+        </section>
+      </div>
     </main>
     <SiteFooter note="每日更新 · 数据来源：GitHub" />
     <div className={`toast${message ? " show" : ""}`} role="status" aria-atomic="true">{message && <Icon name="check" />}<span>{message}</span></div>

@@ -110,6 +110,9 @@ func (c *StarClient) request(ctx context.Context, token, method, path string, ta
 	request.Header.Set("Accept", "application/vnd.github.star+json")
 	request.Header.Set("X-GitHub-Api-Version", "2022-11-28")
 	request.Header.Set("User-Agent", "GitDaily")
+	if method == http.MethodPut {
+		request.Header.Set("Content-Length", "0")
+	}
 	response, err := c.http.Do(request)
 	if err != nil {
 		return 0, fmt.Errorf("GitHub Star request failed")

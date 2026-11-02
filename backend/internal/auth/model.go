@@ -35,6 +35,15 @@ type GitHubToken struct {
 	Scopes                []string
 }
 
+func (t GitHubToken) HasScope(wanted string) bool {
+	for _, scope := range t.Scopes {
+		if scope == wanted {
+			return true
+		}
+	}
+	return false
+}
+
 type Flow struct {
 	Verifier string `json:"verifier"`
 	ReturnTo string `json:"returnTo"`

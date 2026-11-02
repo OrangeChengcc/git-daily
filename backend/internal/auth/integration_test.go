@@ -125,7 +125,7 @@ func TestPostgresRedisOAuthIntegration(t *testing.T) {
 			if r.ParseForm() != nil || !validToken(r.Form.Get("code_verifier")) || r.Form.Get("client_secret") != "test-secret" {
 				t.Error("invalid token exchange")
 			}
-			_, _ = w.Write([]byte(`{"access_token":"test-access-token","token_type":"bearer"}`))
+			_, _ = w.Write([]byte(`{"access_token":"test-access-token","token_type":"bearer","scope":"public_repo"}`))
 			return
 		}
 		if r.URL.Path != "/user" || r.Header.Get("Authorization") != "Bearer test-access-token" {

@@ -8,7 +8,7 @@
 
 `trending.sql` 定义 Star 历史同步候选、周历史与增长统计覆盖写入、保留已有统计的失败标记，以及增长榜项目与统计关联查询。
 
-`favorites.sql` 定义登录用户收藏的幂等增删、按 GitHub `starred_at` 排序、未知 Star 仓库导入和同步后删除远端已取消的收藏。`github_tokens.sql` 只读写后端 AES-GCM 加密后的 GitHub App 用户 Token。
+`favorites.sql` 定义登录用户收藏的幂等增删、按 GitHub `starred_at` 排序、未知 Star 仓库导入和同步后删除远端已取消的收藏。`github_tokens.sql` 只读写后端 AES-GCM 加密后的 GitHub OAuth App 用户 Token。
 
 `readmes.sql` 定义 README 快照、媒体外链、摘要任务领取与重试、摘要发布查询。README 摘要任务按项目和内容 hash 去重，生成结果写入项目展示简介。
 

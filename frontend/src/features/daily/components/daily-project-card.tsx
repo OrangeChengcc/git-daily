@@ -14,6 +14,8 @@ export function DailyProjectCard({ project, className, inactive = false, onAnima
 }) {
   const [avatarFailed, setAvatarFailed] = useState(false);
   const path = project.fullName || project.id;
+  const summary = project.description.trim();
+  const githubDescription = project.githubDescription?.trim();
   let avatar: string | undefined;
   try {
     const url = new URL(project.owner?.avatarUrl || "");
@@ -35,10 +37,10 @@ export function DailyProjectCard({ project, className, inactive = false, onAnima
       <span className="daily-category">{project.category}</span>
     </div>
     <h2 className="daily-card-title"><Link href={projectDetailHref(path)} prefetch={false}>{project.displayName}</Link></h2>
-    <p className="daily-owner">{path}</p>
-    <p className="daily-description">{project.description || project.githubDescription || "这个项目还没有填写介绍，前往 GitHub 了解更多。"}</p>
+    <p className="daily-summary" title={summary || undefined}>{summary || "暂无项目简介"}</p>
+    {githubDescription && githubDescription !== summary && <p className="daily-description">{githubDescription}</p>}
     <div className="daily-topics" aria-label="项目标签">
-      {(project.topics || []).slice(0, 3).map(topic => <span key={topic}>{topic}</span>)}
+      {(project.topics || []).slice(0, 3).map(topic => <span key={topic} title={topic}>{topic}</span>)}
     </div>
     <div className="daily-card-bottom">
       <div className="daily-stats">

@@ -161,6 +161,10 @@ func (h *Handler) Callback(w http.ResponseWriter, r *http.Request) {
 		var failure *githubAuthError
 		if errors.As(err, &failure) {
 			slog.Warn("GitHub login failed", "stage", failure.stage, "reason", failure.reason, "upstream_status", failure.status)
+			if failure.reason == "missing_public_repo" {
+				h.fail(w, r, "scope")
+				return
+			}
 			if failure.reason == "timeout" || failure.reason == "network_error" {
 				h.fail(w, r, "github_network")
 				return

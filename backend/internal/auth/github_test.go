@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestGitHubOAuthExchange(t *testing.T) {
@@ -21,7 +22,7 @@ func TestGitHubOAuthExchange(t *testing.T) {
 			if r.Method != "POST" || r.ParseForm() != nil || r.Form.Get("code") != "one-time-code" || r.Form.Get("client_secret") != "secret" || r.Form.Get("code_verifier") != "verifier" || r.Form.Get("redirect_uri") != "http://127.0.0.1:8766/api/auth/github/callback" {
 				t.Error("invalid token exchange")
 			}
-			_ = json.NewEncoder(w).Encode(map[string]string{"access_token": "private-access-token", "token_type": "bearer"})
+			_ = json.NewEncoder(w).Encode(map[string]string{"access_token": "private-access-token", "token_type": "bearer", "scope": "public_repo"})
 		case "/user":
 			seenUser = true
 			if r.Header.Get("Authorization") != "Bearer private-access-token" {
@@ -40,8 +41,33 @@ func TestGitHubOAuthExchange(t *testing.T) {
 		t.Fatal("profile exchange", profile, err)
 	}
 	u, _ := url.Parse(g.AuthorizationURL("state", "challenge"))
-	if u.Query().Get("scope") != "" || u.Query().Get("code_challenge_method") != "S256" || u.Query().Get("code_challenge") != "challenge" || u.Query().Get("client_secret") != "" {
+	if u.Query().Get("scope") != "public_repo offline_access" || u.Query().Get("code_challenge_method") != "S256" || u.Query().Get("code_challenge") != "challenge" || u.Query().Get("client_secret") != "" {
 		t.Fatal("incorrect authorization parameters", u)
+	}
+}
+
+func TestGitHubOAuthRejectsMissingPublicRepo(t *testing.T) {
+	profileCalled := false
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/token":
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"access_token":"access","token_type":"bearer","scope":"read:user"}`))
+		case "/user":
+			profileCalled = true
+		}
+	}))
+	defer server.Close()
+	g := testGitHubOAuth(t)
+	g.tokenURL = server.URL + "/token"
+	g.userURL = server.URL + "/user"
+	_, _, err := g.AuthenticateWithToken(context.Background(), "code", "verifier")
+	var authErr *githubAuthError
+	if !errors.As(err, &authErr) || authErr.reason != "missing_public_repo" {
+		t.Fatalf("error = %v", err)
+	}
+	if profileCalled {
+		t.Fatal("profile request was made before required scope validation")
 	}
 }
 
@@ -78,6 +104,28 @@ func TestGitHubRejectsInvalidResponsesWithoutLeakingSecrets(t *testing.T) {
 	}
 }
 
+func TestGitHubOAuthRefreshesExpiringTokens(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/token" || r.Method != http.MethodPost || r.ParseForm() != nil ||
+			r.Form.Get("grant_type") != "refresh_token" || r.Form.Get("refresh_token") != "old-refresh" ||
+			r.Form.Get("client_id") != "client" || r.Form.Get("client_secret") != "secret" {
+			t.Error("invalid refresh request")
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"access_token":"new-access","refresh_token":"new-refresh","expires_in":28800,"refresh_token_expires_in":15897600,"scope":"public_repo","token_type":"bearer"}`))
+	}))
+	defer server.Close()
+	g := testGitHubOAuth(t)
+	g.tokenURL = server.URL + "/token"
+	token, err := g.RefreshToken(context.Background(), "old-refresh")
+	if err != nil || token.AccessToken != "new-access" || token.RefreshToken != "new-refresh" || len(token.Scopes) != 1 || token.Scopes[0] != "public_repo" {
+		t.Fatalf("refresh result = %#v, err = %v", token, err)
+	}
+	if token.AccessTokenExpiresAt == nil || token.RefreshTokenExpiresAt == nil || time.Until(*token.AccessTokenExpiresAt) < 7*time.Hour {
+		t.Fatalf("refresh expiry was not parsed: %#v", token)
+	}
+}
+
 func testGitHubOAuth(t *testing.T) *GitHubOAuth {
 	t.Helper()
 	g, err := NewGitHubOAuth("client", "secret", "http://127.0.0.1:8766/api/auth/github/callback", "")
@@ -97,7 +145,7 @@ func TestGitHubOAuthUsesExplicitProxyForBothRequests(t *testing.T) {
 			if r.ParseForm() != nil || r.Form.Get("client_secret") != "secret" || r.Form.Get("code_verifier") != "verifier" {
 				t.Error("proxy did not receive complete token exchange")
 			}
-			_, _ = w.Write([]byte(`{"access_token":"private-token","token_type":"bearer"}`))
+			_, _ = w.Write([]byte(`{"access_token":"private-token","token_type":"bearer","scope":"public_repo"}`))
 		case "/user":
 			if r.Header.Get("Authorization") != "Bearer private-token" {
 				t.Error("profile request missing token")

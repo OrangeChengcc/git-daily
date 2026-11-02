@@ -69,7 +69,7 @@ paths:
   /api/auth/github:
     get:
       operationId: startGitHubLogin
-      summary: 发起 GitHub App 用户授权，使用 state、浏览器绑定 Cookie 与 PKCE，申请 Star 列表读写权限
+      summary: 发起 GitHub OAuth App 用户授权，使用 state、浏览器绑定 Cookie 与 PKCE，申请 public_repo 和 offline_access
       parameters:
         - name: return_to
           in: query
@@ -418,7 +418,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
         '409':
-          description: 当前用户尚未完成 GitHub App 授权
+          description: 当前用户尚未完成 GitHub OAuth App 授权
           content:
             application/json:
               schema:
