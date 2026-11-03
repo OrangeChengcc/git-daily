@@ -40,7 +40,7 @@ func (s *TrendingService) sync(ctx context.Context, dueBefore time.Time) error {
 	// Three workers share one request clock; metadata refresh uses its own lock.
 	ticker := time.NewTicker(300 * time.Millisecond)
 	defer ticker.Stop()
-	jobs := make(chan db.Project)
+	jobs := make(chan db.ProjectCatalog)
 	var workers sync.WaitGroup
 	var mutex sync.Mutex
 	var failures []error

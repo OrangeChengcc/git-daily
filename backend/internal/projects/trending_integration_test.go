@@ -54,7 +54,7 @@ func TestTrendingPostgresIntegration(t *testing.T) {
 	if _, err := provider.Up(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := pool.Exec(ctx, `INSERT INTO categories VALUES ('test',1); INSERT INTO projects(id,description,category,visibility,synced_at,stars,github_full_name,github_created_at) VALUES ('stable/repo','keep','test','public',now(),100,'renamed/repo','2020-01-01'),('archived/repo','keep','test','public',now(),500,'archived/repo','2020-01-01'); UPDATE projects SET archived=true WHERE id='archived/repo'`); err != nil {
+	if _, err := pool.Exec(ctx, `INSERT INTO projects(id,visibility,synced_at,stars,github_full_name,github_created_at) VALUES ('stable/repo','public',now(),100,'renamed/repo','2020-01-01'),('archived/repo','public',now(),500,'archived/repo','2020-01-01'); UPDATE projects SET archived=true WHERE id='archived/repo'`); err != nil {
 		t.Fatal(err)
 	}
 	repository := NewRepository(pool)
@@ -75,7 +75,7 @@ func TestTrendingPostgresIntegration(t *testing.T) {
 		t.Fatal("refresh must replace weekly rows", weeks, err)
 	}
 	rows, err := repository.ListTrendingProjects(ctx)
-	if err != nil || len(rows) != 1 || rows[0].Project.ID != "stable/repo" || rows[0].ProjectTrendingStat.StarsToday.Int64 != 7 {
+	if err != nil || len(rows) != 1 || rows[0].ProjectCatalog.ID != "stable/repo" || rows[0].ProjectTrendingStat.StarsToday.Int64 != 7 {
 		t.Fatal("persisted growth join failed", rows, err)
 	}
 	if err := repository.MarkStarSyncFailed(ctx, "stable/repo"); err != nil {

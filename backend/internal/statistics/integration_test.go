@@ -217,7 +217,7 @@ UPDATE site_counters SET value = CASE name WHEN 'visits' THEN 3 ELSE 4 END;`); e
 		t.Fatal("migration reused deleted registration ordinals", user, err)
 	}
 	// Down preserves totals but cannot recreate deleted visit-level records.
-	if _, err := provider.Down(ctx); err != nil {
+	if _, err := provider.DownTo(ctx, 7); err != nil {
 		t.Fatal(err)
 	}
 	var total int64

@@ -64,8 +64,8 @@ func TestProjectDetailPostgresIntegration(t *testing.T) {
 	if _, err := provider.Up(ctx); err != nil {
 		t.Fatal("migration must be repeatable", err)
 	}
-	if _, err := pool.Exec(ctx, `INSERT INTO categories(name,position) VALUES('tools',1);
- INSERT INTO projects(id,github_full_name,github_name,category,description) VALUES('old/repo','new/renamed','renamed','tools','curated description');`); err != nil {
+	if _, err := pool.Exec(ctx, `INSERT INTO projects(id,github_full_name,github_name) VALUES('old/repo','new/renamed','renamed');
+ INSERT INTO project_enrichments(project_id,description) VALUES('old/repo','curated description');`); err != nil {
 		t.Fatal(err)
 	}
 	store := NewRepository(pool)

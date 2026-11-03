@@ -24,12 +24,12 @@ func (q *Queries) CountTrendingCandidates(ctx context.Context) (int64, error) {
 }
 
 const getTrendingProjectByGitHubID = `-- name: GetTrendingProjectByGitHubID :one
-SELECT id, github_id, github_name, github_full_name, owner_login, owner_avatar_url, description, github_description, category, language, topics, license, stars, forks, subscribers_count, open_issues, default_branch, visibility, archived, disabled, is_fork, is_template, html_url, homepage, clone_url, ssh_url, github_created_at, github_updated_at, pushed_at, synced_at, sync_attempted_at, sync_failed FROM projects WHERE github_id = $1
+SELECT id, github_id, github_name, github_full_name, owner_login, owner_avatar_url, github_description, language, topics, license, stars, forks, subscribers_count, open_issues, default_branch, visibility, archived, disabled, is_fork, is_template, html_url, homepage, clone_url, ssh_url, github_created_at, github_updated_at, pushed_at, synced_at, sync_attempted_at, sync_failed, description, tags FROM project_catalog WHERE github_id = $1
 `
 
-func (q *Queries) GetTrendingProjectByGitHubID(ctx context.Context, githubID pgtype.Int8) (Project, error) {
+func (q *Queries) GetTrendingProjectByGitHubID(ctx context.Context, githubID pgtype.Int8) (ProjectCatalog, error) {
 	row := q.db.QueryRow(ctx, getTrendingProjectByGitHubID, githubID)
-	var i Project
+	var i ProjectCatalog
 	err := row.Scan(
 		&i.ID,
 		&i.GithubID,
@@ -37,9 +37,7 @@ func (q *Queries) GetTrendingProjectByGitHubID(ctx context.Context, githubID pgt
 		&i.GithubFullName,
 		&i.OwnerLogin,
 		&i.OwnerAvatarUrl,
-		&i.Description,
 		&i.GithubDescription,
-		&i.Category,
 		&i.Language,
 		&i.Topics,
 		&i.License,
@@ -63,13 +61,15 @@ func (q *Queries) GetTrendingProjectByGitHubID(ctx context.Context, githubID pgt
 		&i.SyncedAt,
 		&i.SyncAttemptedAt,
 		&i.SyncFailed,
+		&i.Description,
+		&i.Tags,
 	)
 	return i, err
 }
 
 const listStarSyncCandidates = `-- name: ListStarSyncCandidates :many
-SELECT p.id, p.github_id, p.github_name, p.github_full_name, p.owner_login, p.owner_avatar_url, p.description, p.github_description, p.category, p.language, p.topics, p.license, p.stars, p.forks, p.subscribers_count, p.open_issues, p.default_branch, p.visibility, p.archived, p.disabled, p.is_fork, p.is_template, p.html_url, p.homepage, p.clone_url, p.ssh_url, p.github_created_at, p.github_updated_at, p.pushed_at, p.synced_at, p.sync_attempted_at, p.sync_failed
-FROM projects p
+SELECT p.id, p.github_id, p.github_name, p.github_full_name, p.owner_login, p.owner_avatar_url, p.github_description, p.language, p.topics, p.license, p.stars, p.forks, p.subscribers_count, p.open_issues, p.default_branch, p.visibility, p.archived, p.disabled, p.is_fork, p.is_template, p.html_url, p.homepage, p.clone_url, p.ssh_url, p.github_created_at, p.github_updated_at, p.pushed_at, p.synced_at, p.sync_attempted_at, p.sync_failed, p.description, p.tags
+FROM project_catalog p
 LEFT JOIN project_trending_stats s ON s.project_id = p.id
 WHERE NOT p.archived AND NOT p.disabled AND NOT p.is_fork
     AND p.visibility = 'public' AND p.synced_at IS NOT NULL
@@ -78,7 +78,7 @@ ORDER BY s.sync_attempted_at ASC NULLS FIRST, p.stars DESC NULLS LAST, p.id
 `
 
 type ListStarSyncCandidatesRow struct {
-	Project Project
+	ProjectCatalog ProjectCatalog
 }
 
 func (q *Queries) ListStarSyncCandidates(ctx context.Context, dueBefore pgtype.Timestamptz) ([]ListStarSyncCandidatesRow, error) {
@@ -91,38 +91,38 @@ func (q *Queries) ListStarSyncCandidates(ctx context.Context, dueBefore pgtype.T
 	for rows.Next() {
 		var i ListStarSyncCandidatesRow
 		if err := rows.Scan(
-			&i.Project.ID,
-			&i.Project.GithubID,
-			&i.Project.GithubName,
-			&i.Project.GithubFullName,
-			&i.Project.OwnerLogin,
-			&i.Project.OwnerAvatarUrl,
-			&i.Project.Description,
-			&i.Project.GithubDescription,
-			&i.Project.Category,
-			&i.Project.Language,
-			&i.Project.Topics,
-			&i.Project.License,
-			&i.Project.Stars,
-			&i.Project.Forks,
-			&i.Project.SubscribersCount,
-			&i.Project.OpenIssues,
-			&i.Project.DefaultBranch,
-			&i.Project.Visibility,
-			&i.Project.Archived,
-			&i.Project.Disabled,
-			&i.Project.IsFork,
-			&i.Project.IsTemplate,
-			&i.Project.HtmlUrl,
-			&i.Project.Homepage,
-			&i.Project.CloneUrl,
-			&i.Project.SshUrl,
-			&i.Project.GithubCreatedAt,
-			&i.Project.GithubUpdatedAt,
-			&i.Project.PushedAt,
-			&i.Project.SyncedAt,
-			&i.Project.SyncAttemptedAt,
-			&i.Project.SyncFailed,
+			&i.ProjectCatalog.ID,
+			&i.ProjectCatalog.GithubID,
+			&i.ProjectCatalog.GithubName,
+			&i.ProjectCatalog.GithubFullName,
+			&i.ProjectCatalog.OwnerLogin,
+			&i.ProjectCatalog.OwnerAvatarUrl,
+			&i.ProjectCatalog.GithubDescription,
+			&i.ProjectCatalog.Language,
+			&i.ProjectCatalog.Topics,
+			&i.ProjectCatalog.License,
+			&i.ProjectCatalog.Stars,
+			&i.ProjectCatalog.Forks,
+			&i.ProjectCatalog.SubscribersCount,
+			&i.ProjectCatalog.OpenIssues,
+			&i.ProjectCatalog.DefaultBranch,
+			&i.ProjectCatalog.Visibility,
+			&i.ProjectCatalog.Archived,
+			&i.ProjectCatalog.Disabled,
+			&i.ProjectCatalog.IsFork,
+			&i.ProjectCatalog.IsTemplate,
+			&i.ProjectCatalog.HtmlUrl,
+			&i.ProjectCatalog.Homepage,
+			&i.ProjectCatalog.CloneUrl,
+			&i.ProjectCatalog.SshUrl,
+			&i.ProjectCatalog.GithubCreatedAt,
+			&i.ProjectCatalog.GithubUpdatedAt,
+			&i.ProjectCatalog.PushedAt,
+			&i.ProjectCatalog.SyncedAt,
+			&i.ProjectCatalog.SyncAttemptedAt,
+			&i.ProjectCatalog.SyncFailed,
+			&i.ProjectCatalog.Description,
+			&i.ProjectCatalog.Tags,
 		); err != nil {
 			return nil, err
 		}
@@ -135,8 +135,8 @@ func (q *Queries) ListStarSyncCandidates(ctx context.Context, dueBefore pgtype.T
 }
 
 const listTrendingProjects = `-- name: ListTrendingProjects :many
-SELECT p.id, p.github_id, p.github_name, p.github_full_name, p.owner_login, p.owner_avatar_url, p.description, p.github_description, p.category, p.language, p.topics, p.license, p.stars, p.forks, p.subscribers_count, p.open_issues, p.default_branch, p.visibility, p.archived, p.disabled, p.is_fork, p.is_template, p.html_url, p.homepage, p.clone_url, p.ssh_url, p.github_created_at, p.github_updated_at, p.pushed_at, p.synced_at, p.sync_attempted_at, p.sync_failed, s.project_id, s.stars_today, s.stars_7d, s.stars_30d, s.calculated_at, s.sync_attempted_at, s.sync_failed, h.week_start
-FROM projects p
+SELECT p.id, p.github_id, p.github_name, p.github_full_name, p.owner_login, p.owner_avatar_url, p.github_description, p.language, p.topics, p.license, p.stars, p.forks, p.subscribers_count, p.open_issues, p.default_branch, p.visibility, p.archived, p.disabled, p.is_fork, p.is_template, p.html_url, p.homepage, p.clone_url, p.ssh_url, p.github_created_at, p.github_updated_at, p.pushed_at, p.synced_at, p.sync_attempted_at, p.sync_failed, p.description, p.tags, s.project_id, s.stars_today, s.stars_7d, s.stars_30d, s.calculated_at, s.sync_attempted_at, s.sync_failed, h.week_start
+FROM project_catalog p
 JOIN project_trending_stats s ON s.project_id = p.id
 JOIN LATERAL (
     SELECT week_start FROM project_star_history WHERE project_id = p.id ORDER BY week_start DESC LIMIT 1
@@ -148,7 +148,7 @@ ORDER BY p.id
 `
 
 type ListTrendingProjectsRow struct {
-	Project             Project
+	ProjectCatalog      ProjectCatalog
 	ProjectTrendingStat ProjectTrendingStat
 	WeekStart           int64
 }
@@ -163,38 +163,38 @@ func (q *Queries) ListTrendingProjects(ctx context.Context) ([]ListTrendingProje
 	for rows.Next() {
 		var i ListTrendingProjectsRow
 		if err := rows.Scan(
-			&i.Project.ID,
-			&i.Project.GithubID,
-			&i.Project.GithubName,
-			&i.Project.GithubFullName,
-			&i.Project.OwnerLogin,
-			&i.Project.OwnerAvatarUrl,
-			&i.Project.Description,
-			&i.Project.GithubDescription,
-			&i.Project.Category,
-			&i.Project.Language,
-			&i.Project.Topics,
-			&i.Project.License,
-			&i.Project.Stars,
-			&i.Project.Forks,
-			&i.Project.SubscribersCount,
-			&i.Project.OpenIssues,
-			&i.Project.DefaultBranch,
-			&i.Project.Visibility,
-			&i.Project.Archived,
-			&i.Project.Disabled,
-			&i.Project.IsFork,
-			&i.Project.IsTemplate,
-			&i.Project.HtmlUrl,
-			&i.Project.Homepage,
-			&i.Project.CloneUrl,
-			&i.Project.SshUrl,
-			&i.Project.GithubCreatedAt,
-			&i.Project.GithubUpdatedAt,
-			&i.Project.PushedAt,
-			&i.Project.SyncedAt,
-			&i.Project.SyncAttemptedAt,
-			&i.Project.SyncFailed,
+			&i.ProjectCatalog.ID,
+			&i.ProjectCatalog.GithubID,
+			&i.ProjectCatalog.GithubName,
+			&i.ProjectCatalog.GithubFullName,
+			&i.ProjectCatalog.OwnerLogin,
+			&i.ProjectCatalog.OwnerAvatarUrl,
+			&i.ProjectCatalog.GithubDescription,
+			&i.ProjectCatalog.Language,
+			&i.ProjectCatalog.Topics,
+			&i.ProjectCatalog.License,
+			&i.ProjectCatalog.Stars,
+			&i.ProjectCatalog.Forks,
+			&i.ProjectCatalog.SubscribersCount,
+			&i.ProjectCatalog.OpenIssues,
+			&i.ProjectCatalog.DefaultBranch,
+			&i.ProjectCatalog.Visibility,
+			&i.ProjectCatalog.Archived,
+			&i.ProjectCatalog.Disabled,
+			&i.ProjectCatalog.IsFork,
+			&i.ProjectCatalog.IsTemplate,
+			&i.ProjectCatalog.HtmlUrl,
+			&i.ProjectCatalog.Homepage,
+			&i.ProjectCatalog.CloneUrl,
+			&i.ProjectCatalog.SshUrl,
+			&i.ProjectCatalog.GithubCreatedAt,
+			&i.ProjectCatalog.GithubUpdatedAt,
+			&i.ProjectCatalog.PushedAt,
+			&i.ProjectCatalog.SyncedAt,
+			&i.ProjectCatalog.SyncAttemptedAt,
+			&i.ProjectCatalog.SyncFailed,
+			&i.ProjectCatalog.Description,
+			&i.ProjectCatalog.Tags,
 			&i.ProjectTrendingStat.ProjectID,
 			&i.ProjectTrendingStat.StarsToday,
 			&i.ProjectTrendingStat.Stars7d,

@@ -122,10 +122,7 @@ func (s *SyncService) ensureProject(ctx context.Context, repo github.Repository)
 	}
 	projectID, err := s.store.findProject(ctx, repo.ID, repo.FullName)
 	if errors.Is(err, pgx.ErrNoRows) {
-		if err := s.store.ensureCategory(ctx, "未分类"); err != nil {
-			return "", err
-		}
-		if err := s.store.insertProject(ctx, repo, "未分类"); err != nil {
+		if err := s.store.insertProject(ctx, repo); err != nil {
 			return "", err
 		}
 		projectID, err = s.store.findProject(ctx, repo.ID, repo.FullName)
@@ -168,10 +165,6 @@ func (r *Repository) githubPath(ctx context.Context, projectID string) (string, 
 	return r.queries.GitHubPathForProject(ctx, projectID)
 }
 
-func (r *Repository) ensureCategory(ctx context.Context, category string) error {
-	return r.queries.EnsureFavoriteCategory(ctx, category)
-}
-
-func (r *Repository) insertProject(ctx context.Context, repo github.Repository, category string) error {
-	return r.queries.InsertFavoriteProject(ctx, db.InsertFavoriteProjectParams{ID: repo.FullName, GithubID: pgtype.Int8{Int64: repo.ID, Valid: true}, GithubName: pgtype.Text{String: repo.Name, Valid: true}, GithubFullName: pgtype.Text{String: repo.FullName, Valid: true}, Category: category})
+func (r *Repository) insertProject(ctx context.Context, repo github.Repository) error {
+	return r.queries.InsertFavoriteProject(ctx, db.InsertFavoriteProjectParams{ID: repo.FullName, GithubID: pgtype.Int8{Int64: repo.ID, Valid: true}, GithubName: pgtype.Text{String: repo.Name, Valid: true}, GithubFullName: pgtype.Text{String: repo.FullName, Valid: true}})
 }

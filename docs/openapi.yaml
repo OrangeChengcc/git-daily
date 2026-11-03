@@ -648,16 +648,23 @@ components:
               format: date-time
     Project:
       type: object
-      required: [id, description, category, language, stars, topics, archived, disabled, fork, isTemplate, dataAvailable]
+      required: [id, description, tags, category, language, stars, topics, archived, disabled, fork, isTemplate, dataAvailable]
       properties:
         id:
           type: string
           description: owner/repository，作为稳定的项目收藏标识
         description:
           type: string
-          description: 中文短介绍，预留给 AI 总结，GitHub 同步不会覆盖
+          description: project_enrichments 中的中文短介绍；尚未生成时为空，GitHub 同步不会覆盖
+        tags:
+          type: array
+          description: 应用维护的多值标签；不包含 GitHub 原始 topics，未标注时为空数组
+          items:
+            type: string
         category:
           type: string
+          deprecated: true
+          description: 兼容字段，返回第一个标签，无标签时返回未分类
         language:
           type: string
         stars:
@@ -776,14 +783,20 @@ components:
           description: 当前榜单项目中最近一次成功计算时间
     ProjectsResponse:
       type: object
-      required: [projects, categories, unavailable]
+      required: [projects, tags, categories, unavailable]
       properties:
         projects:
           type: array
           items:
             $ref: '#/components/schemas/Project'
+        tags:
+          type: array
+          items:
+            type: string
         categories:
           type: array
+          deprecated: true
+          description: tags 的兼容别名
           items:
             type: string
         unavailable:

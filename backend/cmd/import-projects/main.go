@@ -40,13 +40,12 @@ type summary struct {
 func run() error {
 	limit := flag.Int("limit", 1000, "maximum repositories, up to GitHub's 1000-result search limit")
 	query := flag.String("query", "stars:>=10000 fork:false is:public", "GitHub repository search, sorted by stars descending")
-	category := flag.String("category", "未分类", "category for new projects; existing categories are preserved")
 	checkpoint := flag.String("checkpoint", ".local/import-high-stars", "resumable search and selected metadata directory")
 	workers := flag.Int("workers", 2, "concurrent detail fetches (1-4)")
 	interval := flag.Duration("request-interval", 300*time.Millisecond, "minimum interval between GitHub requests")
 	flag.Parse()
-	if *limit < 1 || *limit > 1000 || *workers < 1 || *workers > 4 || *interval < 250*time.Millisecond || *category == "" {
-		return fmt.Errorf("invalid limit, workers, category or request interval")
+	if *limit < 1 || *limit > 1000 || *workers < 1 || *workers > 4 || *interval < 250*time.Millisecond {
+		return fmt.Errorf("invalid limit, workers or request interval")
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -124,9 +123,6 @@ func run() error {
 			break
 		}
 	}
-	if err := store.EnsureImportCategory(ctx, *category); err != nil {
-		return err
-	}
 	redis := redisplatform.NewClient(cfg.RedisAddr, cfg.RedisPassword)
 	defer redis.Close()
 	cache := projects.NewCache(redis, cfg.CacheTTL)
@@ -163,7 +159,7 @@ func run() error {
 				}
 				var inserted bool
 				if err == nil {
-					inserted, err = store.ImportRepository(ctx, repo, *category)
+					inserted, err = store.ImportRepository(ctx, repo)
 				}
 				results <- result{path: candidate.FullName, inserted: inserted, err: err}
 			}

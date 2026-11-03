@@ -1,6 +1,6 @@
 import type { Project } from "@/features/projects/types";
 
-const DAILY_LIMIT = 20;
+const DAILY_LIMIT = 10;
 
 export function dailyDate(now: Date): string {
   return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Shanghai", year: "numeric", month: "2-digit", day: "2-digit" }).format(now);

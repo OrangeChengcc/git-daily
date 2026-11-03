@@ -8,21 +8,23 @@ type Owner struct {
 }
 
 type Project struct {
-	Owner             *Owner     `json:"owner,omitempty"`
-	License           *string    `json:"license,omitempty"`
-	GitHubID          *int64     `json:"githubId,omitempty"`
-	GitHubName        *string    `json:"githubName,omitempty"`
-	FullName          *string    `json:"fullName,omitempty"`
-	HTMLURL           *string    `json:"htmlUrl,omitempty"`
-	SubscribersCount  *int64     `json:"subscribersCount,omitempty"`
-	Disabled          bool       `json:"disabled"`
-	Visibility        *string    `json:"visibility,omitempty"`
-	Fork              bool       `json:"fork"`
-	IsTemplate        bool       `json:"isTemplate"`
-	CloneURL          *string    `json:"cloneUrl,omitempty"`
-	SSHURL            *string    `json:"sshUrl,omitempty"`
-	ID                string     `json:"id"`
-	Description       string     `json:"description"`
+	Owner            *Owner   `json:"owner,omitempty"`
+	License          *string  `json:"license,omitempty"`
+	GitHubID         *int64   `json:"githubId,omitempty"`
+	GitHubName       *string  `json:"githubName,omitempty"`
+	FullName         *string  `json:"fullName,omitempty"`
+	HTMLURL          *string  `json:"htmlUrl,omitempty"`
+	SubscribersCount *int64   `json:"subscribersCount,omitempty"`
+	Disabled         bool     `json:"disabled"`
+	Visibility       *string  `json:"visibility,omitempty"`
+	Fork             bool     `json:"fork"`
+	IsTemplate       bool     `json:"isTemplate"`
+	CloneURL         *string  `json:"cloneUrl,omitempty"`
+	SSHURL           *string  `json:"sshUrl,omitempty"`
+	ID               string   `json:"id"`
+	Description      string   `json:"description"`
+	Tags             []string `json:"tags"`
+	// Category is a deprecated compatibility projection of the first tag.
 	Category          string     `json:"category"`
 	Language          string     `json:"language"`
 	Stars             *int64     `json:"stars"`
@@ -41,7 +43,9 @@ type Project struct {
 }
 
 type ListResponse struct {
-	Projects    []Project `json:"projects"`
-	Categories  []string  `json:"categories"`
-	Unavailable bool      `json:"unavailable"`
+	Projects []Project `json:"projects"`
+	Tags     []string  `json:"tags"`
+	// Categories is a deprecated alias of Tags.
+	Categories  []string `json:"categories"`
+	Unavailable bool     `json:"unavailable"`
 }

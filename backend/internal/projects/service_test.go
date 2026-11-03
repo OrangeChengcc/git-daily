@@ -14,17 +14,17 @@ import (
 )
 
 type fakeStore struct {
-	rows     []db.Project
+	rows     []db.ProjectCatalog
 	err      error
 	locked   bool
 	saves    int
 	failures int
 }
 
-func (s *fakeStore) ListProjects(context.Context) ([]db.Project, error)    { return s.rows, s.err }
-func (s *fakeStore) ListCategories(context.Context) ([]string, error)      { return []string{"AI"}, s.err }
-func (s *fakeStore) Save(context.Context, string, github.Repository) error { s.saves++; return nil }
-func (s *fakeStore) MarkSyncFailed(context.Context, string) error          { s.failures++; return nil }
+func (s *fakeStore) ListProjects(context.Context) ([]db.ProjectCatalog, error) { return s.rows, s.err }
+func (s *fakeStore) ListTags(context.Context) ([]string, error)                { return []string{"AI"}, s.err }
+func (s *fakeStore) Save(context.Context, string, github.Repository) error     { s.saves++; return nil }
+func (s *fakeStore) MarkSyncFailed(context.Context, string) error              { s.failures++; return nil }
 func (s *fakeStore) TrySyncLock(context.Context) (func(), bool, error) {
 	return func() {}, !s.locked, nil
 }
@@ -53,8 +53,8 @@ func (c *fakeCache) Set(context.Context, ListResponse, string) error   { c.write
 func (c *fakeCache) Invalidate(context.Context) error                  { c.invalidations++; return nil }
 
 func TestFailedSyncPreservesSuccessfulMetadata(t *testing.T) {
-	row := db.Project{ID: "owner/repo", Stars: number(123), SyncedAt: timestamp(time.Now())}
-	store := &fakeStore{rows: []db.Project{row}}
+	row := db.ProjectCatalog{ID: "owner/repo", Stars: number(123), SyncedAt: timestamp(time.Now())}
+	store := &fakeStore{rows: []db.ProjectCatalog{row}}
 	upstream := &fakeGitHub{err: errors.New("rate limited")}
 	cache := &fakeCache{}
 	err := NewService(store, upstream, cache).Sync(context.Background())
@@ -64,7 +64,7 @@ func TestFailedSyncPreservesSuccessfulMetadata(t *testing.T) {
 }
 
 func TestSyncLockPreventsDuplicateRequests(t *testing.T) {
-	store := &fakeStore{locked: true, rows: []db.Project{{ID: "owner/repo"}}}
+	store := &fakeStore{locked: true, rows: []db.ProjectCatalog{{ID: "owner/repo"}}}
 	upstream := &fakeGitHub{}
 	if err := NewService(store, upstream, nil).Sync(context.Background()); err != nil {
 		t.Fatal(err)
@@ -75,7 +75,7 @@ func TestSyncLockPreventsDuplicateRequests(t *testing.T) {
 }
 
 func TestRateLimitStopsRoundWithoutMarkingRepositoriesFailed(t *testing.T) {
-	store := &fakeStore{rows: []db.Project{{ID: "first/repo"}, {ID: "second/repo"}}}
+	store := &fakeStore{rows: []db.ProjectCatalog{{ID: "first/repo"}, {ID: "second/repo"}}}
 	upstream := &fakeGitHub{err: &github.RateLimitError{RetryAt: time.Now().Add(time.Hour)}}
 	if err := NewService(store, upstream, nil).Sync(context.Background()); err == nil || upstream.calls != 1 || store.failures != 0 {
 		t.Fatal("rate limit must stop the round without marking untouched data failed")
@@ -83,7 +83,7 @@ func TestRateLimitStopsRoundWithoutMarkingRepositoriesFailed(t *testing.T) {
 }
 
 func TestSyncPrioritizesOldAttemptsAndUsesCurrentRepositoryPath(t *testing.T) {
-	store := &fakeStore{rows: []db.Project{
+	store := &fakeStore{rows: []db.ProjectCatalog{
 		{ID: "recent/repo", SyncAttemptedAt: timestamp(time.Now())},
 		{ID: "old/repo", SyncAttemptedAt: timestamp(time.Now().Add(-time.Hour))},
 		{ID: "stable/repo", GithubFullName: pgtype.Text{String: "renamed/repo", Valid: true}},
@@ -98,7 +98,7 @@ func TestSyncPrioritizesOldAttemptsAndUsesCurrentRepositoryPath(t *testing.T) {
 }
 
 func TestCacheOutageFallsBackToDatabase(t *testing.T) {
-	store := &fakeStore{rows: []db.Project{{ID: "owner/repo", Language: pgtype.Text{String: "Go", Valid: true}, Stars: number(0), SyncedAt: timestamp(time.Now()), SyncFailed: true}}}
+	store := &fakeStore{rows: []db.ProjectCatalog{{ID: "owner/repo", Language: pgtype.Text{String: "Go", Valid: true}, Stars: number(0), SyncedAt: timestamp(time.Now()), SyncFailed: true}}}
 	cache := &fakeCache{err: errors.New("redis offline")}
 	result, err := NewService(store, nil, cache).List(context.Background())
 	if err != nil {
@@ -119,7 +119,7 @@ func TestCacheHitDoesNotReadDatabase(t *testing.T) {
 }
 
 func TestMissingMetadataAndEmptyLists(t *testing.T) {
-	service := NewService(&fakeStore{rows: []db.Project{{ID: "owner/repo"}}}, nil, nil)
+	service := NewService(&fakeStore{rows: []db.ProjectCatalog{{ID: "owner/repo"}}}, nil, nil)
 	result, err := service.List(context.Background())
 	if err != nil || result.Projects[0].Stars != nil || result.Projects[0].DataAvailable || !result.Unavailable || result.Projects[0].Language != "未指定语言" {
 		t.Fatal("unsynced repository must report unavailable metadata")
@@ -140,7 +140,7 @@ func TestHandlerDatabaseFailure(t *testing.T) {
 }
 
 func TestLanguageWithoutGitHubLanguage(t *testing.T) {
-	p := projectFromRow(db.Project{SyncedAt: timestamp(time.Now()), Language: pgtype.Text{}})
+	p := projectFromRow(db.ProjectCatalog{SyncedAt: timestamp(time.Now()), Language: pgtype.Text{}})
 	if p.Language != "未指定语言" {
 		t.Fatal("null upstream language should not retain guessed language")
 	}

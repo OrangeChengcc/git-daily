@@ -10,6 +10,7 @@ interface ProjectCardProps {
   saved: boolean;
   onToggleSaved: (id: string) => void;
   growth?: { count: number; label: string };
+  rank?: number;
 }
 
 const compactNumber = new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 });
@@ -44,7 +45,7 @@ function safeHttps(value?: string | null, hostname?: string) {
   } catch { return undefined; }
 }
 
-export function ProjectCard({ project, now, saved, onToggleSaved, growth }: ProjectCardProps) {
+export function ProjectCard({ project, now, saved, onToggleSaved, growth, rank }: ProjectCardProps) {
   const [expanded, setExpanded] = useState(false);
   const [avatarFailed, setAvatarFailed] = useState(false);
   const detailId = useId();
@@ -59,6 +60,7 @@ export function ProjectCard({ project, now, saved, onToggleSaved, growth }: Proj
   return (
     <article className="project-entry">
       <div className="project">
+        {rank !== undefined && <span className={`top100-rank${rank <= 3 ? " leading" : ""}`} aria-label={`排名 ${rank}`}>{rank.toString().padStart(2, "0")}</span>}
         <Link className="repo-icon" href={projectDetailHref(repositoryPath)} prefetch={false} aria-label={`查看 ${project.displayName} 项目详情`} style={iconStyle}>
           {project.letter}
           {avatar && !avatarFailed && <img src={avatar} alt="" width="42" height="42" loading="lazy" referrerPolicy="no-referrer" onError={() => setAvatarFailed(true)} />}

@@ -1,8 +1,8 @@
 -- name: ListProjects :many
-SELECT * FROM projects ORDER BY stars DESC NULLS LAST, id ASC;
+SELECT * FROM project_catalog ORDER BY stars DESC NULLS LAST, id ASC;
 
--- name: ListCategories :many
-SELECT name FROM categories ORDER BY position;
+-- name: ListTags :many
+SELECT name FROM tags ORDER BY display_order, slug;
 
 -- name: SaveGitHubMetadata :exec
 UPDATE projects SET
@@ -27,16 +27,11 @@ ORDER BY (github_id = sqlc.arg(github_id)::bigint) DESC NULLS LAST
 LIMIT 1 FOR UPDATE;
 
 -- name: InsertImportedProject :exec
-INSERT INTO projects (id, github_id, github_name, description, category)
-VALUES ($1, $2, $3, '', $4);
-
--- name: EnsureImportCategory :exec
-INSERT INTO categories (name, position)
-SELECT $1, COALESCE(MAX(position), 0) + 1 FROM categories
-ON CONFLICT (name) DO NOTHING;
+INSERT INTO projects (id, github_id, github_name)
+VALUES ($1, $2, $3);
 
 -- name: GetProjectByPath :one
-SELECT * FROM projects
+SELECT * FROM project_catalog
 WHERE lower(id) = lower($1::text) OR lower(github_full_name) = lower($1::text)
 ORDER BY (lower(id) = lower($1::text)) DESC, id
 LIMIT 1;

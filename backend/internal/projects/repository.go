@@ -18,11 +18,11 @@ type Repository struct {
 func NewRepository(pool *pgxpool.Pool) *Repository {
 	return &Repository{pool: pool, queries: db.New(pool)}
 }
-func (r *Repository) ListProjects(ctx context.Context) ([]db.Project, error) {
+func (r *Repository) ListProjects(ctx context.Context) ([]db.ProjectCatalog, error) {
 	return r.queries.ListProjects(ctx)
 }
-func (r *Repository) ListCategories(ctx context.Context) ([]string, error) {
-	return r.queries.ListCategories(ctx)
+func (r *Repository) ListTags(ctx context.Context) ([]string, error) {
+	return r.queries.ListTags(ctx)
 }
 func (r *Repository) MarkSyncFailed(ctx context.Context, id string) error {
 	return r.queries.MarkSyncFailed(ctx, id)
@@ -132,7 +132,7 @@ func textPointer(s pgtype.Text) *string {
 	return &s.String
 }
 
-func projectFromRow(row db.Project) Project {
+func projectFromRow(row db.ProjectCatalog) Project {
 	language := "未指定语言"
 	if row.Language.Valid && row.Language.String != "" {
 		language = row.Language.String
@@ -141,8 +141,13 @@ func projectFromRow(row db.Project) Project {
 	if topics == nil {
 		topics = []string{}
 	}
+	tags := append([]string{}, row.Tags...)
+	category := "未分类"
+	if len(tags) > 0 {
+		category = tags[0]
+	}
 	p := Project{
-		ID: row.ID, Description: row.Description, Category: row.Category,
+		ID: row.ID, Description: row.Description, Category: category, Tags: tags,
 		Language: language, Stars: intPointer(row.Stars), Forks: intPointer(row.Forks),
 		GitHubDescription: textPointer(row.GithubDescription), License: textPointer(row.License),
 		CreatedAt: timePointer(row.GithubCreatedAt), UpdatedAt: timePointer(row.GithubUpdatedAt),

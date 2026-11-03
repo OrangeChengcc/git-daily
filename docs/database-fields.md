@@ -37,11 +37,11 @@
 
 ## 项目自身字段
 
-保留应用 id、中文短介绍 description、分类 category、synced_at、sync_attempted_at 和 sync_failed，共 6 个业务或同步状态字段；加上 26 个 GitHub 来源字段，共 32 列。
+projects 保留应用 id、synced_at、sync_attempted_at 和 sync_failed，共 4 个身份或同步状态字段；加上 26 个 GitHub 来源字段，共 30 列。00015 将中文短介绍移至 project_enrichments.description，应用标签改为 tags / project_tags 多对多关联。
 
-00004 已删除 name、fallback_language、position。github_name 同时作为展示名称；尚未获取名称时，前端从 github_full_name 或 id 提取仓库名。language 为空时接口显示“未指定语言”。项目按 stars 降序排列，空值最后，同分按 id 升序；categories.position 继续用于分类排序。
+00004 已删除 name、fallback_language、position。github_name 同时作为展示名称；尚未获取名称时，前端从 github_full_name 或 id 提取仓库名。language 为空时接口显示“未指定语言”。项目按 stars 降序排列，空值最后，同分按 id 升序；标签通过 tags.display_order、slug 排序。
 
-description 保存中文短介绍，预留给后续 AI 总结；github_description 保存仓库作者的原始简介。GitHub 同步仅更新 github_description，不覆盖 description。目前尚未实现 AI 总结。
+project_enrichments.description 保存中文短介绍；projects.github_description 保存仓库作者的原始简介。GitHub 同步不更新应用简介和标签。README 摘要成功后在事务内发布简介并记录源哈希、生成规则版本与生成时间，旧精选简介的未知来源保持为空。
 
 应用 id 保持稳定，以兼容浏览器已有收藏；github_id 保存 GitHub 数字身份，github_full_name 保存接口返回的当前仓库路径。前端使用 html_url 构造仓库链接，通过 owner.login 展示作者，并在缺失时回退到 fullName 路径。作者头像仅允许 GitHub 头像域名的 HTTPS URL，加载失败时回退本地图标。
 
@@ -111,9 +111,9 @@ description 保存中文短介绍，预留给后续 AI 总结；github_descripti
 
 迁移前备份在本机 backend/.local/backups 中，备份不提交 Git。Down 可以恢复旧表结构，但不能恢复已删除字段的原值；如需完整恢复，应使用迁移前 dump，并同时回退应用版本。
 
-当前 Redis 项目缓存为 gitdaily:projects:v4:，避免命中仍包含旧 name 和旧排序的响应。不清空共享 Redis 中其他应用的数据。
+当前 Redis 项目缓存为 gitdaily:projects:v5:，避免命中仍包含旧 name 和旧排序的响应。不清空共享 Redis 中其他应用的数据。
 
-## 当前物理列顺序（00004）
+## 当前物理列顺序（00015）
 
 以下各组从上到下、组内从左到右排列；数据库管理工具刷新表结构后即可看到实际顺序。
 
@@ -121,7 +121,7 @@ description 保存中文短介绍，预留给后续 AI 总结；github_descripti
 | --- | --- |
 | 标识与名称 | id、github_id、github_name、github_full_name |
 | 作者 | owner_login、owner_avatar_url |
-| 简介、分类与技术 | description、github_description、category、language、topics、license |
+| GitHub 简介与技术 | github_description、language、topics、license |
 | 统计 | stars、forks、subscribers_count、open_issues |
 | 仓库状态 | default_branch、visibility、archived、disabled、is_fork、is_template |
 | 链接 | html_url、homepage、clone_url、ssh_url |
@@ -159,7 +159,7 @@ description 保存中文短介绍，预留给后续 AI 总结；github_descripti
 
 ## 00004 本机执行记录（2026-10-31）
 
-- 已应用到 PostgreSQL 5432 的 gitdaily 数据库，goose 版本为 4，projects 实际为 32 列，顺序与上表一致。
+- 已应用到 PostgreSQL 5432 的 gitdaily 数据库，goose 版本为 4，projects 实际为 32 列，当时包含 description 和 category；00015 后的顺序见上表。
 - 停止旧 Go 服务后备份，迁移后、重新启动同步前逐项比较全部保留字段；7 个项目与 4 个分类一致，主键、唯一约束、外键、检查约束和分类索引均已核对。
 - 备份：backend/.local/backups/gitdaily-before-00004-20261031-203854.dump；完整迁移前数据快照位于同目录的同名 .json 文件，均不提交 Git。
 - 迁移记录：backend/.local/schema-00004-record.json；旧 Go 可执行文件也保留在备份目录，供回退使用。

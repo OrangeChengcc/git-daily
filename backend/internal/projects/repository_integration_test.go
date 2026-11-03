@@ -61,12 +61,13 @@ func TestPostgresRedisIntegration(t *testing.T) {
 	if _, err := provider.UpTo(ctx, 1); err != nil {
 		t.Fatal(err)
 	}
-	seeds, err := os.ReadFile("../../../database/seeds/00001_categories.sql")
+	legacySeeds := `INSERT INTO categories(name, position) VALUES ('AI',1),('开发工具',2),('设计',3),('效率',4) ON CONFLICT DO NOTHING;`
+	seeds, err := os.ReadFile("../../../database/seeds/00002_search_inspirations.sql")
 	if err != nil {
 		t.Fatal(err)
 	}
 	for range 2 {
-		if _, err := pool.Exec(ctx, string(seeds)); err != nil {
+		if _, err := pool.Exec(ctx, legacySeeds); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -125,10 +126,10 @@ func TestPostgresRedisIntegration(t *testing.T) {
 	) FROM projects p`).Scan(&expected); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := provider.Up(ctx); err != nil {
+	if _, err := provider.UpTo(ctx, 14); err != nil {
 		t.Fatal("simplify and reorder projects:", err)
 	}
-	if _, err := provider.Up(ctx); err != nil {
+	if _, err := provider.UpTo(ctx, 14); err != nil {
 		t.Fatal("repeat latest migration:", err)
 	}
 	if err := pool.QueryRow(ctx, "SELECT jsonb_agg(to_jsonb(p) ORDER BY id) FROM projects p").Scan(&migrated); err != nil || migrated != expected {
@@ -141,6 +142,13 @@ func TestPostgresRedisIntegration(t *testing.T) {
 	wantColumns := "id,github_id,github_name,github_full_name,owner_login,owner_avatar_url,description,github_description,category,language,topics,license,stars,forks,subscribers_count,open_issues,default_branch,visibility,archived,disabled,is_fork,is_template,html_url,homepage,clone_url,ssh_url,github_created_at,github_updated_at,pushed_at,synced_at,sync_attempted_at,sync_failed"
 	if strings.Join(columns, ",") != wantColumns {
 		t.Fatal("unexpected physical column order", columns)
+	}
+
+	if _, err := provider.Up(ctx); err != nil {
+		t.Fatal("move enrichments and tags:", err)
+	}
+	if _, err := provider.Up(ctx); err != nil {
+		t.Fatal("repeat latest migration:", err)
 	}
 
 	redis := redisplatform.NewClient(redisAddr, "")
@@ -271,9 +279,9 @@ func TestPostgresRedisIntegration(t *testing.T) {
 		t.Fatal("license name fallback must persist", err)
 	}
 	// New rows no longer require a curated name, fallback language or position.
-	if _, err := pool.Exec(ctx, `INSERT INTO projects (id, github_name, description, category, stars) VALUES
-		('test/high', 'high', '', 'AI', 9999),
-		('aa-test/unsynced', NULL, '', 'AI', NULL)`); err != nil {
+	if _, err := pool.Exec(ctx, `INSERT INTO projects (id, github_name, stars) VALUES
+		('test/high', 'high', 9999),
+		('aa-test/unsynced', NULL, NULL)`); err != nil {
 		t.Fatal(err)
 	}
 	ordered, err := store.ListProjects(ctx)
@@ -315,32 +323,28 @@ func TestPostgresRedisIntegration(t *testing.T) {
 		t.Fatal("rollback/upgrade must preserve all retained values")
 	}
 
-	for range 2 {
-		if err := store.EnsureImportCategory(ctx, "未分类"); err != nil {
-			t.Fatal(err)
-		}
-	}
 	imported := payload
 	imported.ID, imported.Name, imported.FullName = 10001, "imported", "test/imported"
-	inserted, err := store.ImportRepository(ctx, imported, "未分类")
+	inserted, err := store.ImportRepository(ctx, imported)
 	if err != nil || !inserted {
 		t.Fatal("new import must atomically insert full metadata", err)
 	}
-	if _, err := pool.Exec(ctx, "UPDATE projects SET description='AI 中文总结', category='AI' WHERE id='test/imported'"); err != nil {
+	if _, err := pool.Exec(ctx, `INSERT INTO project_enrichments(project_id,description) VALUES ('test/imported','AI 中文总结');
+ INSERT INTO project_tags(project_id,tag_id) SELECT 'test/imported',id FROM tags WHERE name='AI'`); err != nil {
 		t.Fatal(err)
 	}
 	imported.FullName, imported.Name = "renamed/imported", "renamed"
-	inserted, err = store.ImportRepository(ctx, imported, "未分类")
+	inserted, err = store.ImportRepository(ctx, imported)
 	if err != nil || inserted {
 		t.Fatal("GitHub numeric ID must deduplicate renamed repositories", err)
 	}
 	var savedID, savedDescription, savedCategory, savedPath string
 	var savedStars int64
-	if err := pool.QueryRow(ctx, "SELECT id, description, category, github_full_name, stars FROM projects WHERE github_id=10001").Scan(&savedID, &savedDescription, &savedCategory, &savedPath, &savedStars); err != nil || savedID != "test/imported" || savedDescription != "AI 中文总结" || savedCategory != "AI" || savedPath != "renamed/imported" || savedStars != 1234 {
+	if err := pool.QueryRow(ctx, "SELECT id, description, tags[1], github_full_name, stars FROM project_catalog WHERE github_id=10001").Scan(&savedID, &savedDescription, &savedCategory, &savedPath, &savedStars); err != nil || savedID != "test/imported" || savedDescription != "AI 中文总结" || savedCategory != "AI" || savedPath != "renamed/imported" || savedStars != 1234 {
 		t.Fatal("reimport must preserve stable ID, Chinese summary and category while refreshing metadata", err)
 	}
 	imported.ID, imported.FullName = 10002, "test/imported"
-	if _, err := store.ImportRepository(ctx, imported, "未分类"); err == nil {
+	if _, err := store.ImportRepository(ctx, imported); err == nil {
 		t.Fatal("path reuse by a different GitHub ID must not overwrite the old project")
 	}
 	var duplicateCount int

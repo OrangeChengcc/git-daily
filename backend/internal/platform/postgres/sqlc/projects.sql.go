@@ -11,17 +11,6 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
-const ensureImportCategory = `-- name: EnsureImportCategory :exec
-INSERT INTO categories (name, position)
-SELECT $1, COALESCE(MAX(position), 0) + 1 FROM categories
-ON CONFLICT (name) DO NOTHING
-`
-
-func (q *Queries) EnsureImportCategory(ctx context.Context, name string) error {
-	_, err := q.db.Exec(ctx, ensureImportCategory, name)
-	return err
-}
-
 const findProjectForImport = `-- name: FindProjectForImport :one
 SELECT id, github_id FROM projects
 WHERE github_id = $1::bigint OR lower(id) = lower($2::text)
@@ -47,15 +36,15 @@ func (q *Queries) FindProjectForImport(ctx context.Context, arg FindProjectForIm
 }
 
 const getProjectByPath = `-- name: GetProjectByPath :one
-SELECT id, github_id, github_name, github_full_name, owner_login, owner_avatar_url, description, github_description, category, language, topics, license, stars, forks, subscribers_count, open_issues, default_branch, visibility, archived, disabled, is_fork, is_template, html_url, homepage, clone_url, ssh_url, github_created_at, github_updated_at, pushed_at, synced_at, sync_attempted_at, sync_failed FROM projects
+SELECT id, github_id, github_name, github_full_name, owner_login, owner_avatar_url, github_description, language, topics, license, stars, forks, subscribers_count, open_issues, default_branch, visibility, archived, disabled, is_fork, is_template, html_url, homepage, clone_url, ssh_url, github_created_at, github_updated_at, pushed_at, synced_at, sync_attempted_at, sync_failed, description, tags FROM project_catalog
 WHERE lower(id) = lower($1::text) OR lower(github_full_name) = lower($1::text)
 ORDER BY (lower(id) = lower($1::text)) DESC, id
 LIMIT 1
 `
 
-func (q *Queries) GetProjectByPath(ctx context.Context, dollar_1 string) (Project, error) {
+func (q *Queries) GetProjectByPath(ctx context.Context, dollar_1 string) (ProjectCatalog, error) {
 	row := q.db.QueryRow(ctx, getProjectByPath, dollar_1)
-	var i Project
+	var i ProjectCatalog
 	err := row.Scan(
 		&i.ID,
 		&i.GithubID,
@@ -63,9 +52,7 @@ func (q *Queries) GetProjectByPath(ctx context.Context, dollar_1 string) (Projec
 		&i.GithubFullName,
 		&i.OwnerLogin,
 		&i.OwnerAvatarUrl,
-		&i.Description,
 		&i.GithubDescription,
-		&i.Category,
 		&i.Language,
 		&i.Topics,
 		&i.License,
@@ -89,69 +76,41 @@ func (q *Queries) GetProjectByPath(ctx context.Context, dollar_1 string) (Projec
 		&i.SyncedAt,
 		&i.SyncAttemptedAt,
 		&i.SyncFailed,
+		&i.Description,
+		&i.Tags,
 	)
 	return i, err
 }
 
 const insertImportedProject = `-- name: InsertImportedProject :exec
-INSERT INTO projects (id, github_id, github_name, description, category)
-VALUES ($1, $2, $3, '', $4)
+INSERT INTO projects (id, github_id, github_name)
+VALUES ($1, $2, $3)
 `
 
 type InsertImportedProjectParams struct {
 	ID         string
 	GithubID   pgtype.Int8
 	GithubName pgtype.Text
-	Category   string
 }
 
 func (q *Queries) InsertImportedProject(ctx context.Context, arg InsertImportedProjectParams) error {
-	_, err := q.db.Exec(ctx, insertImportedProject,
-		arg.ID,
-		arg.GithubID,
-		arg.GithubName,
-		arg.Category,
-	)
+	_, err := q.db.Exec(ctx, insertImportedProject, arg.ID, arg.GithubID, arg.GithubName)
 	return err
 }
 
-const listCategories = `-- name: ListCategories :many
-SELECT name FROM categories ORDER BY position
-`
-
-func (q *Queries) ListCategories(ctx context.Context) ([]string, error) {
-	rows, err := q.db.Query(ctx, listCategories)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []string
-	for rows.Next() {
-		var name string
-		if err := rows.Scan(&name); err != nil {
-			return nil, err
-		}
-		items = append(items, name)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const listProjects = `-- name: ListProjects :many
-SELECT id, github_id, github_name, github_full_name, owner_login, owner_avatar_url, description, github_description, category, language, topics, license, stars, forks, subscribers_count, open_issues, default_branch, visibility, archived, disabled, is_fork, is_template, html_url, homepage, clone_url, ssh_url, github_created_at, github_updated_at, pushed_at, synced_at, sync_attempted_at, sync_failed FROM projects ORDER BY stars DESC NULLS LAST, id ASC
+SELECT id, github_id, github_name, github_full_name, owner_login, owner_avatar_url, github_description, language, topics, license, stars, forks, subscribers_count, open_issues, default_branch, visibility, archived, disabled, is_fork, is_template, html_url, homepage, clone_url, ssh_url, github_created_at, github_updated_at, pushed_at, synced_at, sync_attempted_at, sync_failed, description, tags FROM project_catalog ORDER BY stars DESC NULLS LAST, id ASC
 `
 
-func (q *Queries) ListProjects(ctx context.Context) ([]Project, error) {
+func (q *Queries) ListProjects(ctx context.Context) ([]ProjectCatalog, error) {
 	rows, err := q.db.Query(ctx, listProjects)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []Project
+	var items []ProjectCatalog
 	for rows.Next() {
-		var i Project
+		var i ProjectCatalog
 		if err := rows.Scan(
 			&i.ID,
 			&i.GithubID,
@@ -159,9 +118,7 @@ func (q *Queries) ListProjects(ctx context.Context) ([]Project, error) {
 			&i.GithubFullName,
 			&i.OwnerLogin,
 			&i.OwnerAvatarUrl,
-			&i.Description,
 			&i.GithubDescription,
-			&i.Category,
 			&i.Language,
 			&i.Topics,
 			&i.License,
@@ -185,10 +142,36 @@ func (q *Queries) ListProjects(ctx context.Context) ([]Project, error) {
 			&i.SyncedAt,
 			&i.SyncAttemptedAt,
 			&i.SyncFailed,
+			&i.Description,
+			&i.Tags,
 		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listTags = `-- name: ListTags :many
+SELECT name FROM tags ORDER BY display_order, slug
+`
+
+func (q *Queries) ListTags(ctx context.Context) ([]string, error) {
+	rows, err := q.db.Query(ctx, listTags)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			return nil, err
+		}
+		items = append(items, name)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err

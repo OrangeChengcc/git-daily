@@ -46,17 +46,6 @@ func (q *Queries) AddUserFavoriteWithStarredAt(ctx context.Context, arg AddUserF
 	return err
 }
 
-const ensureFavoriteCategory = `-- name: EnsureFavoriteCategory :exec
-INSERT INTO categories (name, position)
-SELECT $1, COALESCE(MAX(position), 0) + 1 FROM categories
-ON CONFLICT (name) DO NOTHING
-`
-
-func (q *Queries) EnsureFavoriteCategory(ctx context.Context, category string) error {
-	_, err := q.db.Exec(ctx, ensureFavoriteCategory, category)
-	return err
-}
-
 const findProjectIDForGitHubStar = `-- name: FindProjectIDForGitHubStar :one
 SELECT id
 FROM projects
@@ -92,8 +81,8 @@ func (q *Queries) GitHubPathForProject(ctx context.Context, projectID string) (s
 }
 
 const insertFavoriteProject = `-- name: InsertFavoriteProject :exec
-INSERT INTO projects (id, github_id, github_name, github_full_name, description, category)
-VALUES ($1, $2, $3, $4, '', $5)
+INSERT INTO projects (id, github_id, github_name, github_full_name)
+VALUES ($1, $2, $3, $4)
 ON CONFLICT (id) DO NOTHING
 `
 
@@ -102,7 +91,6 @@ type InsertFavoriteProjectParams struct {
 	GithubID       pgtype.Int8
 	GithubName     pgtype.Text
 	GithubFullName pgtype.Text
-	Category       string
 }
 
 func (q *Queries) InsertFavoriteProject(ctx context.Context, arg InsertFavoriteProjectParams) error {
@@ -111,7 +99,6 @@ func (q *Queries) InsertFavoriteProject(ctx context.Context, arg InsertFavoriteP
 		arg.GithubID,
 		arg.GithubName,
 		arg.GithubFullName,
-		arg.Category,
 	)
 	return err
 }

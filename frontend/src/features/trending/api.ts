@@ -2,8 +2,10 @@ import "server-only";
 import { apiGet } from "@/lib/api/client";
 import type { components } from "@/lib/api/generated";
 import { projectPresentation } from "@/features/projects/presentation";
+import { getProjects } from "@/features/projects/api";
 import type { Project } from "@/features/projects/types";
 import type { Period } from "./data";
+import { TOP100_LIMIT, TOP100_PAGE_SIZE, type Top100Project } from "./top100-data";
 
 type TrendingResponse = components["schemas"]["TrendingResponse"];
 export type TrendingItem = Project & { growth: number; calculatedAt: string };
@@ -35,4 +37,39 @@ export async function getTrending(period: Period): Promise<TrendingData> {
   } catch {
     return { projects: [], period, page: 1, pageSize: 15, total: 0, unavailable: true, updatedAt: null, backendUnavailable: true };
   }
+}
+
+export type Top100Data = {
+  projects: Top100Project[];
+  page: number;
+  pageSize: number;
+  total: number;
+  unavailable: boolean;
+  backendUnavailable: boolean;
+};
+
+export async function getTop100(requestedPage: number): Promise<Top100Data> {
+  const data = await getProjects();
+  const ranked = data.projects
+    .filter((project) => project.dataAvailable && project.stars !== null)
+    .sort((left, right) => {
+      if (right.stars !== left.stars) return (right.stars ?? 0) - (left.stars ?? 0);
+      return left.id.localeCompare(right.id);
+    })
+    .slice(0, TOP100_LIMIT);
+  const totalPages = Math.max(1, Math.ceil(ranked.length / TOP100_PAGE_SIZE));
+  const page = Math.min(Math.max(1, requestedPage), totalPages);
+  const start = (page - 1) * TOP100_PAGE_SIZE;
+
+  return {
+    projects: ranked.slice(start, start + TOP100_PAGE_SIZE).map((project, index) => ({
+      ...project,
+      rank: start + index + 1,
+    })),
+    page,
+    pageSize: TOP100_PAGE_SIZE,
+    total: ranked.length,
+    unavailable: data.unavailable,
+    backendUnavailable: data.backendUnavailable,
+  };
 }

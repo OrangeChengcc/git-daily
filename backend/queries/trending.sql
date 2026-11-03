@@ -1,6 +1,6 @@
 -- name: ListStarSyncCandidates :many
 SELECT sqlc.embed(p)
-FROM projects p
+FROM project_catalog p
 LEFT JOIN project_trending_stats s ON s.project_id = p.id
 WHERE NOT p.archived AND NOT p.disabled AND NOT p.is_fork
     AND p.visibility = 'public' AND p.synced_at IS NOT NULL
@@ -29,7 +29,7 @@ ON CONFLICT (project_id) DO UPDATE SET sync_attempted_at = EXCLUDED.sync_attempt
 
 -- name: ListTrendingProjects :many
 SELECT sqlc.embed(p), sqlc.embed(s), h.week_start
-FROM projects p
+FROM project_catalog p
 JOIN project_trending_stats s ON s.project_id = p.id
 JOIN LATERAL (
     SELECT week_start FROM project_star_history WHERE project_id = p.id ORDER BY week_start DESC LIMIT 1
@@ -44,4 +44,4 @@ SELECT count(*) FROM projects
 WHERE NOT archived AND NOT disabled AND NOT is_fork AND visibility = 'public' AND synced_at IS NOT NULL;
 
 -- name: GetTrendingProjectByGitHubID :one
-SELECT * FROM projects WHERE github_id = $1;
+SELECT * FROM project_catalog WHERE github_id = $1;

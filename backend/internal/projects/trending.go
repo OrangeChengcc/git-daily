@@ -33,7 +33,7 @@ type StarTotals struct {
 }
 
 type TrendingStore interface {
-	ListStarSyncCandidates(context.Context, time.Time) ([]db.Project, error)
+	ListStarSyncCandidates(context.Context, time.Time) ([]db.ProjectCatalog, error)
 	SaveStarHistory(context.Context, string, []github.StarWeek, StarTotals, time.Time) error
 	MarkStarSyncFailed(context.Context, string) error
 	TryStarSyncLock(context.Context) (func(), bool, error)

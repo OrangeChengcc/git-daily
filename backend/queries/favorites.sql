@@ -44,14 +44,9 @@ WHERE github_id = sqlc.arg(github_id)::bigint
 ORDER BY (github_id = sqlc.arg(github_id)::bigint) DESC NULLS LAST
 LIMIT 1;
 
--- name: EnsureFavoriteCategory :exec
-INSERT INTO categories (name, position)
-SELECT sqlc.arg(category), COALESCE(MAX(position), 0) + 1 FROM categories
-ON CONFLICT (name) DO NOTHING;
-
 -- name: InsertFavoriteProject :exec
-INSERT INTO projects (id, github_id, github_name, github_full_name, description, category)
-VALUES ($1, $2, $3, $4, '', $5)
+INSERT INTO projects (id, github_id, github_name, github_full_name)
+VALUES ($1, $2, $3, $4)
 ON CONFLICT (id) DO NOTHING;
 
 -- name: RemoveUserFavorite :exec

@@ -8,4 +8,4 @@ StatisticsProvider 位于持久化根布局，每个新文档生成一个随机 
 
 根目录运行 make generate-api 更新类型。具体项目查询和展示配置合并在 features/projects/api.ts，前端不再请求 GitHub。
 
-Trending 页面通过 features/trending/api.ts 在服务端请求 Go /api/v1/trending，只按周期读取官网前 15 项与网页增长量并合并项目展示配置，不分页、不使用全库增长榜或演示榜单，异常时返回可识别的空状态。
+Trending 页面通过 features/trending/api.ts 在服务端请求 Go：周期榜单读取 /api/v1/trending 的官网前 15 项；Top100 读取 /api/v1/projects 的已同步项目，按实时 Star 数排序后取前 100 项并分页。两者都合并项目展示配置，异常时返回可识别的空状态。

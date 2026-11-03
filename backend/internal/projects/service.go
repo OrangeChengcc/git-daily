@@ -13,8 +13,8 @@ import (
 )
 
 type Store interface {
-	ListProjects(context.Context) ([]db.Project, error)
-	ListCategories(context.Context) ([]string, error)
+	ListProjects(context.Context) ([]db.ProjectCatalog, error)
+	ListTags(context.Context) ([]string, error)
 	Save(context.Context, string, github.Repository) error
 	MarkSyncFailed(context.Context, string) error
 	TrySyncLock(context.Context) (func(), bool, error)
@@ -50,11 +50,11 @@ func (s *Service) List(ctx context.Context) (ListResponse, error) {
 	if err != nil {
 		return ListResponse{}, err
 	}
-	categories, err := s.store.ListCategories(ctx)
+	tags, err := s.store.ListTags(ctx)
 	if err != nil {
 		return ListResponse{}, err
 	}
-	result := ListResponse{Projects: make([]Project, 0, len(rows)), Categories: append([]string{}, categories...)}
+	result := ListResponse{Projects: make([]Project, 0, len(rows)), Tags: append([]string{}, tags...), Categories: append([]string{}, tags...)}
 	for _, row := range rows {
 		p := projectFromRow(row)
 		result.Projects = append(result.Projects, p)

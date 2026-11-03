@@ -2,7 +2,7 @@
 
 ## 当前实现
 
-Next.js 在服务端通过 HTTP 调用 Go，Go 提供项目、分类、README 摘要和登录用户收藏数据。前端只负责渲染、交互和展示配置；收藏必须登录，并由 PostgreSQL 持久化。GitHub OAuth App 令牌只在 Go 后端加密保存。
+Next.js 在服务端通过 HTTP 调用 Go，Go 提供项目、标签、README 摘要和登录用户收藏数据。前端只负责渲染、交互和展示配置；收藏必须登录，并由 PostgreSQL 持久化。GitHub OAuth App 令牌只在 Go 后端加密保存。
 
 ```text
 页面请求 → Next.js → Go /api/v1/projects → Redis
@@ -15,18 +15,19 @@ make sync-stars → GitHub Star History API → PostgreSQL 周历史与增长统
 Go 导入命令 → GitHub Search 按 Star 发现仓库 → 逐仓库 GET 完整详情 → PostgreSQL 去重入库
 浏览器 → Next.js 同源代理 → Go /api/v1/me/favorites → PostgreSQL user_favorites（按 starred_at/created_at 倒序）
 Go 周期任务 → GitHub /user/starred → PostgreSQL user_favorites（按 starred_at 对齐）
-项目同步 → GitHub README API → PostgreSQL project_readmes → 摘要任务 → AI 兼容接口 → projects.description
+项目同步 → GitHub README API → PostgreSQL project_readmes → 摘要任务 → AI 兼容接口 → project_enrichments.description
+项目/README 文本变化 → project_search_index_jobs → Embedding 生成 → project_search_documents
 ```
 
-Go 查询接口不等待 GitHub。前端不再保存精选清单、分类定义或 GitHub 凭据，项目与分类来自数据库；图标和颜色保留在 `frontend/src/features/projects/presentation.ts`。新仓库没有专属展示配置时使用默认样式。
+Go 查询接口不等待 GitHub。前端不再保存精选清单、分类定义或 GitHub 凭据，项目与标签来自数据库；图标和颜色保留在 `frontend/src/features/projects/presentation.ts`。新仓库没有专属展示配置时使用默认样式。
 
 ## 持久化
 
-`database/schema/00001_projects.sql` 创建分类和项目表，`00002_selected_github_fields.sql` 调整为已确认的 23 个顶层 GitHub 字段，00003 恢复三个作者与许可证字段。00004 删除 name、fallback_language、position 并整理实际列顺序，当前共 32 列，字段映射见 [数据库字段约定](database-fields.md)。项目表保存中文短介绍、GitHub 元数据、最近成功同步时间、最近尝试时间和同步失败状态。仓库路径作为主键兼容既有本地收藏；GitHub 数字 ID 作为唯一元数据标识。
+`database/schema/00001_projects.sql` 创建分类和项目表，`00002_selected_github_fields.sql` 调整为已确认的 23 个顶层 GitHub 字段，00003 恢复三个作者与许可证字段。00004 删除 name、fallback_language、position 并整理实际列顺序，00015 再拆出应用简介与分类，当前 projects 共 30 列，字段映射见 [数据库字段约定](database-fields.md)。项目表保存 GitHub 元数据、最近成功同步时间、最近尝试时间和同步失败状态；中文短介绍独立保存于 project_enrichments，应用标签使用 tags / project_tags。仓库路径作为主键兼容既有本地收藏；GitHub 数字 ID 作为唯一元数据标识。
 
-展示名称使用 github_name，缺失时前端从仓库路径推导。description 预留给 AI 中文短介绍，github_description 保存原始简介，GitHub 同步不会覆盖前者。项目按 Star 数降序排列，空值最后，同分按 id 升序；分类仍按 categories.position 排列。
+展示名称使用 github_name，缺失时前端从仓库路径推导。project_enrichments.description 保存中文短介绍，projects.github_description 保存原始简介，GitHub 同步不会覆盖前者。项目按 Star 数降序排列，空值最后，同分按 id 升序；标签按 tags.display_order、slug 排序。
 
-`database/seeds/00001_categories.sql` 仅初始化四个分类，不再提供项目预置清单。新数据库的项目表为空，重复初始化不会新增项目，也不会删除或覆盖已有项目及同步结果。表结构由 goose 管理，分类数据单独初始化。查询通过 sqlc 生成 Go 代码，不手工修改生成文件。
+不预置固定分类、标签或项目清单；00015 将已有有效分类迁成标签，“未分类”转换为空集合。新数据库的项目表为空，重复初始化不会新增项目，也不会删除或覆盖已有项目及同步结果。表结构由 goose 管理，搜索弹幕单独初始化。查询通过 sqlc 生成 Go 代码，不手工修改生成文件。
 
 ## 同步与故障行为
 
@@ -34,7 +35,7 @@ Go 查询接口不等待 GitHub。前端不再保存精选清单、分类定义�
 - 项目元数据定时任务只刷新已有仓库；手动 make import-projects 按 Star 发现和导入最多 1000 个仓库。空表时该任务不请求 GitHub；官网 Trending 任务独立获取榜单并补齐对应仓库资料。
 - 单次 GitHub 请求超时 10 秒，同步轮次上限 30 分钟；顺序处理，优先未尝试或最久未尝试的项目。明确限流时停止本轮，不批量标记未处理项目失败。
 - 导入需要配置 GitHub Token，搜索公开、非 Fork、至少 10000 Star 的项目，保留已归档仓库。默认两个并发详情请求、全局 300 毫秒请求间隔；失败重试与限流等待由导入命令处理。
-- 搜索结果仅用于发现，入库数据来自逐仓库 GET 的完整元数据；按 GitHub ID 去重，原 id、分类与中文简介保留，新项目统一为“未分类”，description 留空。路径复用冲突拒绝覆盖。
+- 搜索结果仅用于发现，入库数据来自逐仓库 GET 的完整元数据；按 GitHub ID 去重，原 id、标签与中文简介保留，新项目没有应用标签或生成简介。路径复用冲突拒绝覆盖。
 - 搜索页、所选详情字段与导入摘要保存在被忽略的 backend/.local/import-high-stars；同目录重跑可续传，重新获取最新数据时使用新 checkpoint 目录。
 - 多实例使用 PostgreSQL advisory lock，持有连接直至该轮结束。进程退出后连接释放锁。
 - 互斥锁按数据库 schema 隔离，元数据导入/同步与 Star 历史同步使用不同锁；临时集成测试 schema 不阻塞本机运行中的服务。
@@ -52,9 +53,9 @@ Go 加载工作目录的 `.env`，已有进程环境变量优先。GitHub Token 
 
 页面只显示 GitHub 官网 `https://github.com/trending?since=daily|weekly|monthly` 各周期前 15 项；官网不足 15 项时按实际数量。github/trending.go 解析公开网页中的 article.Box-row、仓库标题链接和增长量 span，保留原顺序，不按 Star 或站内增长量重排。网页请求不携带 GitHub API 凭据，可单独配置 GITHUB_WEB_PROXY；未配置时使用标准 HTTP 代理环境变量。
 
-official_trending.go 在启动和 SYNC_INTERVAL 周期任务中读取三个官网榜单，对去重后的仓库以 300 毫秒间隔调用官方仓库 API 补齐资料。导入复用稳定应用 id、分类、中文介绍，新仓库归入未分类，收藏可在独立的 /saved 页面查询。使用专用榜单互斥锁，并在资料导入期间持有原元数据同步锁；首次榜单刷新完成后再启动全库元数据后台任务，避免初始榜单等待全库同步。
+official_trending.go 在启动和 SYNC_INTERVAL 周期任务中读取三个官网榜单，对去重后的仓库以 300 毫秒间隔调用官方仓库 API 补齐资料。导入复用稳定应用 id、标签、中文介绍，新仓库暂时没有标签，收藏可在独立的 /saved 页面查询。使用专用榜单互斥锁，并在资料导入期间持有原元数据同步锁；首次榜单刷新完成后再启动全库元数据后台任务，避免初始榜单等待全库同步。
 
-每个周期的完整结果发布为不可变的进程内快照，并写入 `gitdaily:trending:official:v1:{period}` Redis 键。缓存不设过期以保留上次成功结果，接口依据更新时间与最近失败状态标记 unavailable；Redis 故障时已有进程内快照仍可读。网页结构改变、上游失败或资料补齐不完整时不覆盖旧榜单。正常更新按 SYNC_INTERVAL，失败最多五分钟后重试，明确 API 限流时按 RetryAt 恢复。
+每个周期的完整结果发布为不可变的进程内快照，并写入 `gitdaily:trending:official:v2:{period}` Redis 键。缓存不设过期以保留上次成功结果，接口依据更新时间与最近失败状态标记 unavailable；Redis 故障时已有进程内快照仍可读。网页结构改变、上游失败或资料补齐不完整时不覆盖旧榜单。正常更新按 SYNC_INTERVAL，失败最多五分钟后重试，明确 API 限流时按 RetryAt 恢复。
 
 GET /api/v1/trending 只读取快照；period 接受 daily/weekly/monthly，默认 daily，无效周期返回 400。返回最多 15 个项目，page 固定 1、pageSize 固定 15、total 为实际数量，不支持分页；未获取到该周期时返回空数组与 unavailable=true，不回退到全库项目。Next.js 服务端校验响应并合并展示配置，浏览器不持有凭据；页面沿用标题区域高度、主题与登录用户收藏状态；尚未同步或刷新失败时每 30 秒刷新可见页面。
 

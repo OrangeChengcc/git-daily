@@ -116,7 +116,7 @@ func (r *Repository) SaveSummary(ctx context.Context, job db.ClaimProjectReadmeS
 	}); err != nil {
 		return err
 	}
-	rows, err := queries.PublishProjectReadmeSummary(ctx, db.PublishProjectReadmeSummaryParams{ID: job.ProjectID, ContentHash: job.ReadmeHash, Description: summary})
+	rows, err := queries.PublishProjectReadmeSummary(ctx, db.PublishProjectReadmeSummaryParams{ProjectID: job.ProjectID, ContentHash: job.ReadmeHash, Description: summary, GeneratorVersion: promptVersion})
 	if err != nil {
 		return err
 	}

@@ -11,21 +11,20 @@ import { useAuth } from "@/features/auth/auth-provider";
 import { useFavorites } from "@/features/favorites/favorites-provider";
 import { ProjectCard } from "@/features/projects/components/project-card";
 import { SearchBox } from "@/features/projects/components/search-box";
-import { type Category, type Project } from "@/features/projects/types";
+import { type Project } from "@/features/projects/types";
 import { projectPresentation } from "@/features/projects/presentation";
 import { searchProjects } from "@/features/search/data";
-import { top100Projects } from "@/features/trending/top100-data";
 
 const PAGE_SIZE = 15;
 
-export function SavedProjects({ projects, categories: projectCategories, unavailable, backendUnavailable, renderedAt }: {
+export function SavedProjects({ projects, tags: projectTags, unavailable, backendUnavailable, renderedAt }: {
   projects: readonly Project[];
-  categories: readonly string[];
+  tags: readonly string[];
   unavailable: boolean;
   backendUnavailable: boolean;
   renderedAt: number;
 }) {
-  const [category, setCategory] = useState<Category>("全部");
+  const [tag, setTag] = useState<string>("全部");
   const [query, setQuery] = useState("");
   const [page, setPage] = useState(1);
   const [message, setMessage] = useState("");
@@ -42,25 +41,25 @@ export function SavedProjects({ projects, categories: projectCategories, unavail
       const existing = byId.get(id);
       if (existing) return existing;
       // Keep saved items visible even when they are missing from the current feed.
-      const example = searchProjects.find(project => project.id === id) ?? top100Projects.find(project => project.id === id);
+      const example = searchProjects.find(project => project.id === id);
       return {
         id, fullName: id, ...projectPresentation(id),
         description: example?.description ?? "已收藏的 GitHub 项目",
-        category: "未分类", language: example?.language ?? "未指定语言", stars: null,
+        category: "未分类", tags: [], language: example?.language ?? "未指定语言", stars: null,
         topics: example && "topics" in example ? example.topics : [],
         disabled: false, fork: false, isTemplate: false, archived: false, dataAvailable: false,
       };
     });
   }, [projects, favoriteIDs]);
-  const categories = ["全部", ...new Set([...projectCategories, ...savedProjects.map(project => project.category)])];
+  const tags = ["全部", ...new Set([...projectTags, ...savedProjects.flatMap(project => project.tags)])];
 
   const visible = useMemo(() => {
     const term = query.trim().toLocaleLowerCase();
     return savedProjects.filter((project) =>
-      (category === "全部" || project.category === category) &&
-      (!term || `${project.id} ${project.displayName} ${project.description} ${project.githubDescription ?? ""} ${(project.topics ?? []).join(" ")} ${project.language} ${project.category}`.toLocaleLowerCase().includes(term)),
+      (tag === "全部" || project.tags.includes(tag)) &&
+      (!term || `${project.id} ${project.displayName} ${project.description} ${project.githubDescription ?? ""} ${(project.topics ?? []).join(" ")} ${project.language} ${project.tags.join(" ")}`.toLocaleLowerCase().includes(term)),
     );
-  }, [savedProjects, category, query]);
+  }, [savedProjects, tag, query]);
 
   const totalPages = Math.max(1, Math.ceil(visible.length / PAGE_SIZE));
   const currentPage = Math.min(page, totalPages);
@@ -79,7 +78,7 @@ export function SavedProjects({ projects, categories: projectCategories, unavail
   }, []);
 
   function resetFilters() {
-    setCategory("全部");
+    setTag("全部");
     setQuery("");
     setPage(1);
   }
@@ -127,8 +126,8 @@ export function SavedProjects({ projects, categories: projectCategories, unavail
         <section className="hero fade-in" aria-label="搜索收藏项目"><SearchBox query={query} onQueryChange={(value) => { setQuery(value); setPage(1); }} /></section>
         <section className="feed" aria-label="收藏项目">
           <div className="toolbar">
-            <div className="tabs" role="group" aria-label="项目分类">
-              {categories.map((item) => <button type="button" key={item} className={`tab${category === item ? " active" : ""}`} data-category={item} aria-pressed={category === item} onClick={() => { setCategory(item); setPage(1); }}>{item}</button>)}
+            <div className="tabs" role="group" aria-label="项目标签">
+              {tags.map((item) => <button type="button" key={item} className={`tab${tag === item ? " active" : ""}`} data-tag={item} aria-pressed={tag === item} onClick={() => { setTag(item); setPage(1); }}>{item}</button>)}
             </div>
           </div>
           {unavailable && <p className="data-notice" role="status">{backendUnavailable ? "项目服务暂时无法连接，请稍后刷新。" : "部分 GitHub 数据暂时无法更新，正在显示已保存的数据。"}</p>}

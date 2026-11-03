@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { Trending } from "@/features/trending/components/trending";
-import { getTrending } from "@/features/trending/api";
+import { getTop100, getTrending } from "@/features/trending/api";
 import { parsePeriod } from "@/features/trending/data";
 import { parseTop100Page } from "@/features/trending/top100-data";
 
@@ -16,7 +16,9 @@ export default async function TrendingPage({ searchParams }: {
 }) {
   const params = await searchParams;
   if (params.board === "top100") {
-    return <Trending board="top100" page={parseTop100Page(typeof params.page === "string" ? params.page : null)} renderedAt={Date.now()} />;
+    const page = parseTop100Page(typeof params.page === "string" ? params.page : null);
+    const data = await getTop100(page);
+    return <Trending board="top100" {...data} renderedAt={Date.now()} />;
   }
   const period = parsePeriod(typeof params.period === "string" ? params.period : null);
   const data = await getTrending(period);

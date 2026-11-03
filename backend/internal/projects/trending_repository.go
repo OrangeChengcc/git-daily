@@ -8,14 +8,14 @@ import (
 	db "gitdaily/api/internal/platform/postgres/sqlc"
 )
 
-func (r *Repository) ListStarSyncCandidates(ctx context.Context, dueBefore time.Time) ([]db.Project, error) {
+func (r *Repository) ListStarSyncCandidates(ctx context.Context, dueBefore time.Time) ([]db.ProjectCatalog, error) {
 	rows, err := r.queries.ListStarSyncCandidates(ctx, timestamp(dueBefore))
 	if err != nil {
 		return nil, err
 	}
-	projects := make([]db.Project, 0, len(rows))
+	projects := make([]db.ProjectCatalog, 0, len(rows))
 	for _, row := range rows {
-		projects = append(projects, row.Project)
+		projects = append(projects, row.ProjectCatalog)
 	}
 	return projects, nil
 }

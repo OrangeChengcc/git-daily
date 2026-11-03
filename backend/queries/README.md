@@ -1,6 +1,6 @@
 # SQL 查询
 
-`projects.sql` 定义项目列表、分类查询、GitHub 元数据更新和同步失败标记。
+`projects.sql` 定义项目列表、标签查询、GitHub 元数据更新和同步失败标记。
 
 `users.sql` 按 GitHub 数字 ID 更新资料、通过事务 advisory lock 串行分配注册序号、创建新账号并增加当日注册数，按内部 UUID 读取；用户名修改保留内部 ID、注册时间和固定注册序号，昵称/头像为空时清除旧值。
 
@@ -10,6 +10,10 @@
 
 `favorites.sql` 定义登录用户收藏的幂等增删、按 GitHub `starred_at` 排序、未知 Star 仓库导入和同步后删除远端已取消的收藏。`github_tokens.sql` 只读写后端 AES-GCM 加密后的 GitHub OAuth App 用户 Token。
 
-`readmes.sql` 定义 README 快照、媒体外链、摘要任务领取与重试、摘要发布查询。README 摘要任务按项目和内容 hash 去重，生成结果写入项目展示简介。
+`readmes.sql` 定义 README 快照、媒体外链、摘要任务领取与重试、摘要发布查询。README 摘要任务按项目和内容 hash 去重，生成结果写入 `project_enrichments` 展示简介，不再更新 `projects`。列表、详情和 Trending 通过 `project_catalog` 视图读取应用简介与多值标签。
+
+`search.sql` 定义项目搜索文档的幂等写入、语义索引任务入队、领取和重试。Embedding 当前按 JSON 数组写入，以兼容尚未安装 pgvector 的开发数据库。
+
+`search_inspirations.sql` 定义搜索弹幕的有效展示列表、管理列表与增删改查询。公开查询过滤下架、未开始和已结束的条目，按行、顺序和 id 排列；更新时写入 `updated_at`。查询代码不代表已开放 HTTP 管理接口。
 
 根目录执行 `make generate-sql`。sqlc 从 `database/schema` 读取表结构，生成 pgx 查询代码到 `backend/internal/platform/postgres/sqlc`。查询或表结构变更后重新生成，不手工修改生成文件。

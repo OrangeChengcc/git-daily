@@ -34,7 +34,7 @@ func NewOfficialTrendingService(repository *Repository, client *github.Client, s
 	return &OfficialTrendingService{repository: repository, github: client, source: source, cache: cache, projectCache: projectCache, interval: interval, boards: map[string]TrendingResponse{}, failed: map[string]bool{}}
 }
 
-const officialTrendingPrefix = "gitdaily:trending:official:v1:"
+const officialTrendingPrefix = "gitdaily:trending:official:v2:"
 
 func (s *OfficialTrendingService) List(ctx context.Context, period string) (TrendingResponse, error) {
 	if !validPeriod(period) {
@@ -105,9 +105,6 @@ func (s *OfficialTrendingService) Sync(ctx context.Context) error {
 		return fmt.Errorf("project metadata synchronization is in progress")
 	}
 	defer metadataRelease()
-	if err := s.repository.EnsureImportCategory(ctx, "未分类"); err != nil {
-		return err
-	}
 	refreshed := map[string]Project{}
 	ticker := time.NewTicker(300 * time.Millisecond)
 	defer ticker.Stop()
@@ -131,7 +128,7 @@ func (s *OfficialTrendingService) Sync(ctx context.Context) error {
 					if err != nil {
 						break
 					}
-					_, err = s.repository.ImportRepository(ctx, repo, "未分类")
+					_, err = s.repository.ImportRepository(ctx, repo)
 					if err != nil {
 						break
 					}

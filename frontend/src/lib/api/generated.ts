@@ -346,8 +346,14 @@ export interface components {
         Project: {
             /** @description owner/repository，作为稳定的项目收藏标识 */
             id: string;
-            /** @description 中文短介绍，预留给 AI 总结，GitHub 同步不会覆盖 */
+            /** @description project_enrichments 中的中文短介绍；尚未生成时为空，GitHub 同步不会覆盖 */
             description: string;
+            /** @description 应用维护的多值标签；不包含 GitHub 原始 topics，未标注时为空数组 */
+            tags: string[];
+            /**
+             * @deprecated
+             * @description 兼容字段，返回第一个标签，无标签时返回未分类
+             */
             category: string;
             language: string;
             /** Format: int64 */
@@ -418,6 +424,11 @@ export interface components {
         };
         ProjectsResponse: {
             projects: components["schemas"]["Project"][];
+            tags: string[];
+            /**
+             * @deprecated
+             * @description tags 的兼容别名
+             */
             categories: string[];
             unavailable: boolean;
         };

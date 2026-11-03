@@ -339,22 +339,32 @@ func (q *Queries) MarkProjectReadmeSummarySucceeded(ctx context.Context, id int6
 }
 
 const publishProjectReadmeSummary = `-- name: PublishProjectReadmeSummary :execrows
-UPDATE projects p
-SET description = $3
+INSERT INTO project_enrichments (project_id, description, source_hash, generator_version, generated_at, updated_at)
+SELECT r.project_id, $1::text, r.content_hash, $2::text, now(), now()
 FROM project_readmes r
-WHERE p.id = $1
-  AND r.project_id = p.id
-  AND r.content_hash = $2
+WHERE r.project_id = $3 AND r.content_hash = $4
+ON CONFLICT (project_id) DO UPDATE SET
+    description = EXCLUDED.description,
+    source_hash = EXCLUDED.source_hash,
+    generator_version = EXCLUDED.generator_version,
+    generated_at = EXCLUDED.generated_at,
+    updated_at = now()
 `
 
 type PublishProjectReadmeSummaryParams struct {
-	ID          string
-	ContentHash string
-	Description string
+	Description      string
+	GeneratorVersion string
+	ProjectID        string
+	ContentHash      string
 }
 
 func (q *Queries) PublishProjectReadmeSummary(ctx context.Context, arg PublishProjectReadmeSummaryParams) (int64, error) {
-	result, err := q.db.Exec(ctx, publishProjectReadmeSummary, arg.ID, arg.ContentHash, arg.Description)
+	result, err := q.db.Exec(ctx, publishProjectReadmeSummary,
+		arg.Description,
+		arg.GeneratorVersion,
+		arg.ProjectID,
+		arg.ContentHash,
+	)
 	if err != nil {
 		return 0, err
 	}

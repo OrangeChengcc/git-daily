@@ -1,6 +1,6 @@
 # GitDaily
 
-每日开源精选。Next.js 负责展示，Go 负责项目与分类查询、GitHub 定时同步和数据持久化；PostgreSQL 保存数据，Redis 缓存项目列表。
+每日开源精选。Next.js 负责展示，Go 负责项目与标签查询、GitHub 定时同步和数据持久化；PostgreSQL 保存数据，Redis 缓存项目列表。
 
 ## 目录
 
@@ -22,7 +22,7 @@ backend/                  Go、chi、pgx、sqlc、go-redis、goose
   queries/                sqlc 查询 SQL
   sqlc.yaml               SQL 输入和代码输出配置
 database/schema/          goose 表结构迁移
-database/seeds/           可重复执行的分类初始化数据，不预置项目
+database/seeds/           可重复执行的搜索弹幕初始化数据，不预置项目或标签
 CHANGELOG/                版本记录
 deploy/                   本机服务脚本、Dockerfile、可选 Compose
 docs/                     架构说明、OpenAPI 接口契约
@@ -50,7 +50,7 @@ npm run dev
 
 前端地址为 http://127.0.0.1:8766，Go API 为 http://127.0.0.1:8080。Go 启动时执行一次同步，之后默认每小时同步；前端访问不会直接请求 GitHub。本机复用原 PostgreSQL 5432 与 Redis 6379，PostgreSQL 中使用独立的 gitdaily 数据库和账号。
 
-`make db-init` 使用 goose 应用版本化表结构，再初始化四个分类，不再预置项目；新数据库的 `projects` 表为空。重复执行不会新增项目，也不会删除或覆盖已有项目与已同步元数据。后续表结构变更使用 `make db-migrate`，分类初始化使用 `make db-seed`。不要修改已经执行的迁移。
+`make db-init` 使用 goose 应用版本化表结构，再初始化搜索页灵感弹幕，不预置项目；新数据库的 `projects` 表为空。重复执行不会新增项目，也不会删除或覆盖已有项目与已同步元数据；弹幕初始化按稳定标识去重，保留已有编辑和上下架状态。后续表结构变更使用 `make db-migrate`，弹幕初始化使用 `make db-seed`。不要修改已经执行的迁移。弹幕字段及范围见 [搜索弹幕设计](docs/search-inspirations.md)。
 
 ## 配置
 
@@ -130,7 +130,7 @@ Trending 在启动时优先获取官网的三个周期榜单，之后按 SYNC_IN
 
 Star 历史与增长统计表保留为独立数据能力，可通过 make sync-stars 手动采集最近六周并计算 1/7/30 日窗口，使用官方 stargazers/history 接口（2026-03-10）。当前 Trending 页面不读取这些统计来替代官网榜单，也不自动同步全库 Star 历史。
 
-批量导入默认将新项目归为“未分类”，description 留空，github_description 保存 GitHub 原始简介。按 GitHub 数字 ID 去重，保留已有 id、分类及中文简介；路径被另一个 GitHub ID 复用时拒绝覆盖。导入与同步共用 PostgreSQL 互斥锁，逐个项目事务写入，每 25 个项目使列表缓存失效。
+批量导入的新项目暂时没有标签和生成简介，github_description 保存 GitHub 原始简介。按 GitHub 数字 ID 去重，保留已有 id、标签及独立保存的中文简介；路径被另一个 GitHub ID 复用时拒绝覆盖。导入与同步共用 PostgreSQL 互斥锁，逐个项目事务写入，每 25 个项目使列表缓存失效。
 
 导入将选中的 GitHub 字段保存在被忽略的 backend/.local/import-high-stars，支持重试和断点续跑。重复执行同一命令会复用这些快照；需要重新搜索和获取最新详情时，指定新的 checkpoint 目录：
 
@@ -139,13 +139,13 @@ cd backend
 go run ./cmd/import-projects -limit 1000 -checkpoint .local/import-high-stars-next
 ```
 
-也可通过 -query、-category、-workers、-request-interval 调整导入。默认两个详情请求并发、全局请求间隔 300 毫秒；瞬时失败最多尝试四次，限流时按照 GitHub 提供的恢复时间等待。全部详情包含订阅人数与已选定的作者、许可证、克隆地址，不使用不完整的搜索结果填充这些字段。
+也可通过 -query、-workers、-request-interval 调整导入。默认两个详情请求并发、全局请求间隔 300 毫秒；瞬时失败最多尝试四次，限流时按照 GitHub 提供的恢复时间等待。全部详情包含订阅人数与已选定的作者、许可证、克隆地址，不使用不完整的搜索结果填充这些字段。
 
 同步失败时只更新失败状态与尝试时间，保留上次成功的元数据。Redis 故障时查询回退 PostgreSQL。项目缓存使用版本化 key 避免并发请求回填已失效的数据，失效失败时由 TTL 限制旧数据存活时间。多实例同步通过 PostgreSQL advisory lock 互斥。
 
 同步轮次上限为 30 分钟，优先处理未尝试或最久未尝试的项目，避免大量项目或上游故障导致末尾项目一直无法同步。遇到明确的 GitHub 限流时结束本轮，不批量标记其他项目失败；改名后的项目使用当前 github_full_name 请求，保留应用 id。
 
-项目查询与 GitHub 元数据同步分开执行，收藏同步单独读取用户授权的 GitHub Star 列表。前端保留本地搜索、分类筛选、图标、配色和主题；收藏使用稳定项目标识，按 GitHub starred_at 排序，写回由独立 Star 服务处理。
+项目查询与 GitHub 元数据同步分开执行，收藏同步单独读取用户授权的 GitHub Star 列表。前端保留本地搜索、标签筛选、图标、配色和主题；收藏使用稳定项目标识，按 GitHub starred_at 排序，写回由独立 Star 服务处理。
 
 ## 检查与生成
 
@@ -172,9 +172,9 @@ go test -race ./internal/projects -run TestPostgresRedisIntegration -v
 
 `make deps-up` 和 `make deps-status` 检查本机已有 PostgreSQL 5432、Redis 6379，不再创建额外实例。服务由 Homebrew 或你现有的方式管理，必要时使用 `brew services start postgresql@17`、`brew services start redis`。
 
-项目使用 PostgreSQL 的独立 `gitdaily` 数据库与同名账号。首次在新机器配置时，由数据库管理员创建账号和数据库，再运行 `make db-init`；开发连接示例见 `backend/.env.example`。当前机器已完成迁移，7 个项目、4 个分类和 goose 迁移记录均已校验。
+项目使用 PostgreSQL 的独立 `gitdaily` 数据库与同名账号。首次在新机器配置时，由数据库管理员创建账号和数据库，再运行 `make db-init`；开发连接示例见 `backend/.env.example`。本机升级按 goose 记录应用新增迁移，不覆盖已有项目和关联数据。
 
-Redis 复用默认实例的 DB 0，项目键统一使用 `gitdaily:projects:v4:` 前缀，不清空其他应用的缓存。`make deps-down` 不会停止共享实例，避免影响其他应用。
+Redis 复用默认实例的 DB 0，项目键统一使用 `gitdaily:projects:v5:` 前缀，不清空其他应用的缓存。`make deps-down` 不会停止共享实例，避免影响其他应用。
 
 当前 PostgreSQL 数据由原实例管理，本机目录为 `/opt/homebrew/var/postgresql@17`。原 15432/16379 项目实例已停止，旧数据目录和迁移 dump 保留在被 Git 忽略的 `backend/.local`，仅供回退，不再是运行中的数据库。
 
@@ -188,8 +188,8 @@ docker build -f deploy/backend.Dockerfile -t gitdaily-api backend
 
 ## GitHub 字段存储
 
-目前保存 23 个选定的顶层 GitHub 字段，并提取 owner.login、owner.avatar_url 和许可证标识/名称到三个独立列，完整映射及列顺序见 [字段约定](docs/database-fields.md)。不保存原始 JSON 或完整嵌套对象。github_name 用于展示名称；中文短介绍 description 与 GitHub 原始简介 github_description 分开，description 预留给后续 AI 总结，分类继续独立管理。目前尚未实现 AI 总结。
+目前保存 23 个选定的顶层 GitHub 字段，并提取 owner.login、owner.avatar_url 和许可证标识/名称到三个独立列，完整映射及列顺序见 [字段约定](docs/database-fields.md)。不保存原始 JSON 或完整嵌套对象。github_name 用于展示名称；中文短介绍保存在 project_enrichments.description，GitHub 原始简介保存在 projects.github_description。应用标签使用 tags / project_tags，GitHub topics 保留原样；README 摘要生成后发布到独立简介表。详见 [项目补充内容与标签](docs/project-enrichments.md)。
 
 字段筛选记录在迁移 `00002_selected_github_fields.sql`，作者与许可证的恢复记录在 `00003_restore_owner_and_license.sql`。已有数据库运行 `make db-migrate` 后执行 `make sync`；Go 与前端应同步更新。前端展示作者头像、许可证和订阅人数，头像失败时回退本地图标。
 
-`00004_simplify_and_reorder_projects.sql` 删除 name、fallback_language、position，通过事务重建 projects 的实际列顺序，保留 32 列及全部保留字段的数据。执行前备份并停止旧后端，完成迁移后启动新版本。API 已移除 name，仅提供 githubName；前端名称缺失时从仓库路径推导。分类排序不变。
+`00004_simplify_and_reorder_projects.sql` 删除 name、fallback_language、position，通过事务重建 projects 的实际列顺序，保留 32 列及全部保留字段的数据。执行前备份并停止旧后端，完成迁移后启动新版本。API 已移除 name，仅提供 githubName；前端名称缺失时从仓库路径推导。00015 起中文简介和分类从 projects 拆出，改为独立简介与多值标签。

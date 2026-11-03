@@ -8,7 +8,7 @@
 
 同步器先解析默认分支最新的真实 commit，再按该 commit 获取 README。README API 的 `sha` 是 blob 标识，不能用作媒体文件的版本。源码链接固定到 commit；相对文件链接按 README 所在目录解析，`/assets/...` 按仓库根目录解析。尚未同步的项目优先按 Star 数获取；同步随服务启动执行，后续间隔由 `SYNC_INTERVAL` 控制。
 
-`AI_API_KEY` 未配置时只保存 README 与待处理任务。配置后后台生成摘要，更新 `projects.description`；当前实现每轮最多处理两个摘要任务。摘要发布在事务内锁定 README 并校验哈希，防止同步期间发布旧版本摘要。页面区分 pending、processing、ready 和 failed，不将 GitHub 原始介绍冒充 AI 总结。
+`AI_API_KEY` 未配置时只保存 README 与待处理任务。配置后后台生成摘要，更新 `project_enrichments.description`，同时记录源 README 哈希、生成规则版本和生成时间；当前实现每轮最多处理两个摘要任务。摘要发布在事务内锁定 README 并校验哈希，防止同步期间发布旧版本摘要。页面区分 pending、processing、ready 和 failed，不将 GitHub 原始介绍冒充 AI 总结。
 
 验证：
 

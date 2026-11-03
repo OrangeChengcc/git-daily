@@ -8,7 +8,7 @@ export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
   title: "每日推荐 · GitDaily",
-  description: "每天探索 20 个开源项目，收藏值得关注的灵感。",
+  description: "每天探索 10 个开源项目，收藏值得关注的灵感。",
 };
 
 export default async function DailyPage({ searchParams }: {

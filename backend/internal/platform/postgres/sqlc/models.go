@@ -8,11 +8,6 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
-type Category struct {
-	Name     string
-	Position int32
-}
-
 type Project struct {
 	// Stable application identifier; kept unchanged for existing local bookmarks
 	ID string
@@ -26,11 +21,8 @@ type Project struct {
 	OwnerLogin pgtype.Text
 	// GitHub owner.avatar_url
 	OwnerAvatarUrl pgtype.Text
-	// Chinese short introduction; reserved for AI summaries and not overwritten by GitHub sync
-	Description string
 	// Original GitHub repository description
 	GithubDescription pgtype.Text
-	Category          string
 	Language          pgtype.Text
 	Topics            []string
 	// GitHub license SPDX identifier, falling back to license name
@@ -55,6 +47,53 @@ type Project struct {
 	SyncedAt         pgtype.Timestamptz
 	SyncAttemptedAt  pgtype.Timestamptz
 	SyncFailed       bool
+}
+
+// Project read model; missing enrichments become empty descriptions and missing tags become empty arrays
+type ProjectCatalog struct {
+	ID                string
+	GithubID          pgtype.Int8
+	GithubName        pgtype.Text
+	GithubFullName    pgtype.Text
+	OwnerLogin        pgtype.Text
+	OwnerAvatarUrl    pgtype.Text
+	GithubDescription pgtype.Text
+	Language          pgtype.Text
+	Topics            []string
+	License           pgtype.Text
+	Stars             pgtype.Int8
+	Forks             pgtype.Int8
+	SubscribersCount  pgtype.Int8
+	OpenIssues        pgtype.Int8
+	DefaultBranch     pgtype.Text
+	Visibility        pgtype.Text
+	Archived          bool
+	Disabled          bool
+	IsFork            bool
+	IsTemplate        bool
+	HtmlUrl           pgtype.Text
+	Homepage          pgtype.Text
+	CloneUrl          pgtype.Text
+	SshUrl            pgtype.Text
+	GithubCreatedAt   pgtype.Timestamptz
+	GithubUpdatedAt   pgtype.Timestamptz
+	PushedAt          pgtype.Timestamptz
+	SyncedAt          pgtype.Timestamptz
+	SyncAttemptedAt   pgtype.Timestamptz
+	SyncFailed        bool
+	Description       string
+	Tags              []string
+}
+
+// Application-owned project introduction, independent of GitHub synchronization
+type ProjectEnrichment struct {
+	ProjectID        string
+	Description      string
+	GeneratedAt      pgtype.Timestamptz
+	GeneratorVersion pgtype.Text
+	// SHA-256 of the input used to generate the introduction; NULL for legacy curated content
+	SourceHash pgtype.Text
+	UpdatedAt  pgtype.Timestamptz
 }
 
 // Current README text snapshots used as the source for AI summaries; linked media is never downloaded here
@@ -109,6 +148,36 @@ type ProjectReadmeSummaryJob struct {
 	FinishedAt  pgtype.Timestamptz
 }
 
+// Canonical searchable text and embedding snapshot for each project
+type ProjectSearchDocument struct {
+	ProjectID  string
+	SearchText string
+	// JSON number array until pgvector is installed; convert to vector(D) for production similarity search
+	Embedding       []byte
+	ContentHash     string
+	EmbeddingModel  pgtype.Text
+	PipelineVersion string
+	IndexedAt       pgtype.Timestamptz
+	CreatedAt       pgtype.Timestamptz
+	UpdatedAt       pgtype.Timestamptz
+}
+
+// Retryable embedding generation jobs keyed by project content and model version
+type ProjectSearchIndexJob struct {
+	ID              int64
+	ProjectID       string
+	ContentHash     string
+	EmbeddingModel  string
+	PipelineVersion string
+	Status          string
+	Attempts        int32
+	AvailableAt     pgtype.Timestamptz
+	LockedAt        pgtype.Timestamptz
+	LastError       pgtype.Text
+	CreatedAt       pgtype.Timestamptz
+	FinishedAt      pgtype.Timestamptz
+}
+
 // Weekly star history from the official GitHub stargazers/history API
 type ProjectStarHistory struct {
 	// Stable application project identifier
@@ -121,6 +190,13 @@ type ProjectStarHistory struct {
 	DailyCounts []int64
 	// Time this weekly record was last fetched successfully; refresh by replacement, not addition
 	FetchedAt pgtype.Timestamptz
+}
+
+// Application tags; independent of the original GitHub topics
+type ProjectTag struct {
+	ProjectID string
+	TagID     int64
+	Source    string
 }
 
 // Derived growth totals for the collected project pool, not official GitHub Trending rankings
@@ -141,11 +217,42 @@ type ProjectTrendingStat struct {
 	SyncFailed bool
 }
 
+// Editable search-page inspiration marquee content
+type SearchInspiration struct {
+	ID int64
+	// Stable content key for idempotent seed imports; independent of display copy
+	Slug string
+	// Plain text displayed in the floating inspiration pill
+	Label string
+	// Search input submitted when the pill is clicked
+	SearchQuery string
+	// Marquee row, starting at 1; the current page uses rows 1 through 4
+	Lane int16
+	// Ascending order within a row; ties are ordered by id
+	Position      int32
+	IsHighlighted bool
+	IsEnabled     bool
+	// Inclusive display start; NULL means no start restriction
+	StartsAt pgtype.Timestamptz
+	// Exclusive display end; NULL means no expiry
+	EndsAt    pgtype.Timestamptz
+	CreatedAt pgtype.Timestamptz
+	UpdatedAt pgtype.Timestamptz
+}
+
 // Daily new visits and registrations in Asia/Shanghai; contains no visit UUIDs or event timestamps
 type SiteDailyStatistic struct {
 	StatisticDate    pgtype.Date
 	NewVisits        int64
 	NewRegistrations int64
+}
+
+type Tag struct {
+	ID           int64
+	Slug         string
+	Name         string
+	Aliases      []string
+	DisplayOrder int32
 }
 
 // GitDaily accounts identified by stable GitHub numeric IDs; OAuth tokens are not persisted
@@ -171,7 +278,7 @@ type UserFavorite struct {
 	LastGithubSeenAt pgtype.Timestamptz
 }
 
-// Encrypted GitHub OAuth App user tokens; plaintext tokens never leave the backend
+// Encrypted GitHub App user-to-server tokens; plaintext tokens never leave the backend
 type UserGithubToken struct {
 	UserID                pgtype.UUID
 	AccessToken           []byte

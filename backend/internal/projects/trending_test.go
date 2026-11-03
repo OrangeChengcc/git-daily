@@ -46,7 +46,7 @@ func TestStarWindowsRespectProviderBoundaryAndCoverage(t *testing.T) {
 type fakeTrendingStore struct {
 	mutex           sync.Mutex
 	rows            []db.ListTrendingProjectsRow
-	candidates      []db.Project
+	candidates      []db.ProjectCatalog
 	err             error
 	locked          bool
 	saves, failures int
@@ -58,7 +58,7 @@ func (s *fakeTrendingStore) ListTrendingProjects(context.Context) ([]db.ListTren
 func (s *fakeTrendingStore) CountTrendingCandidates(context.Context) (int64, error) {
 	return int64(len(s.rows)), s.err
 }
-func (s *fakeTrendingStore) ListStarSyncCandidates(context.Context, time.Time) ([]db.Project, error) {
+func (s *fakeTrendingStore) ListStarSyncCandidates(context.Context, time.Time) ([]db.ProjectCatalog, error) {
 	return s.candidates, s.err
 }
 func (s *fakeTrendingStore) TryStarSyncLock(context.Context) (func(), bool, error) {
@@ -85,7 +85,7 @@ func (c fakeStarClient) GetStarHistory(context.Context, string) ([]github.StarWe
 
 func TestStarSyncFailureAndRateLimitPreserveGoodData(t *testing.T) {
 	for _, limited := range []bool{false, true} {
-		store := &fakeTrendingStore{candidates: []db.Project{{ID: "owner/repo"}}}
+		store := &fakeTrendingStore{candidates: []db.ProjectCatalog{{ID: "owner/repo"}}}
 		var upstreamErr error = errors.New("upstream failed")
 		if limited {
 			upstreamErr = &github.RateLimitError{RetryAt: time.Now().Add(time.Hour)}
@@ -95,7 +95,7 @@ func TestStarSyncFailureAndRateLimitPreserveGoodData(t *testing.T) {
 			t.Fatal("failed sync must preserve totals and stop on rate limit", err, store)
 		}
 	}
-	store := &fakeTrendingStore{locked: true, candidates: []db.Project{{ID: "owner/repo"}}}
+	store := &fakeTrendingStore{locked: true, candidates: []db.ProjectCatalog{{ID: "owner/repo"}}}
 	if err := NewTrendingService(store, nil, time.Hour).Sync(context.Background()); err != nil {
 		t.Fatal("held lock must skip upstream", err)
 	}

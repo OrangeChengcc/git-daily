@@ -116,12 +116,16 @@ ON CONFLICT (project_id) DO UPDATE SET
     updated_at = now();
 
 -- name: PublishProjectReadmeSummary :execrows
-UPDATE projects p
-SET description = $3
+INSERT INTO project_enrichments (project_id, description, source_hash, generator_version, generated_at, updated_at)
+SELECT r.project_id, sqlc.arg(description)::text, r.content_hash, sqlc.arg(generator_version)::text, now(), now()
 FROM project_readmes r
-WHERE p.id = $1
-  AND r.project_id = p.id
-  AND r.content_hash = $2;
+WHERE r.project_id = sqlc.arg(project_id) AND r.content_hash = sqlc.arg(content_hash)
+ON CONFLICT (project_id) DO UPDATE SET
+    description = EXCLUDED.description,
+    source_hash = EXCLUDED.source_hash,
+    generator_version = EXCLUDED.generator_version,
+    generated_at = EXCLUDED.generated_at,
+    updated_at = now();
 
 -- name: GetProjectReadmeDetail :one
 SELECT r.source_url, r.commit_sha, r.content_hash, r.content, r.fetched_at,

@@ -54,7 +54,7 @@ func run(once, starOnce, trendingOnce bool) error {
 	}
 	defer pool.Close()
 	schemaCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
-	_, err = pool.Exec(schemaCtx, "SELECT 1 FROM projects p LEFT JOIN project_trending_stats s ON s.project_id = p.id LEFT JOIN project_star_history h ON h.project_id = p.id LEFT JOIN user_favorites f ON f.project_id = p.id LEFT JOIN project_readmes r ON r.project_id = p.id LEFT JOIN project_readme_summaries rs ON rs.project_id = p.id LEFT JOIN project_readme_media rm ON rm.project_id = p.id LEFT JOIN project_readme_summary_jobs j ON j.project_id = p.id LIMIT 0")
+	_, err = pool.Exec(schemaCtx, "SELECT 1 FROM project_catalog p LEFT JOIN project_enrichments e ON e.project_id = p.id LEFT JOIN project_tags pt ON pt.project_id = p.id LEFT JOIN tags t ON t.id = pt.tag_id LEFT JOIN project_trending_stats s ON s.project_id = p.id LEFT JOIN project_star_history h ON h.project_id = p.id LEFT JOIN user_favorites f ON f.project_id = p.id LEFT JOIN project_readmes r ON r.project_id = p.id LEFT JOIN project_readme_summaries rs ON rs.project_id = p.id LEFT JOIN project_readme_media rm ON rm.project_id = p.id LEFT JOIN project_readme_summary_jobs j ON j.project_id = p.id LEFT JOIN project_search_documents sd ON sd.project_id = p.id LEFT JOIN project_search_index_jobs sj ON sj.project_id = p.id LIMIT 0")
 	cancel()
 	if err != nil {
 		return fmt.Errorf("database schema unavailable; run make db-init")
