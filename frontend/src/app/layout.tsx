@@ -5,6 +5,8 @@ import { AuthProvider } from "@/features/auth/auth-provider";
 import { FavoritesProvider } from "@/features/favorites/favorites-provider";
 import { RecommendationsProvider } from "@/features/recommendations/recommendations-provider";
 import { StatisticsProvider } from "@/features/statistics/statistics-provider";
+import { RepositoryProvider } from "@/features/site-repository/repository-provider";
+import { RepositoryStarProvider } from "@/features/site-repository/star-provider";
 import "./site.css";
 
 const geist = localFont({
@@ -28,7 +30,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html lang="zh-CN" className={geist.variable} suppressHydrationWarning>
       <head><script dangerouslySetInnerHTML={{ __html: themeScript }} /></head>
-      <body><StatisticsProvider><AuthProvider><FavoritesProvider><RecommendationsProvider>{children}</RecommendationsProvider></FavoritesProvider></AuthProvider></StatisticsProvider></body>
+      <body><RepositoryProvider><StatisticsProvider><AuthProvider><RepositoryStarProvider><FavoritesProvider><RecommendationsProvider>{children}</RecommendationsProvider></FavoritesProvider></RepositoryStarProvider></AuthProvider></StatisticsProvider></RepositoryProvider></body>
     </html>
   );
 }

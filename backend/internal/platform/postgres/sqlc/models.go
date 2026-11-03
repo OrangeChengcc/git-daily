@@ -255,6 +255,28 @@ type Tag struct {
 	DisplayOrder int32
 }
 
+// Fixed ranks referring to stable project IDs; all displayed project information is read from the current project catalog
+type Top100Entry struct {
+	SnapshotID int64
+	// Position in this snapshot, 1 through 100; metadata or Star updates do not change the rank
+	Rank int16
+	// Stable projects.id; deletion is restricted to preserve ranking history
+	ProjectID string
+}
+
+// Weekly Top100 ranking snapshots; only published snapshots are visible to readers
+type Top100Snapshot struct {
+	ID int64
+	// Ranking provider or acquisition method; no project metadata is copied into the snapshot
+	Source string
+	// Actual number of entries; the publisher validates count and contiguous ranks in the publishing transaction
+	ProjectCount int16
+	// Time this ranking was acquired from its source
+	FetchedAt pgtype.Timestamptz
+	// NULL while unpublished; latest published_at, then id identifies the current board
+	PublishedAt pgtype.Timestamptz
+}
+
 // GitDaily accounts identified by stable GitHub numeric IDs; OAuth tokens are not persisted
 type User struct {
 	ID          pgtype.UUID

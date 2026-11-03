@@ -7,6 +7,7 @@
     "build": "next build",
     "start": "next start --hostname 127.0.0.1 --port 8766",
     "typecheck": "next typegen && tsc --noEmit",
+    "test": "tsx --test 'src/**/*.test.ts'",
     "generate:api": "openapi-typescript ../docs/openapi.yaml -o src/lib/api/generated.ts",
     "test:detail": "tsx --test src/features/project-detail/components/readme-markdown.test.ts"
   },

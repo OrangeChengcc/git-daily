@@ -10,6 +10,8 @@ const nextConfig: NextConfig = {
       { source: "/api/auth/:path*", destination: `${apiBaseURL}/api/auth/:path*` },
       { source: "/api/stats/:path*", destination: `${apiBaseURL}/api/stats/:path*` },
       { source: "/api/v1/me/favorites/:path*", destination: `${apiBaseURL}/api/v1/me/favorites/:path*` },
+      { source: "/api/v1/site/repository", destination: `${apiBaseURL}/api/v1/site/repository` },
+      { source: "/api/v1/site/repository/star", destination: `${apiBaseURL}/api/v1/site/repository/star` },
     ];
   },
   outputFileTracingRoot: path.resolve(__dirname, ".."),

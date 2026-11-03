@@ -32,6 +32,33 @@ func (s *tokenStore) ListGitHubTokenUserIDs(context.Context) ([]string, error) {
 
 type tokenRefresher struct{}
 
+type failingRefresher struct{ err error }
+
+func (r failingRefresher) RefreshToken(context.Context, string) (auth.GitHubToken, error) {
+	return auth.GitHubToken{}, r.err
+}
+
+func TestStatusRefreshDistinguishesRevocationFromOutage(t *testing.T) {
+	client, err := github.NewStarClient("https://unreachable.invalid", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, test := range []struct {
+		err          error
+		disconnected bool
+	}{
+		{auth.ErrGitHubReauthorizationRequired, true},
+		{errors.New("temporary outage"), false},
+	} {
+		store := &tokenStore{token: auth.GitHubToken{AccessToken: "expired", RefreshToken: "refresh", AccessTokenExpiresAt: ptr(time.Now().Add(-time.Hour))}}
+		service := NewService(store, failingRefresher{test.err}, client)
+		_, err := service.IsStarred(context.Background(), "user", "owner/repo")
+		if err == nil || errors.Is(err, ErrNotConnected) != test.disconnected {
+			t.Fatal("wrong refresh classification", err)
+		}
+	}
+}
+
 func (tokenRefresher) RefreshToken(context.Context, string) (auth.GitHubToken, error) {
 	return auth.GitHubToken{AccessToken: "new-token", AccessTokenExpiresAt: ptr(time.Now().Add(time.Hour))}, nil
 }

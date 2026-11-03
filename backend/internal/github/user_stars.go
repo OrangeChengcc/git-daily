@@ -87,6 +87,24 @@ func (c *StarClient) Star(ctx context.Context, token, repository string) error {
 	return nil
 }
 
+func (c *StarClient) IsStarred(ctx context.Context, token, repository string) (bool, error) {
+	if !repositoryID.MatchString(repository) {
+		return false, fmt.Errorf("invalid repository identifier")
+	}
+	status, err := c.request(ctx, token, http.MethodGet, "/user/starred/"+repository, nil)
+	if err != nil {
+		return false, err
+	}
+	switch status {
+	case http.StatusNoContent:
+		return true, nil
+	case http.StatusNotFound:
+		return false, nil
+	default:
+		return false, statusError(status)
+	}
+}
+
 func (c *StarClient) Unstar(ctx context.Context, token, repository string) error {
 	if !repositoryID.MatchString(repository) {
 		return fmt.Errorf("invalid repository identifier")
@@ -118,8 +136,21 @@ func (c *StarClient) request(ctx context.Context, token, method, path string, ta
 		return 0, fmt.Errorf("GitHub Star request failed")
 	}
 	defer response.Body.Close()
-	if response.StatusCode == http.StatusTooManyRequests || (response.StatusCode == http.StatusForbidden && response.Header.Get("X-RateLimit-Remaining") == "0") {
-		return response.StatusCode, &RateLimitError{RetryAt: time.Now().Add(time.Minute)}
+	if response.StatusCode == http.StatusTooManyRequests || (response.StatusCode == http.StatusForbidden && (response.Header.Get("X-RateLimit-Remaining") == "0" || response.Header.Get("Retry-After") != "")) {
+		now := time.Now()
+		retryAt := now.Add(time.Minute)
+		if reset, err := strconv.ParseInt(response.Header.Get("X-RateLimit-Reset"), 10, 64); err == nil && response.Header.Get("X-RateLimit-Remaining") == "0" {
+			retryAt = time.Unix(reset, 0).Add(time.Second)
+		}
+		if seconds, err := strconv.ParseInt(response.Header.Get("Retry-After"), 10, 32); err == nil && seconds >= 0 {
+			retryAt = now.Add(time.Duration(seconds+1) * time.Second)
+		} else if when, err := http.ParseTime(response.Header.Get("Retry-After")); err == nil {
+			retryAt = when.Add(time.Second)
+		}
+		if !retryAt.After(now) {
+			retryAt = now.Add(time.Second)
+		}
+		return response.StatusCode, &RateLimitError{RetryAt: retryAt}
 	}
 	if target != nil && response.StatusCode == http.StatusOK {
 		if err := json.NewDecoder(io.LimitReader(response.Body, 16<<20)).Decode(target); err != nil {

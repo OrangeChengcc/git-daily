@@ -5,20 +5,19 @@ import { BrandMark } from "@/components/ui/brand-mark";
 import { useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent } from "react";
 import { Icon } from "@/components/ui/icon";
-import { ThemeToggle } from "@/components/ui/theme-toggle";
+import { HeaderUtilities } from "@/components/ui/header-utilities";
 import { SiteFooter } from "@/components/ui/site-footer";
 import { AuthMenu } from "@/features/auth/components/auth-menu";
 import { useFavorites } from "@/features/favorites/favorites-provider";
 import { useRecommendations } from "@/features/recommendations/recommendations-provider";
 import { projectPresentation } from "@/features/projects/presentation";
 import { projectDetailHref } from "@/features/projects/links";
-import { findSearchProjects, inspirationRows, suggestedQueries } from "../data";
+import { findSearchProjects, inspirations } from "../data";
 
 export function InspirationSearch() {
   const params = useSearchParams();
   const submitted = (params.get("q") ?? "").trim().slice(0, 120);
   const [query, setQuery] = useState(submitted);
-  const [paused, setPaused] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
   const { saved } = useFavorites();
   const { counts: recommendationCounts } = useRecommendations();
@@ -69,34 +68,33 @@ export function InspirationSearch() {
         <Link className="nav-button active" href="/search" aria-current="page">搜索</Link>
         <Link className="nav-button" href="/trending" prefetch={false}>Trending</Link>
         <Link className="nav-button" href="/saved" prefetch={false}>收藏 <span className="saved-count" hidden={!savedCount}>{savedCount}</span></Link>
-      </nav><AuthMenu /><ThemeToggle /></div>
+      </nav><AuthMenu /><HeaderUtilities /></div>
     </div></header>
     <main className={`inspiration-page${submitted ? " has-results" : ""}`}>
-      <section className={`search-stage${paused ? " is-paused" : ""}`} aria-label="搜索与灵感">
+      <section className="search-stage" aria-label="搜索与灵感">
         <div className="inspiration-center fade-in">
           <h1>从一个想法开始</h1>
-          <p className="inspiration-subtitle">下一个值得探索的项目，也许就藏在你的灵感里。</p>
           <form className="inspiration-form" role="search" onSubmit={submit}>
             <Icon name="search" />
             <input ref={inputRef} type="search" name="q" aria-label="搜索开源项目" placeholder="项目、工具，或一个想法" autoComplete="off" maxLength={120} value={query} onChange={event => setQuery(event.target.value)} />
             {query && <button type="button" className="inspiration-clear" aria-label="清空搜索" onClick={() => { search(""); inputRef.current?.focus(); }}><Icon name="close" /></button>}
             <button type="submit" className="inspiration-submit" aria-label="搜索"><Icon name="arrow" /></button>
           </form>
-          <div className="inspiration-suggestions"><span>试试</span>{suggestedQueries.map(item => <button type="button" key={item} onClick={() => useInspiration(item)}>{item}</button>)}</div>
-          <div className="inspiration-options">
-            <button type="button" onClick={() => { const items = inspirationRows.flat(); useInspiration(items[Math.floor(Math.random() * items.length)].query); }}>给我一个灵感<Icon name="arrow" /></button>
-            <span aria-hidden="true">·</span>
-            <button type="button" className="inspiration-pause" aria-pressed={paused} onClick={() => setPaused(value => !value)}>{paused ? "继续弹幕" : "暂停弹幕"}</button>
-          </div>
         </div>
-        <div className="inspiration-field" role="group" aria-label="灵感弹幕，点击搜索相关方向">
-          {inspirationRows.map((row, index) => <div className={`inspiration-lane lane-${index + 1}`} key={index}>
-            <div className="inspiration-track" style={{ "--drift-duration": `${64 + index * 9}s` } as CSSProperties}>
-              {[false, true].map(duplicate => <div className="inspiration-copy" key={String(duplicate)} aria-hidden={duplicate || undefined}>
-                {row.map((item, itemIndex) => <button type="button" className={`inspiration-pill${itemIndex === index ? " highlighted" : ""}`} key={item.label} onPointerDown={event => { if (duplicate) event.preventDefault(); }} onClick={() => useInspiration(item.query)} tabIndex={duplicate ? -1 : 0}>{item.label}<Icon name="arrow" /></button>)}
-              </div>)}
-            </div>
-          </div>)}
+        <div className="inspiration-field" role="group" aria-label="灵感墙，点击词条搜索相关项目">
+          {inspirations.map((item, index) => <button
+            type="button"
+            className={`inspiration-float ${item.kind} ${item.tone}`}
+            key={item.label}
+            data-band={item.y < 20 || item.y > 85 ? "outer" : "inner"}
+            style={{
+              "--idea-x": `${item.x}%`, "--idea-y": `${item.y}%`,
+              "--float-x": `${index % 2 ? -8 : 10}px`, "--float-y": `${index % 3 ? -10 : 8}px`,
+              "--float-duration": `${14 + index % 5 * 2}s`, "--float-delay": `${-index * 2.7}s`,
+            } as CSSProperties}
+            aria-label={`搜索：${item.label}`}
+            onClick={() => useInspiration(item.query)}
+          ><span>{item.label}</span><Icon name="arrow" /></button>)}
         </div>
       </section>
       {submitted && <section className="shell inspiration-results" aria-label="示例搜索结果">

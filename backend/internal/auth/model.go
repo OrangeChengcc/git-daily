@@ -7,6 +7,7 @@ import (
 )
 
 var ErrNotFound = errors.New("authentication record not found")
+var ErrGitHubReauthorizationRequired = errors.New("GitHub refresh authorization is no longer valid")
 
 type User struct {
 	ID                 string    `json:"id"`

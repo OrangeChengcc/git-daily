@@ -10,6 +10,7 @@
     "build": "npm run build --workspace=@gitdaily/web",
     "start": "npm run start --workspace=@gitdaily/web",
     "typecheck": "npm run typecheck --workspace=@gitdaily/web",
+    "test": "npm run test --workspace=@gitdaily/web",
     "generate:api": "npm run generate:api --workspace=@gitdaily/web"
   }
 }

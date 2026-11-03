@@ -23,6 +23,7 @@ import (
 	"gitdaily/api/internal/projects"
 	"gitdaily/api/internal/readme"
 	"gitdaily/api/internal/server"
+	"gitdaily/api/internal/site"
 	"gitdaily/api/internal/stars"
 	"gitdaily/api/internal/statistics"
 )
@@ -70,6 +71,7 @@ func run(once, starOnce, trendingOnce bool) error {
 	client := github.NewClient(cfg.GitHubAPIURL, cfg.GitHubToken)
 	projectCache := projects.NewCache(redis, cfg.CacheTTL)
 	service := projects.NewService(repository, client, projectCache)
+	siteRepository := site.NewService(client, redis)
 	trending := projects.NewTrendingService(repository, client, cfg.SyncInterval)
 	webClient, err := github.NewTrendingClient("https://github.com", cfg.GitHubWebProxy)
 	if err != nil {
@@ -131,6 +133,7 @@ func run(once, starOnce, trendingOnce bool) error {
 		return err
 	}
 	starService := stars.NewService(tokenRepository, oauth, starClient)
+	repositoryStar := site.NewStarHandler(login, starService, siteRepository, cfg.AppBaseURL)
 	favoriteSync := favorites.NewSyncService(favoriteRepository, starService, repository, projectCache)
 	favoriteHandler := favorites.NewHandlerWithSync(favoriteRepository, favoriteSync, login, cfg.AppBaseURL)
 
@@ -151,12 +154,12 @@ func run(once, starOnce, trendingOnce bool) error {
 	go func() { defer workers.Done(); favoriteSync.RunScheduler(workerCtx, cfg.SyncInterval) }()
 	go func() { defer workers.Done(); readmeService.RunScheduler(workerCtx, cfg.SyncInterval) }()
 	defer func() { stopWorker(); workers.Wait() }()
-	router := server.NewRouter(service, official, func(ctx context.Context) error {
+	router := server.NewRouter(service, official, siteRepository, func(ctx context.Context) error {
 		if err := pool.Ping(ctx); err != nil {
 			return err
 		}
 		return redis.Ping(ctx).Err()
-	}, login, favoriteHandler, readmeHandler, stats)
+	}, login, favoriteHandler, readmeHandler, stats, repositoryStar)
 	srv := &http.Server{
 		Addr: cfg.HTTPAddr, Handler: router,
 		ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second,

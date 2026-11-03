@@ -77,6 +77,12 @@ Next.js 将 /api/auth/* 同源代理到 Go，浏览器不跨域读取 API。Go �
 
 前端根布局提供 AuthProvider 和 FavoritesProvider，各页面导航复用 AuthMenu，/login 展示登录、取消授权、流程过期和服务异常状态。登录成功返回校验过的站内路径；公开项目浏览不需要登录，但收藏操作会引导登录。收藏列表通过 `/api/v1/me/favorites/sync` 触发一次 GitHub 对齐，新增和删除分别使用幂等 PUT/DELETE，列表按 GitHub starred_at 倒序。README 媒体通过 `/api/v1/projects/{owner}/{repo}/readme-media` 返回原始外链，不经过本站代理。配置、Redis 命名空间与测试方式见 backend/internal/auth/README.md。
 
+## 站点仓库信息
+
+顶部导航的 GitDaily 仓库 Star 数由独立 `site.Service` 提供，通过 `/api/v1/site/repository` 暴露。后端使用现有 GitHub 仓库客户端及 GITHUB_TOKEN 按需获取固定仓库信息，以本站获取时间判断 10 分钟新鲜度；进程内快照应对 Redis 故障，Redis 不过期快照支持重启后保留旧值。进程内串行刷新防止并发页面触发重复请求；失败一分钟内不重试，明确限流按 GitHub 的 RetryAt 延后。上游不可用且有旧值时返回 unavailable=true，无成功值才返回 503。根布局 RepositoryProvider 共享数量及定时刷新，导航栏不会因为此接口失败阻塞。
+
+站点仓库额外提供 `/api/v1/site/repository/star` 的 GET/PUT，由现有会话识别用户，复用独立 stars.Service 与用户 OAuth Token。GET 通过 GitHub 单仓库接口区分 204 已 Star 与 404 未 Star；PUT 校验 Origin 后幂等 Star，确认成功才返回 204。成功写入推进公开总数缓存的共享版本与本实例原子版本，历史快照保留；前端重新读取真实数量，不本地加一。403 来源拒绝、409 需要授权、429 限流与 503 上游故障有独立错误码，限流按 Retry-After 冷却。入口不直接写 user_favorites，既有全量同步仍可能随后将该 Star 导入收藏。详见 backend/internal/site/README.md。
+
 ## 网站统计
 
 根布局 StatisticsProvider 为每个新浏览器文档生成一个随机 UUID，首次挂载后通过同源 POST /api/stats/visits 上报。站内切页复用根布局，不重复上报；刷新会生成新 ID。Go 使用 Redis SET NX、24 小时 TTL 对 UUID 去重，只有首次接受才增加 PostgreSQL site_daily_statistics 的当日 new_visits。数据库仅保留日期、当日新增访问数与注册数，日期按 Asia/Shanghai 计算，不保留访问 UUID 或逐次访问时间。首次注册在用户创建事务内增加 new_registrations，重复登录不增加。GET /api/stats 对每日汇总求和，继续向 SiteFooter 返回累计数。Redis 故障时不上报未去重的访问，查询汇总仍可用；去重键丢失或到期后相同 UUID 可再次计数。跨 Redis/PostgreSQL 无分布式事务，明确 SQL 失败时释放去重键，结果不明时保留以避免重复增加，极端故障可能漏计。迁移、口径和测试见 backend/internal/statistics/README.md。

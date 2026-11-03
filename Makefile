@@ -26,6 +26,7 @@ build-api: build-backend
 
 check:
 	npm run typecheck
+	npm test
 	cd backend && go test ./...
 	cd backend && go vet ./...
 

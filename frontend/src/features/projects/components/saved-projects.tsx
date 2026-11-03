@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { BrandMark } from "@/components/ui/brand-mark";
 import { Icon } from "@/components/ui/icon";
-import { ThemeToggle } from "@/components/ui/theme-toggle";
+import { HeaderUtilities } from "@/components/ui/header-utilities";
 import { SiteFooter } from "@/components/ui/site-footer";
 import { AuthMenu } from "@/features/auth/components/auth-menu";
 import { useAuth } from "@/features/auth/auth-provider";
@@ -17,14 +17,12 @@ import { searchProjects } from "@/features/search/data";
 
 const PAGE_SIZE = 15;
 
-export function SavedProjects({ projects, tags: projectTags, unavailable, backendUnavailable, renderedAt }: {
+export function SavedProjects({ projects, unavailable, backendUnavailable, renderedAt }: {
   projects: readonly Project[];
-  tags: readonly string[];
   unavailable: boolean;
   backendUnavailable: boolean;
   renderedAt: number;
 }) {
-  const [tag, setTag] = useState<string>("全部");
   const [query, setQuery] = useState("");
   const [page, setPage] = useState(1);
   const [message, setMessage] = useState("");
@@ -51,15 +49,12 @@ export function SavedProjects({ projects, tags: projectTags, unavailable, backen
       };
     });
   }, [projects, favoriteIDs]);
-  const tags = ["全部", ...new Set([...projectTags, ...savedProjects.flatMap(project => project.tags)])];
-
   const visible = useMemo(() => {
     const term = query.trim().toLocaleLowerCase();
     return savedProjects.filter((project) =>
-      (tag === "全部" || project.tags.includes(tag)) &&
       (!term || `${project.id} ${project.displayName} ${project.description} ${project.githubDescription ?? ""} ${(project.topics ?? []).join(" ")} ${project.language} ${project.tags.join(" ")}`.toLocaleLowerCase().includes(term)),
     );
-  }, [savedProjects, tag, query]);
+  }, [savedProjects, query]);
 
   const totalPages = Math.max(1, Math.ceil(visible.length / PAGE_SIZE));
   const currentPage = Math.min(page, totalPages);
@@ -78,7 +73,6 @@ export function SavedProjects({ projects, tags: projectTags, unavailable, backen
   }, []);
 
   function resetFilters() {
-    setTag("全部");
     setQuery("");
     setPage(1);
   }
@@ -117,7 +111,7 @@ export function SavedProjects({ projects, tags: projectTags, unavailable, backen
                 收藏 <span className="saved-count" id="saved-count" hidden={!saved.size}>{saved.size}</span>
               </button>
             </nav>
-            <AuthMenu /><ThemeToggle />
+            <AuthMenu /><HeaderUtilities />
           </div>
         </div>
       </header>
@@ -125,11 +119,6 @@ export function SavedProjects({ projects, tags: projectTags, unavailable, backen
         <h1 className="sr-only">GitDaily · 我的收藏</h1>
         <section className="hero fade-in" aria-label="搜索收藏项目"><SearchBox query={query} onQueryChange={(value) => { setQuery(value); setPage(1); }} /></section>
         <section className="feed" aria-label="收藏项目">
-          <div className="toolbar">
-            <div className="tabs" role="group" aria-label="项目标签">
-              {tags.map((item) => <button type="button" key={item} className={`tab${tag === item ? " active" : ""}`} data-tag={item} aria-pressed={tag === item} onClick={() => { setTag(item); setPage(1); }}>{item}</button>)}
-            </div>
-          </div>
           {unavailable && <p className="data-notice" role="status">{backendUnavailable ? "项目服务暂时无法连接，请稍后刷新。" : "部分 GitHub 数据暂时无法更新，正在显示已保存的数据。"}</p>}
           {favoritesError && <p className="data-notice" role="alert">{favoritesError}</p>}
           <div ref={projectListRef} className="project-list" id="project-list" tabIndex={-1} aria-label={`项目列表，第 ${currentPage} 页`} aria-live="polite">

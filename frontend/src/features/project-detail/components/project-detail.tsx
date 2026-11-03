@@ -4,7 +4,7 @@ import Link from "next/link";
 import { BrandMark } from "@/components/ui/brand-mark";
 import { useEffect, useId, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
 import { Icon } from "@/components/ui/icon";
-import { ThemeToggle } from "@/components/ui/theme-toggle";
+import { HeaderUtilities } from "@/components/ui/header-utilities";
 import { SiteFooter } from "@/components/ui/site-footer";
 import { AuthMenu } from "@/features/auth/components/auth-menu";
 import { useFavorites } from "@/features/favorites/favorites-provider";
@@ -67,7 +67,7 @@ export function ProjectDetail({ project }: { project: ProjectDetailData }) {
         <Link className="nav-button" href="/search" prefetch={false}>搜索</Link>
         <Link className="nav-button" href="/trending" prefetch={false}>Trending</Link>
         <Link className="nav-button" href="/saved" prefetch={false}>收藏 <span className="saved-count" hidden={!saved.size}>{saved.size}</span></Link>
-      </nav><AuthMenu /><ThemeToggle /></div>
+      </nav><AuthMenu /><HeaderUtilities /></div>
     </div></header>
     <main className="shell repository-page">
       <section className="repository-summary fade-in" aria-labelledby="repository-title">

@@ -78,6 +78,9 @@ func (g *GitHubOAuth) RefreshToken(ctx context.Context, refreshToken string) (Gi
 	if err := g.request(req, &token, "token_refresh"); err != nil {
 		return GitHubToken{}, err
 	}
+	if token.Error == "bad_refresh_token" || token.Error == "expired_token" || token.Error == "invalid_grant" {
+		return GitHubToken{}, errors.Join(ErrGitHubReauthorizationRequired, &githubAuthError{"token_refresh", "token_rejected", http.StatusOK})
+	}
 	if token.Error != "" || token.AccessToken == "" || !strings.EqualFold(token.TokenType, "bearer") {
 		return GitHubToken{}, &githubAuthError{"token_refresh", "token_rejected", http.StatusOK}
 	}

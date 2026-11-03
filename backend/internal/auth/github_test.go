@@ -126,6 +126,32 @@ func TestGitHubOAuthRefreshesExpiringTokens(t *testing.T) {
 	}
 }
 
+func TestRefreshReauthorizationDoesNotHideUpstreamOutage(t *testing.T) {
+	for _, test := range []struct {
+		body        string
+		status      int
+		reauthorize bool
+	}{
+		{`{"error":"bad_refresh_token"}`, 200, true},
+		{`{"error":"invalid_grant"}`, 200, true},
+		{`{"error":"incorrect_client_credentials"}`, 200, false},
+		{`{}`, 503, false},
+		{`not-json`, 200, false},
+	} {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(test.status)
+			_, _ = w.Write([]byte(test.body))
+		}))
+		g := testGitHubOAuth(t)
+		g.tokenURL = server.URL
+		_, err := g.RefreshToken(context.Background(), "expired-refresh")
+		server.Close()
+		if err == nil || errors.Is(err, ErrGitHubReauthorizationRequired) != test.reauthorize {
+			t.Fatalf("status=%d body=%s err=%v", test.status, test.body, err)
+		}
+	}
+}
+
 func testGitHubOAuth(t *testing.T) *GitHubOAuth {
 	t.Helper()
 	g, err := NewGitHubOAuth("client", "secret", "http://127.0.0.1:8766/api/auth/github/callback", "")

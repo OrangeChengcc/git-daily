@@ -113,6 +113,9 @@ OAuth Client ID/Secret 同时留空时，公开页面仍可浏览，登录页显
 
 ## 项目数据接口与同步
 
+顶部浮层使用 `GET /api/v1/site/repository/star` 查询当前用户是否 Star GitDaily，使用 `PUT /api/v1/site/repository/star` 幂等 Star 固定仓库；复用现有会话及用户 OAuth Token，成功后刷新顶部总数，不直接操作站内收藏。错误码及缓存细节见 [站点仓库模块](backend/internal/site/README.md)。
+
+- `GET /api/v1/site/repository`：GitDaily 自身仓库的 Star 数，公开读取；后端按需每 10 分钟刷新，GitHub 失败保留旧值，无成功快照时返回 503。使用独立 Redis 键 `gitdaily:site:v1:repository` 保存快照，不需要新增数据库表或用户授权。导航栏通过 Next.js 同源代理共享数据，首次加载失败显示 `—` 并自动重试。
 - `GET /healthz`：进程存活。
 - `GET /readyz`：PostgreSQL 和 Redis 依赖检查。
 - `GET /api/v1/projects`：项目按 Star 数降序、同分按 id 升序返回，空 Star 值排最后；包含 `unavailable`、`dataAvailable` 和 `syncedAt`。

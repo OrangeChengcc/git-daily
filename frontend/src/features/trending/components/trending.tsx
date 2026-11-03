@@ -5,7 +5,7 @@ import { BrandMark } from "@/components/ui/brand-mark";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { Icon } from "@/components/ui/icon";
-import { ThemeToggle } from "@/components/ui/theme-toggle";
+import { HeaderUtilities } from "@/components/ui/header-utilities";
 import { SiteFooter } from "@/components/ui/site-footer";
 import { AuthMenu } from "@/features/auth/components/auth-menu";
 import { useFavorites } from "@/features/favorites/favorites-provider";
@@ -78,7 +78,7 @@ export function Trending(props: TrendingProps) {
         <Link className="nav-button" href="/search">搜索</Link>
         <Link className="nav-button active" href="/trending" aria-current="page">Trending</Link>
         <Link className="nav-button" href="/saved" prefetch={false}>收藏 <span className="saved-count" hidden={!saved.size}>{saved.size}</span></Link>
-      </nav><AuthMenu /><ThemeToggle /></div>
+      </nav><AuthMenu /><HeaderUtilities /></div>
     </div></header>
     <main className="shell trending-page">
       <section className="hero trending-hero fade-in">

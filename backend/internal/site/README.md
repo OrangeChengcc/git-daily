@@ -1,0 +1,15 @@
+# GitDaily 站点仓库
+
+固定仓库为 `OrangeChengcc/git-daily`，浏览器不传仓库或用户 ID。公开信息与用户 Star 状态使用独立接口和凭据，不新增数据库表。
+
+- `GET /api/v1/site/repository`：使用服务端 GitHub Token 读取公开 Star 总数，10 分钟新鲜度。Redis 和进程内均保留成功快照，失败返回旧值并标记 unavailable；没有成功快照才返回 503。
+- `GET /api/v1/site/repository/star`：解析现有会话，经 stars.Service 获取用户 OAuth Token，调用 GitHub 单仓库 Star 检查。GitHub 204 映射为 starred=true，404 映射为 false，其他失败不冒充未 Star。响应禁止缓存。
+- `PUT /api/v1/site/repository/star`：检查配置的 Origin 并拒绝跨站请求，验证会话后复用 stars.Service.Add 幂等 Star。GitHub 返回 204 后才确认成功，不调用收藏接口或导入项目。
+
+会话失效返回 401/login_required；认证依赖故障返回 503/auth_unavailable；来源拒绝返回 403/origin_rejected；GitHub 授权缺失或撤销返回 409/github_reauthorization_required，权限拒绝返回 409/github_permission_required。GitHub 限流返回 429/github_rate_limited 和向上取整的 Retry-After，其余上游故障为 503/github_unavailable。消息均受控，不返回 Token 或 GitHub 原始响应。
+
+成功 Star 后推进 Redis `gitdaily:site:v1:repository:revision` 并更新本实例原子版本，不删除历史快照。其他实例下一次读取会检查版本；旧请求写回旧版本也不能使其重新变新。Redis 故障时本实例仍会刷新，其他实例最多沿用原 10 分钟新鲜度；缓存失效失败不将真实 Star 成功改成失败。刷新失败保留旧数量，不直接将数量加一。GitHub 的公开计数可能存在传播延迟，后续仍按正常周期刷新。
+
+用户 Token 继续由 auth.TokenStore 加密存储，stars.Service 负责有效期、刷新及权限检查。只在 GitHub 明确拒绝访问令牌时撤销本地 Token；网络、限流与权限不足均不撤销。过期的 Refresh Token 或 GitHub 明确返回无效刷新授权会提示重新连接。全量 Star 收藏同步仍按既有规则运行，后续可能将 GitDaily 同步进用户收藏。
+
+验证命令：`go test -race ./internal/site ./internal/github ./internal/stars ./internal/auth`。设置 TEST_REDIS_ADDR 后额外运行隔离 Redis 键测试，覆盖跨实例缓存失效、旧版本回填和重启回退；不修改真实 GitHub Star。

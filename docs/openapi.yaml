@@ -6,6 +6,69 @@ info:
 servers:
   - url: http://127.0.0.1:8080
 paths:
+  /api/v1/site/repository:
+    get:
+      operationId: getSiteRepository
+      summary: 获取 GitDaily 仓库公开 Star 数，10 分钟刷新，失败保留上次成功快照
+      responses:
+        '200':
+          description: 仓库 Star 快照；updatedAt 为本站获取时间，unavailable 表示正在返回旧值
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SiteRepository'
+        '503':
+          description: 尚无成功快照且 GitHub 暂不可用
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/v1/site/repository/star:
+    get:
+      operationId: getMySiteRepositoryStar
+      summary: 查询当前用户是否 Star GitDaily，使用会话和用户 GitHub Token，不缓存响应
+      security:
+        - sessionCookie: []
+      responses:
+        '200':
+          description: GitHub 204 表示已 Star，404 表示未 Star；不读取全量收藏
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SiteRepositoryStar'
+        '401':
+          $ref: '#/components/responses/SiteRepositoryStarFailure'
+        '409':
+          $ref: '#/components/responses/SiteRepositoryStarFailure'
+        '429':
+          $ref: '#/components/responses/SiteRepositoryStarRateLimited'
+        '503':
+          $ref: '#/components/responses/SiteRepositoryStarFailure'
+    put:
+      operationId: starSiteRepository
+      summary: 幂等 Star 固定 GitDaily 仓库，成功后使公开总数缓存失效，不直接写入站内收藏
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: Origin
+          in: header
+          required: true
+          schema:
+            type: string
+          description: 必须与 APP_BASE_URL 完全一致；拒绝 Sec-Fetch-Site 为 cross-site
+      responses:
+        '204':
+          description: GitHub 已确认 Star；重复操作安全，缓存失效失败不影响成功结果
+        '401':
+          $ref: '#/components/responses/SiteRepositoryStarFailure'
+        '403':
+          $ref: '#/components/responses/SiteRepositoryStarFailure'
+        '409':
+          $ref: '#/components/responses/SiteRepositoryStarFailure'
+        '429':
+          $ref: '#/components/responses/SiteRepositoryStarRateLimited'
+        '503':
+          $ref: '#/components/responses/SiteRepositoryStarFailure'
   /api/stats:
     get:
       operationId: getSiteStatistics
@@ -461,7 +524,31 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
 components:
+  securitySchemes:
+    sessionCookie:
+      type: apiKey
+      in: cookie
+      name: gitdaily_session
+      description: 现有 HttpOnly 会话 Cookie；HTTPS 环境使用 __Host-gitdaily_session
   responses:
+    SiteRepositoryStarFailure:
+      description: 401 为站内会话失效；403 为 origin_rejected；409 为 GitHub 需要重新授权；503 为认证依赖或 GitHub 暂不可用。code 区分原因，不返回上游响应或 Token
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/SiteRepositoryStarError'
+    SiteRepositoryStarRateLimited:
+      description: GitHub 请求限流；不作为授权不足处理，不撤销 Token
+      headers:
+        Retry-After:
+          schema:
+            type: integer
+            minimum: 1
+          description: 距离可重试的秒数，向上取整
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/SiteRepositoryStarError'
     LoginRateLimited:
       description: 发起登录每来源 10 次/分钟、全站 100 次/分钟；回调独立为每来源 30 次/分钟、全站 300 次/分钟。超限不消费授权流程或修改 Cookie
       headers:
@@ -486,6 +573,43 @@ components:
           schema:
             $ref: '#/components/schemas/Error'
   schemas:
+    SiteRepositoryStar:
+      type: object
+      required: [starred]
+      properties:
+        starred:
+          type: boolean
+    SiteRepositoryStarError:
+      type: object
+      required: [code, error]
+      properties:
+        code:
+          type: string
+          enum: [login_required, auth_unavailable, origin_rejected, github_reauthorization_required, github_permission_required, github_rate_limited, github_unavailable]
+        error:
+          type: string
+    SiteRepository:
+      type: object
+      required: [repository, htmlUrl, stars, updatedAt, unavailable]
+      properties:
+        repository:
+          type: string
+          enum: [OrangeChengcc/git-daily]
+        htmlUrl:
+          type: string
+          enum: [https://github.com/OrangeChengcc/git-daily]
+        stars:
+          type: integer
+          format: int64
+          minimum: 0
+          maximum: 9007199254740991
+        updatedAt:
+          type: string
+          format: date-time
+          description: 本站成功从 GitHub 读取数量的时间
+        unavailable:
+          type: boolean
+          description: 最新刷新失败时为 true，保留上次成功数量及时间
     SiteStatistics:
       type: object
       required: [totalVisits, totalRegisteredUsers]
