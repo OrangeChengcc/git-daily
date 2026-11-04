@@ -1,6 +1,6 @@
 # 网站每日统计
 
-公开 GET /api/stats 返回 totalVisits 与 totalRegisteredUsers，累加 PostgreSQL site_daily_statistics 的每日新增数，不增加访问次数，也不依赖 Redis。浏览器 POST /api/stats/visits 上报 {visitId}，Origin 必须匹配 APP_BASE_URL，仅接受一个 UUID 和 JSON 请求体。
+公开 GET /api/stats 返回 totalVisits 与 totalRegisteredUsers，不增加访问次数。累计值来自 PostgreSQL site_daily_statistics 的每日新增数之和；Redis 最佳努力缓存读取结果 3 秒，缓存缺失、内容无效或故障时回退数据库，未配置 Redis 仍能查询。缓存读写各限制 150 毫秒，不缓存失败结果。浏览器 POST /api/stats/visits 上报 {visitId}，Origin 必须匹配 APP_BASE_URL，仅接受一个 UUID 和 JSON 请求体。
 
 访问口径是每次打开或刷新网站、加载一个新浏览器文档计一次。根布局 StatisticsProvider 为该文档生成随机 UUID，站内导航与网络重试复用 ID。Go 将 UUID 规范化后使用 Redis SET NX 和 24 小时 TTL 去重，键前缀为 gitdaily:stats:v1:visit:，值为随机所有权凭据。数据库不保存访问 UUID、逐次访问时间、访客 IP、User-Agent、用户关联或页面路径。
 
@@ -12,6 +12,8 @@ Redis 不可用时访问上报返回 503，不直接写库绕过去重。明确 
 
 00008 先按北京时间汇总旧 site_visits.visited_at 和 users.created_at，将旧累计计数中无法还原日期的差额计入迁移日，再删除 site_visits、site_counters。累计值和现有注册序号保留；缺失日期的历史不能视为真实的迁移日新增。升级前备份并停止旧 Go，执行 make db-migrate 后启动新 Go，避免新旧代码混用表结构。Down 恢复累计计数与空的旧明细表，无法恢复已删除的访问 UUID、逐次时间或每日分布。
 
-前端所有页面继续通过 SiteFooter 展示累计访问次数和注册人数，异常显示暂不可用并可重试。Next.js 同源代理 /api/stats/*；API 响应形状和前端访问口径保持不变。
+新访问写库成功后绕过缓存读取最新总数并刷新缓存；重复访问与 GET 可以命中缓存。注册计数仍在原 PostgreSQL 事务内，注册后的公开统计允许约 3 秒缓存延迟；并发回源的响应顺序可能使缓存短暂回退，不作为强一致快照。此优化减少 GET 和重复上报的聚合查询，新访问仍保持一次 UPSERT 和一次总数查询。缓存属于展示层，不参与去重、注册序号或累计计数的计算。
 
-测试：设置 TEST_DATABASE_URL、TEST_REDIS_ADDR，可选 TEST_REDIS_PASSWORD，在 backend 执行 go test -race ./internal/statistics ./internal/auth -run 'Statistics|Registration' -v。集成测试使用独立临时 schema 与 Redis 键前缀，覆盖历史汇总与回退、北京时间午夜、并发去重、UUID 大小写规范化、TTL、数据库明确失败后重试、Redis 故障不写库，以及注册序号的并发、回滚与删除。
+前端所有页面继续通过 SiteFooter 展示累计访问次数和注册人数，异常显示暂不可用并可重试。同一文档复用进行中的上报 Promise，Strict Mode effect 重挂载及重复点击重试不会并发创建相同请求；真正卸载后忽略迟到响应，网络失败仍复用原 visitId 重试。Next.js 同源代理 /api/stats/*；API 响应形状和前端访问口径保持不变。
+
+测试：设置 TEST_DATABASE_URL、TEST_REDIS_ADDR，可选 TEST_REDIS_PASSWORD，在 backend 执行 go test -race ./internal/statistics ./internal/auth -run 'Statistics|Registration' -v。集成测试使用独立临时 schema 与 Redis 键前缀，覆盖缓存命中免查库、3 秒 TTL、过期回源、写入刷新、无效缓存与 Redis 故障回退，以及历史汇总与回退、北京时间午夜、并发去重、UUID 大小写规范化、TTL、数据库明确失败后重试、Redis 故障不写库，以及注册序号的并发、回滚与删除。

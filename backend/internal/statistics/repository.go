@@ -3,6 +3,7 @@ package statistics
 import (
 	"context"
 	"crypto/rand"
+	"encoding/json"
 	"errors"
 	"time"
 
@@ -23,7 +24,11 @@ type Store interface {
 	RecordVisit(context.Context, string) (Totals, error)
 }
 
-const visitDedupTTL = 24 * time.Hour
+const (
+	visitDedupTTL          = 24 * time.Hour
+	statisticsCacheTTL     = 3 * time.Second
+	statisticsCacheTimeout = 150 * time.Millisecond
+)
 
 type Repository struct {
 	queries *db.Queries
@@ -43,11 +48,24 @@ return 0
 `)
 
 func (r *Repository) Get(ctx context.Context) (Totals, error) {
+	// The footer is informational, so a short-lived cache avoids a database
+	// aggregate for repeated reads. Redis failures fall back to the
+	// database because reading existing totals must remain available during a
+	// deduplication outage.
+	if cached, ok := r.getCachedTotals(ctx); ok {
+		return cached, nil
+	}
+	return r.getFresh(ctx)
+}
+
+func (r *Repository) getFresh(ctx context.Context) (Totals, error) {
 	row, err := r.queries.GetSiteStatistics(ctx)
 	if err != nil {
 		return Totals{}, err
 	}
-	return Totals{TotalVisits: row.TotalVisits, TotalRegisteredUsers: row.TotalRegisteredUsers}, nil
+	totals := Totals{TotalVisits: row.TotalVisits, TotalRegisteredUsers: row.TotalRegisteredUsers}
+	r.cacheTotals(ctx, totals)
+	return totals, nil
 }
 
 func (r *Repository) RecordVisit(ctx context.Context, id string) (Totals, error) {
@@ -76,5 +94,42 @@ func (r *Repository) RecordVisit(ctx context.Context, id string) (Totals, error)
 		return Totals{}, err
 	}
 	// A totals-read failure must not release the claim: the increment succeeded.
-	return r.Get(ctx)
+	return r.getFresh(ctx)
+}
+
+func (r *Repository) cacheKey() string { return r.prefix + "totals" }
+
+func (r *Repository) getCachedTotals(ctx context.Context) (Totals, bool) {
+	if r.redis == nil {
+		return Totals{}, false
+	}
+	cacheCtx, cancel := context.WithTimeout(ctx, statisticsCacheTimeout)
+	defer cancel()
+	value, err := r.redis.Get(cacheCtx, r.cacheKey()).Result()
+	if err != nil {
+		return Totals{}, false
+	}
+	var cached struct {
+		TotalVisits          *int64 `json:"totalVisits"`
+		TotalRegisteredUsers *int64 `json:"totalRegisteredUsers"`
+	}
+	if err := json.Unmarshal([]byte(value), &cached); err != nil || cached.TotalVisits == nil || cached.TotalRegisteredUsers == nil || *cached.TotalVisits < 0 || *cached.TotalRegisteredUsers < 0 {
+		return Totals{}, false
+	}
+	return Totals{TotalVisits: *cached.TotalVisits, TotalRegisteredUsers: *cached.TotalRegisteredUsers}, true
+}
+
+func (r *Repository) cacheTotals(ctx context.Context, totals Totals) {
+	if r.redis == nil {
+		return
+	}
+	value, err := json.Marshal(totals)
+	if err != nil {
+		return
+	}
+	// Cache writes are best effort. The PostgreSQL aggregate remains the source
+	// of truth when Redis is unavailable or contains malformed data.
+	cacheCtx, cancel := context.WithTimeout(ctx, statisticsCacheTimeout)
+	defer cancel()
+	_ = r.redis.Set(cacheCtx, r.cacheKey(), value, statisticsCacheTTL).Err()
 }

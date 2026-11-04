@@ -11,77 +11,12 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
-const claimProjectReadmeSummaryJobs = `-- name: ClaimProjectReadmeSummaryJobs :many
-UPDATE project_readme_summary_jobs
-SET status = 'processing', locked_at = now(), attempts = attempts + 1
-WHERE id IN (
-    SELECT id
-    FROM project_readme_summary_jobs
-    WHERE status IN ('pending', 'failed') AND available_at <= now()
-    ORDER BY id
-    FOR UPDATE SKIP LOCKED
-    LIMIT $1
-)
-RETURNING id, project_id, readme_hash, attempts
-`
-
-type ClaimProjectReadmeSummaryJobsRow struct {
-	ID         int64
-	ProjectID  string
-	ReadmeHash string
-	Attempts   int32
-}
-
-func (q *Queries) ClaimProjectReadmeSummaryJobs(ctx context.Context, limit int32) ([]ClaimProjectReadmeSummaryJobsRow, error) {
-	rows, err := q.db.Query(ctx, claimProjectReadmeSummaryJobs, limit)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []ClaimProjectReadmeSummaryJobsRow
-	for rows.Next() {
-		var i ClaimProjectReadmeSummaryJobsRow
-		if err := rows.Scan(
-			&i.ID,
-			&i.ProjectID,
-			&i.ReadmeHash,
-			&i.Attempts,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const deleteProjectReadmeMedia = `-- name: DeleteProjectReadmeMedia :exec
 DELETE FROM project_readme_media WHERE project_id = $1
 `
 
 func (q *Queries) DeleteProjectReadmeMedia(ctx context.Context, projectID string) error {
 	_, err := q.db.Exec(ctx, deleteProjectReadmeMedia, projectID)
-	return err
-}
-
-const enqueueProjectReadmeSummary = `-- name: EnqueueProjectReadmeSummary :exec
-INSERT INTO project_readme_summary_jobs (project_id, readme_hash, status, attempts, available_at)
-VALUES ($1, $2, 'pending', 0, now())
-ON CONFLICT (project_id, readme_hash) DO UPDATE SET
-    status = CASE WHEN project_readme_summary_jobs.status = 'succeeded' THEN project_readme_summary_jobs.status ELSE 'pending' END,
-    available_at = CASE WHEN project_readme_summary_jobs.status = 'succeeded' THEN project_readme_summary_jobs.available_at ELSE now() END,
-    last_error = NULL
-`
-
-type EnqueueProjectReadmeSummaryParams struct {
-	ProjectID  string
-	ReadmeHash string
-}
-
-func (q *Queries) EnqueueProjectReadmeSummary(ctx context.Context, arg EnqueueProjectReadmeSummaryParams) error {
-	_, err := q.db.Exec(ctx, enqueueProjectReadmeSummary, arg.ProjectID, arg.ReadmeHash)
 	return err
 }
 
@@ -110,26 +45,31 @@ func (q *Queries) GetProjectReadme(ctx context.Context, projectID string) (Proje
 
 const getProjectReadmeDetail = `-- name: GetProjectReadmeDetail :one
 SELECT r.source_url, r.commit_sha, r.content_hash, r.content, r.fetched_at,
-       s.status AS summary_status, s.summary, s.generated_at
+       rendered.html, rendered.rendered_at
 FROM project_readmes r
-LEFT JOIN project_readme_summaries s
-    ON s.project_id = r.project_id AND s.readme_hash = r.content_hash
-WHERE r.project_id = $1
+LEFT JOIN project_readme_renders rendered
+    ON rendered.project_id = r.project_id AND rendered.readme_hash = r.content_hash
+    AND rendered.source_url = r.source_url AND rendered.renderer_version = $1
+WHERE r.project_id = $2
 `
 
-type GetProjectReadmeDetailRow struct {
-	SourceUrl     string
-	CommitSha     pgtype.Text
-	ContentHash   string
-	Content       string
-	FetchedAt     pgtype.Timestamptz
-	SummaryStatus pgtype.Text
-	Summary       pgtype.Text
-	GeneratedAt   pgtype.Timestamptz
+type GetProjectReadmeDetailParams struct {
+	RendererVersion string
+	ProjectID       string
 }
 
-func (q *Queries) GetProjectReadmeDetail(ctx context.Context, projectID string) (GetProjectReadmeDetailRow, error) {
-	row := q.db.QueryRow(ctx, getProjectReadmeDetail, projectID)
+type GetProjectReadmeDetailRow struct {
+	SourceUrl   string
+	CommitSha   pgtype.Text
+	ContentHash string
+	Content     string
+	FetchedAt   pgtype.Timestamptz
+	Html        pgtype.Text
+	RenderedAt  pgtype.Timestamptz
+}
+
+func (q *Queries) GetProjectReadmeDetail(ctx context.Context, arg GetProjectReadmeDetailParams) (GetProjectReadmeDetailRow, error) {
+	row := q.db.QueryRow(ctx, getProjectReadmeDetail, arg.RendererVersion, arg.ProjectID)
 	var i GetProjectReadmeDetailRow
 	err := row.Scan(
 		&i.SourceUrl,
@@ -137,34 +77,8 @@ func (q *Queries) GetProjectReadmeDetail(ctx context.Context, projectID string) 
 		&i.ContentHash,
 		&i.Content,
 		&i.FetchedAt,
-		&i.SummaryStatus,
-		&i.Summary,
-		&i.GeneratedAt,
-	)
-	return i, err
-}
-
-const getProjectReadmeSummaryJob = `-- name: GetProjectReadmeSummaryJob :one
-SELECT id, project_id, readme_hash, attempts
-FROM project_readme_summary_jobs
-WHERE id = $1
-`
-
-type GetProjectReadmeSummaryJobRow struct {
-	ID         int64
-	ProjectID  string
-	ReadmeHash string
-	Attempts   int32
-}
-
-func (q *Queries) GetProjectReadmeSummaryJob(ctx context.Context, id int64) (GetProjectReadmeSummaryJobRow, error) {
-	row := q.db.QueryRow(ctx, getProjectReadmeSummaryJob, id)
-	var i GetProjectReadmeSummaryJobRow
-	err := row.Scan(
-		&i.ID,
-		&i.ProjectID,
-		&i.ReadmeHash,
-		&i.Attempts,
+		&i.Html,
+		&i.RenderedAt,
 	)
 	return i, err
 }
@@ -287,126 +201,62 @@ func (q *Queries) ListReadmeCandidates(ctx context.Context) ([]ListReadmeCandida
 	return items, nil
 }
 
-const markProjectReadmeSummaryFailed = `-- name: MarkProjectReadmeSummaryFailed :exec
-UPDATE project_readme_summary_jobs
-SET status = 'failed', available_at = now() + $2::interval, locked_at = NULL, last_error = $3
-WHERE id = $1
-`
-
-type MarkProjectReadmeSummaryFailedParams struct {
-	ID        int64
-	Column2   pgtype.Interval
-	LastError pgtype.Text
-}
-
-func (q *Queries) MarkProjectReadmeSummaryFailed(ctx context.Context, arg MarkProjectReadmeSummaryFailedParams) error {
-	_, err := q.db.Exec(ctx, markProjectReadmeSummaryFailed, arg.ID, arg.Column2, arg.LastError)
-	return err
-}
-
-const markProjectReadmeSummaryStatusFailed = `-- name: MarkProjectReadmeSummaryStatusFailed :exec
-UPDATE project_readme_summaries
-SET status = 'failed', attempts = $2, last_error = $3, updated_at = now()
-WHERE project_id = $1 AND readme_hash = $4
-`
-
-type MarkProjectReadmeSummaryStatusFailedParams struct {
-	ProjectID  string
-	Attempts   int32
-	LastError  pgtype.Text
-	ReadmeHash string
-}
-
-func (q *Queries) MarkProjectReadmeSummaryStatusFailed(ctx context.Context, arg MarkProjectReadmeSummaryStatusFailedParams) error {
-	_, err := q.db.Exec(ctx, markProjectReadmeSummaryStatusFailed,
-		arg.ProjectID,
-		arg.Attempts,
-		arg.LastError,
-		arg.ReadmeHash,
-	)
-	return err
-}
-
-const markProjectReadmeSummarySucceeded = `-- name: MarkProjectReadmeSummarySucceeded :exec
-UPDATE project_readme_summary_jobs
-SET status = 'succeeded', finished_at = now(), locked_at = NULL, last_error = NULL
-WHERE id = $1
-`
-
-func (q *Queries) MarkProjectReadmeSummarySucceeded(ctx context.Context, id int64) error {
-	_, err := q.db.Exec(ctx, markProjectReadmeSummarySucceeded, id)
-	return err
-}
-
-const publishProjectReadmeSummary = `-- name: PublishProjectReadmeSummary :execrows
-INSERT INTO project_enrichments (project_id, description, source_hash, generator_version, generated_at, updated_at)
-SELECT r.project_id, $1::text, r.content_hash, $2::text, now(), now()
+const listReadmeRenderCandidates = `-- name: ListReadmeRenderCandidates :many
+SELECT r.project_id, r.source_url, r.content_hash, r.content
 FROM project_readmes r
-WHERE r.project_id = $3 AND r.content_hash = $4
-ON CONFLICT (project_id) DO UPDATE SET
-    description = EXCLUDED.description,
-    source_hash = EXCLUDED.source_hash,
-    generator_version = EXCLUDED.generator_version,
-    generated_at = EXCLUDED.generated_at,
-    updated_at = now()
+LEFT JOIN project_readme_renders rendered
+    ON rendered.project_id = r.project_id AND rendered.readme_hash = r.content_hash
+    AND rendered.source_url = r.source_url AND rendered.renderer_version = $1
+WHERE rendered.project_id IS NULL
+ORDER BY r.project_id
 `
 
-type PublishProjectReadmeSummaryParams struct {
-	Description      string
-	GeneratorVersion string
-	ProjectID        string
-	ContentHash      string
+type ListReadmeRenderCandidatesRow struct {
+	ProjectID   string
+	SourceUrl   string
+	ContentHash string
+	Content     string
 }
 
-func (q *Queries) PublishProjectReadmeSummary(ctx context.Context, arg PublishProjectReadmeSummaryParams) (int64, error) {
-	result, err := q.db.Exec(ctx, publishProjectReadmeSummary,
-		arg.Description,
-		arg.GeneratorVersion,
-		arg.ProjectID,
-		arg.ContentHash,
-	)
+func (q *Queries) ListReadmeRenderCandidates(ctx context.Context, rendererVersion string) ([]ListReadmeRenderCandidatesRow, error) {
+	rows, err := q.db.Query(ctx, listReadmeRenderCandidates, rendererVersion)
 	if err != nil {
-		return 0, err
+		return nil, err
 	}
-	return result.RowsAffected(), nil
+	defer rows.Close()
+	var items []ListReadmeRenderCandidatesRow
+	for rows.Next() {
+		var i ListReadmeRenderCandidatesRow
+		if err := rows.Scan(
+			&i.ProjectID,
+			&i.SourceUrl,
+			&i.ContentHash,
+			&i.Content,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
-const saveProjectReadmeSummary = `-- name: SaveProjectReadmeSummary :exec
-INSERT INTO project_readme_summaries (
-    project_id, readme_hash, summary, status, model, prompt_version, attempts, last_error, generated_at, updated_at
-)
-VALUES ($1, $2, $3, 'ready', $4, $5, $6, NULL, now(), now())
-ON CONFLICT (project_id) DO UPDATE SET
-    readme_hash = EXCLUDED.readme_hash,
-    summary = EXCLUDED.summary,
-    status = 'ready',
-    model = EXCLUDED.model,
-    prompt_version = EXCLUDED.prompt_version,
-    attempts = EXCLUDED.attempts,
-    last_error = NULL,
-    generated_at = now(),
-    updated_at = now()
+const lockProjectReadme = `-- name: LockProjectReadme :one
+SELECT content_hash, source_url FROM project_readmes WHERE project_id = $1 FOR UPDATE
 `
 
-type SaveProjectReadmeSummaryParams struct {
-	ProjectID     string
-	ReadmeHash    string
-	Summary       pgtype.Text
-	Model         pgtype.Text
-	PromptVersion pgtype.Text
-	Attempts      int32
+type LockProjectReadmeRow struct {
+	ContentHash string
+	SourceUrl   string
 }
 
-func (q *Queries) SaveProjectReadmeSummary(ctx context.Context, arg SaveProjectReadmeSummaryParams) error {
-	_, err := q.db.Exec(ctx, saveProjectReadmeSummary,
-		arg.ProjectID,
-		arg.ReadmeHash,
-		arg.Summary,
-		arg.Model,
-		arg.PromptVersion,
-		arg.Attempts,
-	)
-	return err
+func (q *Queries) LockProjectReadme(ctx context.Context, projectID string) (LockProjectReadmeRow, error) {
+	row := q.db.QueryRow(ctx, lockProjectReadme, projectID)
+	var i LockProjectReadmeRow
+	err := row.Scan(&i.ContentHash, &i.SourceUrl)
+	return i, err
 }
 
 const upsertProjectReadme = `-- name: UpsertProjectReadme :exec
@@ -450,30 +300,32 @@ func (q *Queries) UpsertProjectReadme(ctx context.Context, arg UpsertProjectRead
 	return err
 }
 
-const upsertProjectReadmeSummary = `-- name: UpsertProjectReadmeSummary :exec
-INSERT INTO project_readme_summaries (
-    project_id, readme_hash, summary, status, model, prompt_version, attempts, last_error, generated_at, updated_at
-)
-VALUES ($1, $2, NULL, 'pending', NULL, NULL, 0, NULL, NULL, now())
+const upsertProjectReadmeRender = `-- name: UpsertProjectReadmeRender :exec
+INSERT INTO project_readme_renders (project_id, readme_hash, source_url, renderer_version, html, rendered_at)
+VALUES ($1, $2, $3, $4, $5, now())
 ON CONFLICT (project_id) DO UPDATE SET
     readme_hash = EXCLUDED.readme_hash,
-    summary = NULL,
-    status = 'pending',
-    model = NULL,
-    prompt_version = NULL,
-    attempts = 0,
-    last_error = NULL,
-    generated_at = NULL,
-    updated_at = now()
-WHERE project_readme_summaries.readme_hash IS DISTINCT FROM EXCLUDED.readme_hash
+    source_url = EXCLUDED.source_url,
+    renderer_version = EXCLUDED.renderer_version,
+    html = EXCLUDED.html,
+    rendered_at = now()
 `
 
-type UpsertProjectReadmeSummaryParams struct {
-	ProjectID  string
-	ReadmeHash string
+type UpsertProjectReadmeRenderParams struct {
+	ProjectID       string
+	ReadmeHash      string
+	SourceUrl       string
+	RendererVersion string
+	Html            string
 }
 
-func (q *Queries) UpsertProjectReadmeSummary(ctx context.Context, arg UpsertProjectReadmeSummaryParams) error {
-	_, err := q.db.Exec(ctx, upsertProjectReadmeSummary, arg.ProjectID, arg.ReadmeHash)
+func (q *Queries) UpsertProjectReadmeRender(ctx context.Context, arg UpsertProjectReadmeRenderParams) error {
+	_, err := q.db.Exec(ctx, upsertProjectReadmeRender,
+		arg.ProjectID,
+		arg.ReadmeHash,
+		arg.SourceUrl,
+		arg.RendererVersion,
+		arg.Html,
+	)
 	return err
 }

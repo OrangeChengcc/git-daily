@@ -10,3 +10,6 @@
 - trending.go：独立的 Star 历史日窗口计算和共享接口模型。
 - trending_repository.go：周历史与统计的事务写入、同步失败保留数据及独立同步锁。
 - trending_sync.go：手动官方 Star 历史同步、限速并发与限流处理；当前不作为页面后台任务启动。
+
+- top100.go：GitHub 全站 Star Top100 周榜采集、跨实例互斥、每七天更新及独立分页接口。
+- top100_repository.go：榜单事务发布、GitHub ID 到稳定项目 ID 的关联及实时项目资料读取。详见 [Top100](../../../docs/top100.md)。

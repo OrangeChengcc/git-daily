@@ -468,30 +468,10 @@ a.daily-calendar-day:hover { color: var(--accent); background: var(--blue-soft);
 .repository-button:hover { background: var(--soft); color: var(--ink); }
 .repository-button.primary { color: var(--accent); background: var(--blue-soft); border-color: var(--blue-soft); }
 .repository-button.primary:hover { border-color: var(--accent); }
-.repository-recommend-group { position: relative; display: inline-flex; align-items: center; border: 1px solid var(--line); border-radius: 999px; background: var(--paper); }
-.repository-recommend-group[data-recommended='true'] { color: var(--accent); background: var(--blue-soft); border-color: var(--blue-soft); }
-.repository-recommend-group .repository-recommend { min-height: 34px; padding-right: 6px; border: 0; background: transparent; }
-.repository-recommend[aria-pressed='true'] { color: var(--accent); }
-.repository-recommend[aria-pressed='true'] svg { fill: currentColor; }
-.recommendation-count { min-width: 18px; padding: 0 4px; border-radius: 999px; color: var(--accent); background: var(--paper); font-size: 10px; line-height: 18px; font-variant-numeric: tabular-nums; }
-.recommendation-help { display: inline-flex; align-items: center; padding-right: 8px; }
-.recommendation-info { display: grid; place-items: center; width: 24px; height: 28px; padding: 0; border: 0; border-radius: 50%; color: var(--quiet); background: transparent; }
-.recommendation-info:hover, .recommendation-info:focus-visible { color: var(--accent); }
-.recommendation-info svg { width: 15px; height: 15px; }
-.recommendation-tooltip { position: absolute; z-index: 2; left: 0; bottom: calc(100% + 8px); width: max-content; max-width: 240px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; color: var(--muted); background: var(--paper); box-shadow: 0 8px 24px #00000012; font-size: 11px; line-height: 18px; visibility: hidden; opacity: 0; }
-.recommendation-tooltip::after { content: ""; position: absolute; left: 24px; bottom: -5px; width: 8px; height: 8px; transform: rotate(45deg); border-right: 1px solid var(--line); border-bottom: 1px solid var(--line); background: var(--paper); }
-.recommendation-help:hover .recommendation-tooltip, .recommendation-help:focus-within .recommendation-tooltip { visibility: visible; opacity: 1; }
 .repository-save[aria-pressed='true'] { color: var(--accent); }
 .repository-save[aria-pressed='true'] svg { fill: var(--blue-soft); }
 .repository-layout { display: grid; grid-template-columns: minmax(0,1fr); align-items: start; gap: 24px; }
 .repository-content { min-width: 0; overflow: hidden; border: 1px solid var(--line); border-radius: 18px; background: var(--paper); }
-.repository-tabs { display: flex; gap: 24px; padding: 0 26px; border-bottom: 1px solid var(--line); }
-.repository-tabs button { position: relative; min-height: 48px; padding: 14px 0; border: 0; background: transparent; color: var(--quiet); font-size: 12px; line-height: 20px; }
-.repository-tabs button:hover { color: var(--ink); }
-.repository-tabs button[aria-selected='true'] { color: var(--ink); font-weight: 500; }
-.repository-tabs button[aria-selected='true']::after { content: ""; position: absolute; bottom: -1px; left: 0; right: 0; height: 2px; border-radius: 2px; background: var(--accent); }
-.repository-tabs button:focus-visible { outline-offset: -4px; }
-.repository-content [role='tabpanel']:focus-visible { outline-offset: -4px; }
 .repository-file-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 15px 26px; border-bottom: 1px solid var(--line); color: var(--muted); font-size: 11px; line-height: 18px; }
 .repository-file-heading > span:last-child { color: var(--quiet); font-size: 10px; }
 .repository-readme { padding: 24px 26px 30px; font-size: 12px; line-height: 1.9; color: var(--muted); overflow-wrap: anywhere; }
@@ -513,9 +493,6 @@ a.daily-calendar-day:hover { color: var(--accent); background: var(--blue-soft);
 .repository-learning { padding: 26px; }
 .repository-learning > h2 { margin: 0; font-size: 15px; line-height: 24px; font-weight: 600; }
 .repository-learning > p { margin: 8px 0 24px; color: var(--quiet); font-size: 12px; line-height: 1.8; }
-.repository-ai-summary > h3 { margin: 24px 0 10px; color: var(--ink); font-size: 13px; line-height: 20px; }
-.repository-ai-summary > h3:first-of-type { margin-top: 24px; }
-.repository-ai-summary > ul { margin: 0; padding-left: 18px; color: var(--muted); font-size: 12px; line-height: 1.9; }
 .repository-resource { display: flex; align-items: center; justify-content: space-between; gap: 18px; padding: 19px 0; border-top: 1px solid var(--line); }
 .repository-resource > div { min-width: 0; }
 .repository-resource span { color: var(--quiet); font-size: 10px; line-height: 16px; }
@@ -534,7 +511,7 @@ a.daily-calendar-day:hover { color: var(--accent); background: var(--blue-soft);
   .repository-back { right: 100%; width: 22px; }
   .repository-identity h1 { font-size: 22px; line-height: 28px; }
   .repository-summary { padding-bottom: 25px; }
-  .repository-tabs, .repository-file-heading { padding-left: 20px; padding-right: 20px; }
+  .repository-file-heading { padding-left: 20px; padding-right: 20px; }
   .repository-readme, .repository-learning { padding: 22px 20px 26px; }
   .repository-readme h2 { font-size: 15px; line-height: 24px; }
   .repository-readme section { scroll-margin-top: 110px; }
@@ -629,4 +606,3 @@ a.daily-calendar-day:hover { color: var(--accent); background: var(--blue-soft);
 .repository-readme hr { border: 0; border-top: 1px solid var(--line); margin: 24px 0; }
 .repository-readme details { margin: 12px 0; }
 .repository-readme summary { cursor: pointer; }
-.repository-summary-text { white-space: pre-wrap; }

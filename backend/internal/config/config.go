@@ -24,9 +24,6 @@ type Config struct {
 	GitHubWebProxy           string
 	SyncInterval             time.Duration
 	CacheTTL                 time.Duration
-	AIAPIURL                 string
-	AIAPIKey                 string
-	AIModel                  string
 	GitHubOAuthClientID      string
 	GitHubOAuthClientSecret  string
 	GitHubOAuthCallbackURL   string
@@ -55,9 +52,6 @@ func Load() (Config, error) {
 		GitHubOAuthClientID:     strings.TrimSpace(os.Getenv("GITHUB_OAUTH_CLIENT_ID")),
 		GitHubOAuthClientSecret: strings.TrimSpace(os.Getenv("GITHUB_OAUTH_CLIENT_SECRET")),
 		GitHubOAuthProxy:        strings.TrimSpace(os.Getenv("GITHUB_OAUTH_PROXY")),
-		AIAPIURL:                value("AI_API_URL", "https://api.openai.com/v1"),
-		AIAPIKey:                strings.TrimSpace(os.Getenv("AI_API_KEY")),
-		AIModel:                 value("AI_MODEL", "gpt-4o-mini"),
 		AppBaseURL:              strings.TrimRight(value("APP_BASE_URL", "http://127.0.0.1:8766"), "/"),
 	}
 	cfg.GitHubOAuthCallbackURL = value("GITHUB_OAUTH_CALLBACK_URL", cfg.AppBaseURL+"/api/auth/github/callback")
@@ -115,15 +109,6 @@ func Load() (Config, error) {
 			cfg.GitHubToken = string(token)
 		} else {
 			cfg.GitHubToken = strings.TrimSpace(string(content))
-		}
-	}
-	if cfg.AIAPIKey != "" {
-		aiURL, err := url.Parse(cfg.AIAPIURL)
-		if err != nil || aiURL.Host == "" || (aiURL.Scheme != "https" && aiURL.Scheme != "http") || aiURL.User != nil {
-			return Config{}, fmt.Errorf("AI_API_URL must be an HTTP(S) URL without credentials")
-		}
-		if cfg.AIModel == "" {
-			return Config{}, fmt.Errorf("AI_MODEL must not be empty when AI_API_KEY is configured")
 		}
 	}
 	return cfg, nil

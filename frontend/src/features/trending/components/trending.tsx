@@ -19,6 +19,10 @@ type TrendingProps = { renderedAt: number } & (
   | (Top100Data & { board: "top100" })
 );
 
+const rankingDateFormat = new Intl.DateTimeFormat("zh-CN", {
+  timeZone: "Asia/Shanghai", year: "numeric", month: "2-digit", day: "2-digit",
+});
+
 export function Trending(props: TrendingProps) {
   const top100 = props.board === "top100";
   const projects = props.projects;
@@ -93,7 +97,8 @@ export function Trending(props: TrendingProps) {
             <Link className={`tab${top100 ? " active" : ""}`} href="/trending?board=top100" aria-current={top100 ? "page" : undefined} scroll={false}>Top100</Link>
           </nav>
         </div>
-        {top100 && unavailable && projects.length > 0 && <p className="data-notice" role="status">部分项目数据暂时无法更新，当前展示已同步的数据。</p>}
+        {top100 && props.updatedAt && <p className="data-notice">排名每周更新 · 本期榜单更新于 <time dateTime={props.updatedAt}>{rankingDateFormat.format(new Date(props.updatedAt))}</time></p>}
+        {top100 && unavailable && projects.length > 0 && <p className="data-notice" role="status">榜单或部分项目资料暂时无法更新，当前展示已保存的数据。</p>}
         {!top100 && unavailable && projects.length > 0 && <p className="data-notice" role="status">榜单暂时无法更新，当前展示上次获取的数据。</p>}
         <div ref={projectListRef} className="project-list" id="trending-list" tabIndex={-1} aria-label={top100 ? `Top100 项目列表，第 ${currentPage} 页` : `${periodInfo.label}趋势项目列表`} aria-live="polite">
           {top100 ? pageProjects.map((project) => <ProjectCard key={project.id} project={project} now={renderedAt} saved={saved.has(project.id)} onToggleSaved={toggleSaved} rank={project.rank} />) : trendingProjects.map((project) => <ProjectCard key={project.id} project={project} now={renderedAt} saved={saved.has(project.id)} onToggleSaved={toggleSaved} growth={{ count: project.growth, label: periodInfo.growth }} />)}

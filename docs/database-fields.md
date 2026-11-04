@@ -41,7 +41,7 @@ projects 保留应用 id、synced_at、sync_attempted_at 和 sync_failed，共 4
 
 00004 已删除 name、fallback_language、position。github_name 同时作为展示名称；尚未获取名称时，前端从 github_full_name 或 id 提取仓库名。language 为空时接口显示“未指定语言”。项目按 stars 降序排列，空值最后，同分按 id 升序；标签通过 tags.display_order、slug 排序。
 
-project_enrichments.description 保存中文短介绍；projects.github_description 保存仓库作者的原始简介。GitHub 同步不更新应用简介和标签。README 摘要成功后在事务内发布简介并记录源哈希、生成规则版本与生成时间，旧精选简介的未知来源保持为空。
+project_enrichments.description 保存中文短介绍；projects.github_description 保存仓库作者的原始简介。GitHub 同步不更新应用简介和标签。README AI 总结流程已移除；已有中文简介及其源哈希、生成规则版本与生成时间保留，README 同步不再改写简介，旧精选简介的未知来源保持为空。
 
 应用 id 保持稳定，以兼容浏览器已有收藏；github_id 保存 GitHub 数字身份，github_full_name 保存接口返回的当前仓库路径。前端使用 html_url 构造仓库链接，通过 owner.login 展示作者，并在缺失时回退到 fullName 路径。作者头像仅允许 GitHub 头像域名的 HTTPS URL，加载失败时回退本地图标。
 

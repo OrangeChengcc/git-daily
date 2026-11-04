@@ -10,31 +10,19 @@ import (
 	"time"
 
 	"gitdaily/api/internal/github"
-	"github.com/jackc/pgx/v5"
 )
 
 type GitHubReader interface {
 	GetREADME(context.Context, string) (github.README, error)
 }
 
-type Summarizer interface {
-	Summarize(context.Context, string) (string, error)
-	Model() string
-}
-
-type CacheInvalidator interface {
-	Invalidate(context.Context) error
-}
-
 type Service struct {
-	store      *Repository
-	github     GitHubReader
-	summarizer Summarizer
-	cache      CacheInvalidator
+	store  *Repository
+	github GitHubReader
 }
 
-func NewService(store *Repository, githubReader GitHubReader, summarizer Summarizer, cache CacheInvalidator) *Service {
-	return &Service{store: store, github: githubReader, summarizer: summarizer, cache: cache}
+func NewService(store *Repository, githubReader GitHubReader) *Service {
+	return &Service{store: store, github: githubReader}
 }
 
 func (s *Service) RunScheduler(ctx context.Context, interval time.Duration) {
@@ -52,12 +40,38 @@ func (s *Service) RunScheduler(ctx context.Context, interval time.Duration) {
 }
 
 func (s *Service) run(ctx context.Context) {
+	if err := s.RenderReadmes(ctx); err != nil && ctx.Err() == nil {
+		slog.Warn("README HTML rendering incomplete", "error", err)
+	}
 	if err := s.SyncReadmes(ctx); err != nil && ctx.Err() == nil {
 		slog.Warn("README sync incomplete", "error", err)
 	}
-	if err := s.ProcessSummaries(ctx); err != nil && ctx.Err() == nil {
-		slog.Warn("README summary processing incomplete", "error", err)
+}
+
+// RenderReadmes backfills existing snapshots and rebuilds outdated renderer
+// versions without GitHub calls.
+func (s *Service) RenderReadmes(ctx context.Context) error {
+	candidates, err := s.store.queries.ListReadmeRenderCandidates(ctx, rendererVersion)
+	if err != nil {
+		return err
 	}
+	var failures []error
+	for _, candidate := range candidates {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		rendered, err := RenderHTML(candidate.Content, candidate.SourceUrl)
+		if err == nil {
+			err = s.store.SaveRender(ctx, candidate, rendered)
+		}
+		if err != nil {
+			failures = append(failures, fmt.Errorf("render README for %s: %w", candidate.ProjectID, err))
+		}
+	}
+	if len(candidates) > 0 {
+		slog.Info("README HTML rendering finished", "projects", len(candidates), "failures", len(failures))
+	}
+	return errors.Join(failures...)
 }
 
 func (s *Service) SyncReadmes(ctx context.Context) error {
@@ -87,57 +101,11 @@ func (s *Service) SyncReadmes(ctx context.Context) error {
 		}
 		hashBytes := sha256.Sum256([]byte(readme.Content))
 		hash := hex.EncodeToString(hashBytes[:])
-		existing, err := s.store.Get(ctx, candidate.ID)
-		if err == nil && existing.ContentHash == hash {
-			continue
-		}
-		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
-			failures = append(failures, fmt.Errorf("read README state for %s", candidate.ID))
-			continue
-		}
+		// Save even unchanged text: a new commit/path changes relative media
+		// URLs, and fetched_at must advance to avoid fetching it every round.
 		sourceURL := "https://github.com/" + candidate.Repository + "/blob/" + readme.CommitSHA + "/" + readme.Path
 		if err := s.store.Save(ctx, candidate.ID, sourceURL, readme.CommitSHA, hash, readme.Content, ExtractMedia(readme.Content, candidate.Repository, readme.CommitSHA, readme.Path)); err != nil {
 			failures = append(failures, fmt.Errorf("save README for %s", candidate.ID))
-		}
-	}
-	return errors.Join(failures...)
-}
-
-func (s *Service) ProcessSummaries(ctx context.Context) error {
-	if s.summarizer == nil {
-		return nil
-	}
-	jobs, err := s.store.Claim(ctx, 2)
-	if err != nil {
-		return err
-	}
-	var failures []error
-	for _, job := range jobs {
-		readme, err := s.store.Get(ctx, job.ProjectID)
-		if err == nil && readme.ContentHash == job.ReadmeHash {
-			var summary string
-			summary, err = s.summarizer.Summarize(ctx, readme.Content)
-			if err == nil {
-				err = s.store.SaveSummary(ctx, job, summary, s.summarizer.Model())
-				if err == nil && s.cache != nil {
-					if cacheErr := s.cache.Invalidate(ctx); cacheErr != nil {
-						slog.Warn("project cache invalidation failed after README summary")
-					}
-				}
-			}
-		} else if err == nil {
-			// A newer README has its own deduplicated job. The old job is stale,
-			// so discard it instead of retrying forever.
-			if discardErr := s.store.Discard(ctx, job.ID); discardErr != nil {
-				failures = append(failures, discardErr)
-			}
-			continue
-		}
-		if err != nil {
-			failures = append(failures, fmt.Errorf("summary failed for %s", job.ProjectID))
-			if markErr := s.store.Fail(ctx, job.ID, job.Attempts, err); markErr != nil {
-				failures = append(failures, markErr)
-			}
 		}
 	}
 	return errors.Join(failures...)

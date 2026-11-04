@@ -68,9 +68,6 @@ Go 从 `backend/.env` 加载配置（工作目录为 backend 时），已有进�
 | `GITHUB_WEB_PROXY` | 可选，仅用于访问 GitHub Trending 网页；未配置时遵循标准 HTTP 代理环境变量 |
 | `SYNC_INTERVAL` | `1h`，必须为正时长 |
 | `CACHE_TTL` | `1m`，必须为正时长 |
-| `AI_API_URL` | 可选的 OpenAI-compatible API 地址，默认 `https://api.openai.com/v1` |
-| `AI_API_KEY` | 可选；为空时仍保存 README 和媒体外链，但不生成 AI 摘要 |
-| `AI_MODEL` | AI 模型名，默认 `gpt-4o-mini` |
 
 前端仅配置 `API_BASE_URL`，默认为 `http://127.0.0.1:8080`。GitHub 凭据全部由 Go 持有，不再读取个人电脑的默认 Token 路径。
 
@@ -123,7 +120,10 @@ OAuth Client ID/Secret 同时留空时，公开页面仍可浏览，登录页显
 - `POST /api/v1/me/favorites/sync`：读取 GitHub `/user/starred`，导入未知仓库，并删除 GitHub 已取消的收藏。
 - `GET /api/v1/trending?period=daily`：GitHub Trending 官网对应周期的前 15 个项目，支持 daily / weekly / monthly，保留官网排序及增长量，不分页；官网不足 15 个时按实际展示。
 - `make sync`：立即同步一次并退出；部分同步失败时以非零状态退出，已成功的数据仍写入数据库。
+- `make render-readmes`：从已保存 README 生成安全 HTML 并退出，不调用 GitHub 或 AI；升级 00017 后可用来回填已有内容。
 - `make sync-stars`：立即同步一次已有项目的官方 Star 历史并计算增长量；与元数据同步使用独立互斥锁。
+- `GET /api/v1/top100?page=1`：读取 GitHub 全站 Star 前 100 的周榜快照，每页 20 条，项目资料继续关联当前项目表。
+- `make sync-top100`：立即从 GitHub 搜索获取并发布完整 Top100；后台每小时检查、满七天才自动更新，失败保留旧榜单，详见 [Top100 说明](docs/top100.md)。
 - `make sync-trending`：立即刷新官网三个周期的前 15 个项目，并通过官方仓库 API 补齐、保存项目资料。
 - `make import-projects`：按 Star 数降序发现最多 1000 个公开、非 Fork、至少 10000 Star 的仓库，再逐个获取完整详情并入库；需要配置 GitHub Token。
 
@@ -191,7 +191,7 @@ docker build -f deploy/backend.Dockerfile -t gitdaily-api backend
 
 ## GitHub 字段存储
 
-目前保存 23 个选定的顶层 GitHub 字段，并提取 owner.login、owner.avatar_url 和许可证标识/名称到三个独立列，完整映射及列顺序见 [字段约定](docs/database-fields.md)。不保存原始 JSON 或完整嵌套对象。github_name 用于展示名称；中文短介绍保存在 project_enrichments.description，GitHub 原始简介保存在 projects.github_description。应用标签使用 tags / project_tags，GitHub topics 保留原样；README 摘要生成后发布到独立简介表。详见 [项目补充内容与标签](docs/project-enrichments.md)。
+目前保存 23 个选定的顶层 GitHub 字段，并提取 owner.login、owner.avatar_url 和许可证标识/名称到三个独立列，完整映射及列顺序见 [字段约定](docs/database-fields.md)。不保存原始 JSON 或完整嵌套对象。github_name 用于展示名称；中文短介绍保存在 project_enrichments.description，GitHub 原始简介保存在 projects.github_description。应用标签使用 tags / project_tags，GitHub topics 保留原样。README 同步仅更新原文、HTML 和媒体外链，不生成 AI 总结或改写项目简介。详见 [项目补充内容与标签](docs/project-enrichments.md)。
 
 字段筛选记录在迁移 `00002_selected_github_fields.sql`，作者与许可证的恢复记录在 `00003_restore_owner_and_license.sql`。已有数据库运行 `make db-migrate` 后执行 `make sync`；Go 与前端应同步更新。前端展示作者头像、许可证和订阅人数，头像失败时回退本地图标。
 

@@ -96,7 +96,7 @@ type ProjectEnrichment struct {
 	UpdatedAt  pgtype.Timestamptz
 }
 
-// Current README text snapshots used as the source for AI summaries; linked media is never downloaded here
+// Current README Markdown snapshots; linked media is never downloaded here
 type ProjectReadme struct {
 	ProjectID    string
 	SourceUrl    string
@@ -121,31 +121,25 @@ type ProjectReadmeMedium struct {
 	Recommended bool
 }
 
-type ProjectReadmeSummary struct {
-	ProjectID     string
-	ReadmeHash    string
-	Summary       pgtype.Text
-	Status        string
-	Model         pgtype.Text
-	PromptVersion pgtype.Text
-	Attempts      int32
-	LastError     pgtype.Text
-	GeneratedAt   pgtype.Timestamptz
-	UpdatedAt     pgtype.Timestamptz
+// Sanitized HTML fragments rendered in the background; matched to README content, source commit/path and renderer version
+type ProjectReadmeRender struct {
+	ProjectID       string
+	ReadmeHash      string
+	SourceUrl       string
+	RendererVersion string
+	Html            string
+	RenderedAt      pgtype.Timestamptz
 }
 
-// Idempotent, retryable AI summary work items
-type ProjectReadmeSummaryJob struct {
-	ID          int64
-	ProjectID   string
-	ReadmeHash  string
-	Status      string
-	Attempts    int32
-	AvailableAt pgtype.Timestamptz
-	LockedAt    pgtype.Timestamptz
-	LastError   pgtype.Text
-	CreatedAt   pgtype.Timestamptz
-	FinishedAt  pgtype.Timestamptz
+// README check schedule and retry state, independent of GitHub metadata and successful README snapshots
+type ProjectReadmeSyncState struct {
+	ProjectID string
+	// Next scheduled README check; defaults to immediately due for a new state
+	NextCheckAt pgtype.Timestamptz
+	// Last successful README check, including checks with unchanged content; NULL before the first success
+	LastCheckedAt pgtype.Timestamptz
+	// Consecutive failed README checks; reset to zero after success
+	FailureCount int32
 }
 
 // Canonical searchable text and embedding snapshot for each project

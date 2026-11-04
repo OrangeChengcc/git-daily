@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"time"
 
+	db "gitdaily/api/internal/platform/postgres/sqlc"
 	"gitdaily/api/internal/projects"
 
 	"github.com/go-chi/chi/v5"
@@ -33,19 +34,14 @@ func NewHandler(store *Repository, projectStore ProjectReader) *Handler {
 type DetailResponse struct {
 	Project projects.Project `json:"project"`
 	Readme  *ReadmeDetail    `json:"readme"`
-	Summary *SummaryDetail   `json:"summary"`
 }
 type ReadmeDetail struct {
 	Content     string    `json:"content"`
+	HTML        *string   `json:"html"`
 	SourceURL   string    `json:"sourceUrl"`
 	CommitSHA   string    `json:"commitSha,omitempty"`
 	ContentHash string    `json:"contentHash"`
 	FetchedAt   time.Time `json:"fetchedAt"`
-}
-type SummaryDetail struct {
-	Status      string     `json:"status"`
-	Text        string     `json:"text,omitempty"`
-	GeneratedAt *time.Time `json:"generatedAt,omitempty"`
 }
 
 func (h *Handler) Detail(w http.ResponseWriter, r *http.Request) {
@@ -64,21 +60,15 @@ func (h *Handler) Detail(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	detail := DetailResponse{Project: project}
-	snapshot, err := h.store.queries.GetProjectReadmeDetail(r.Context(), project.ID)
+	snapshot, err := h.store.queries.GetProjectReadmeDetail(r.Context(), db.GetProjectReadmeDetailParams{ProjectID: project.ID, RendererVersion: rendererVersion})
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		respond(w, http.StatusServiceUnavailable, map[string]string{"error": "README 暂时不可用"})
 		return
 	}
 	if err == nil {
 		detail.Readme = &ReadmeDetail{Content: snapshot.Content, SourceURL: snapshot.SourceUrl, CommitSHA: optional(snapshot.CommitSha), ContentHash: snapshot.ContentHash, FetchedAt: snapshot.FetchedAt.Time}
-		if snapshot.SummaryStatus.Valid {
-			detail.Summary = &SummaryDetail{Status: snapshot.SummaryStatus.String}
-			if snapshot.SummaryStatus.String == "ready" {
-				detail.Summary.Text = optional(snapshot.Summary)
-				if snapshot.GeneratedAt.Valid {
-					detail.Summary.GeneratedAt = &snapshot.GeneratedAt.Time
-				}
-			}
+		if snapshot.Html.Valid {
+			detail.Readme.HTML = &snapshot.Html.String
 		}
 	}
 	respond(w, http.StatusOK, detail)

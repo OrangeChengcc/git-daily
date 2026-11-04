@@ -20,11 +20,14 @@ export const getProjectDetail = cache(async (owner: string, repo: string): Promi
   const github = `https://github.com/${encodeURIComponent(author)}/${encodeURIComponent(name)}`;
   return {
     ...projectPresentation(project.id, project.githubName, project.fullName),
-    id: project.id, author, name, github,
+    id: project.id, author, name, github, avatarUrl: project.owner?.avatarUrl || null,
     description: project.description || project.githubDescription || "这个项目暂未提供介绍。",
     topics: project.topics,
-    readme: data.readme,
-    summary: data.summary,
+    // Keep Markdown on the server; the client only needs the pre-rendered HTML.
+    readme: data.readme ? {
+      html: data.readme.html, sourceUrl: data.readme.sourceUrl, commitSha: data.readme.commitSha,
+      contentHash: data.readme.contentHash, fetchedAt: data.readme.fetchedAt,
+    } : null,
     resources: [
       { title: "仓库 README", description: "查看维护者提供的完整说明。", href: data.readme?.sourceUrl || `${github}#readme`, label: "项目指南" },
       { title: "Issues 与问题交流", description: "查看已知问题与项目讨论。", href: `${github}/issues`, label: "社区交流" },

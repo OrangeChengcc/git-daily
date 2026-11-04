@@ -13,7 +13,6 @@ import (
 	"syscall"
 	"time"
 
-	"gitdaily/api/internal/ai"
 	"gitdaily/api/internal/auth"
 	"gitdaily/api/internal/config"
 	"gitdaily/api/internal/favorites"
@@ -32,15 +31,23 @@ func main() {
 	once := flag.Bool("sync-once", false, "synchronize GitHub metadata once and exit")
 	starOnce := flag.Bool("sync-stars-once", false, "synchronize GitHub star history once and exit")
 	trendingOnce := flag.Bool("sync-trending-once", false, "refresh GitHub Trending website top fifteen and exit")
+	top100Once := flag.Bool("sync-top100-once", false, "refresh and publish GitHub global Star Top100 once and exit")
+	renderOnce := flag.Bool("render-readmes-once", false, "render saved README snapshots to sanitized HTML without upstream requests and exit")
 	flag.Parse()
-	if err := run(*once, *starOnce, *trendingOnce); err != nil {
+	if err := run(*once, *starOnce, *trendingOnce, *renderOnce, *top100Once); err != nil {
 		slog.Error("API stopped", "error", err)
 		os.Exit(1)
 	}
 }
 
-func run(once, starOnce, trendingOnce bool) error {
-	if (once && starOnce) || (once && trendingOnce) || (starOnce && trendingOnce) {
+func run(once, starOnce, trendingOnce, renderOnce, top100Once bool) error {
+	modes := 0
+	for _, enabled := range []bool{once, starOnce, trendingOnce, renderOnce, top100Once} {
+		if enabled {
+			modes++
+		}
+	}
+	if modes > 1 {
 		return fmt.Errorf("choose one synchronization mode")
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -55,10 +62,16 @@ func run(once, starOnce, trendingOnce bool) error {
 	}
 	defer pool.Close()
 	schemaCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
-	_, err = pool.Exec(schemaCtx, "SELECT 1 FROM project_catalog p LEFT JOIN project_enrichments e ON e.project_id = p.id LEFT JOIN project_tags pt ON pt.project_id = p.id LEFT JOIN tags t ON t.id = pt.tag_id LEFT JOIN project_trending_stats s ON s.project_id = p.id LEFT JOIN project_star_history h ON h.project_id = p.id LEFT JOIN user_favorites f ON f.project_id = p.id LEFT JOIN project_readmes r ON r.project_id = p.id LEFT JOIN project_readme_summaries rs ON rs.project_id = p.id LEFT JOIN project_readme_media rm ON rm.project_id = p.id LEFT JOIN project_readme_summary_jobs j ON j.project_id = p.id LEFT JOIN project_search_documents sd ON sd.project_id = p.id LEFT JOIN project_search_index_jobs sj ON sj.project_id = p.id LIMIT 0")
+	_, err = pool.Exec(schemaCtx, "SELECT 1 FROM project_catalog p LEFT JOIN project_enrichments e ON e.project_id = p.id LEFT JOIN project_tags pt ON pt.project_id = p.id LEFT JOIN tags t ON t.id = pt.tag_id LEFT JOIN project_trending_stats s ON s.project_id = p.id LEFT JOIN project_star_history h ON h.project_id = p.id LEFT JOIN user_favorites f ON f.project_id = p.id LEFT JOIN project_readmes r ON r.project_id = p.id LEFT JOIN project_readme_media rm ON rm.project_id = p.id LEFT JOIN project_search_documents sd ON sd.project_id = p.id LEFT JOIN project_search_index_jobs sj ON sj.project_id = p.id LIMIT 0")
 	cancel()
 	if err != nil {
 		return fmt.Errorf("database schema unavailable; run make db-init")
+	}
+	if _, err := pool.Exec(ctx, "SELECT 1 FROM project_readme_renders LIMIT 0"); err != nil {
+		return fmt.Errorf("README rendering schema unavailable; run make db-migrate")
+	}
+	if _, err := pool.Exec(ctx, "SELECT 1 FROM top100_snapshots s LEFT JOIN top100_entries e ON e.snapshot_id = s.id LIMIT 0"); err != nil {
+		return fmt.Errorf("Top100 schema unavailable; run make db-migrate")
 	}
 	redis := redisplatform.NewClient(cfg.RedisAddr, cfg.RedisPassword)
 	defer redis.Close()
@@ -71,6 +84,7 @@ func run(once, starOnce, trendingOnce bool) error {
 	client := github.NewClient(cfg.GitHubAPIURL, cfg.GitHubToken)
 	projectCache := projects.NewCache(redis, cfg.CacheTTL)
 	service := projects.NewService(repository, client, projectCache)
+	top100 := projects.NewTop100Service(repository, client, projectCache)
 	siteRepository := site.NewService(client, redis)
 	trending := projects.NewTrendingService(repository, client, cfg.SyncInterval)
 	webClient, err := github.NewTrendingClient("https://github.com", cfg.GitHubWebProxy)
@@ -79,12 +93,11 @@ func run(once, starOnce, trendingOnce bool) error {
 	}
 	official := projects.NewOfficialTrendingService(repository, client, webClient, redis, projectCache, cfg.SyncInterval)
 	readmeRepository := readme.NewRepository(pool)
-	var summarizer readme.Summarizer
-	if configured := ai.NewSummarizer(cfg.AIAPIURL, cfg.AIAPIKey, cfg.AIModel); configured != nil {
-		summarizer = configured
-	}
-	readmeService := readme.NewService(readmeRepository, client, summarizer, projectCache)
+	readmeService := readme.NewService(readmeRepository, client)
 	readmeHandler := readme.NewHandler(readmeRepository, repository)
+	if renderOnce {
+		return readmeService.RenderReadmes(ctx)
+	}
 	if once {
 		return service.Sync(ctx)
 	}
@@ -94,10 +107,14 @@ func run(once, starOnce, trendingOnce bool) error {
 	if trendingOnce {
 		return official.Sync(ctx)
 	}
+	if top100Once {
+		return top100.Sync(ctx, true)
+	}
 	userRepository := auth.NewRepository(pool)
 	statsRepository := statistics.NewRepository(pool, redis)
 	checkStatsCtx, checkStatsCancel := context.WithTimeout(ctx, 5*time.Second)
-	_, err = statsRepository.Get(checkStatsCtx)
+	// Validate PostgreSQL directly: a cached snapshot must not hide a missing migration.
+	_, err = pool.Exec(checkStatsCtx, "SELECT statistic_date, new_visits, new_registrations FROM site_daily_statistics LIMIT 0")
 	checkStatsCancel()
 	if err != nil {
 		return fmt.Errorf("site statistics schema unavailable; run make db-migrate")
@@ -139,7 +156,7 @@ func run(once, starOnce, trendingOnce bool) error {
 
 	workerCtx, stopWorker := context.WithCancel(ctx)
 	var workers sync.WaitGroup
-	workers.Add(4)
+	workers.Add(5)
 	initialTrendingDone := make(chan struct{})
 	go func() {
 		defer workers.Done()
@@ -153,8 +170,9 @@ func run(once, starOnce, trendingOnce bool) error {
 	go func() { defer workers.Done(); official.RunScheduler(workerCtx, initialTrendingDone) }()
 	go func() { defer workers.Done(); favoriteSync.RunScheduler(workerCtx, cfg.SyncInterval) }()
 	go func() { defer workers.Done(); readmeService.RunScheduler(workerCtx, cfg.SyncInterval) }()
+	go func() { defer workers.Done(); top100.RunScheduler(workerCtx) }()
 	defer func() { stopWorker(); workers.Wait() }()
-	router := server.NewRouter(service, official, siteRepository, func(ctx context.Context) error {
+	router := server.NewRouter(service, official, top100, siteRepository, func(ctx context.Context) error {
 		if err := pool.Ping(ctx); err != nil {
 			return err
 		}

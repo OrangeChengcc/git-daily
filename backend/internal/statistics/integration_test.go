@@ -124,6 +124,11 @@ func TestStatisticsPostgresRedisIntegration(t *testing.T) {
 			t.Fatal("registration", user, err)
 		}
 	}
+	// Registrations remain transactional in PostgreSQL; public reads can lag
+	// until the short totals cache expires.
+	if err := client.PExpire(ctx, repo.cacheKey(), -time.Second).Err(); err != nil {
+		t.Fatal(err)
+	}
 	totals, err = repo.Get(ctx)
 	if err != nil || totals.TotalVisits != 21 || totals.TotalRegisteredUsers != 1 {
 		t.Fatal("repeat login changed total", totals, err)

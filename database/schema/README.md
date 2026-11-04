@@ -4,6 +4,12 @@
 
 在仓库根目录执行 `make db-migrate`，或 `make db-init` 同时应用迁移与必要初始数据。sqlc 读取同一目录生成查询代码。
 
+`00019_project_readme_sync_state.sql` 新增独立 README 同步状态表，不向 `projects` 添加字段。`project_id` 为主键并引用项目，删除项目时级联清理；`next_check_at` 默认为当前时间，通过 `(next_check_at, project_id)` 索引查询到期项目；`last_checked_at` 记录最近成功检查时间（内容未变也算成功），首次成功前为空；`failure_count` 为非负连续失败次数，默认 0。迁移仅创建空表，不回填现有项目，也不接入七天轮换或失败重试调度；Down 仅删除该状态表。
+
+`00018_drop_readme_summaries.sql` 删除已停用的 `project_readme_summaries` 和 `project_readme_summary_jobs`，不修改项目简介、README 原文、HTML 和媒体。删除前应备份数据库；Down 仅重建空表与索引，历史摘要和任务需从备份恢复。00012 / 00015 等历史迁移保留，确保新建数据库按原顺序升级。
+
+`00017_project_readme_renders.sql` 新增 `project_readme_renders`，保存安全 HTML 片段、来源正文哈希、来源 URL、渲染器版本及生成时间。原文和 AI 数据不变；升级后运行 `make render-readmes` 从已有原文回填，服务启动和周期任务也会自动补齐。Down 仅删除可再生成的 HTML，保留 README 原文、媒体及摘要。
+
 `00016_top100_snapshots.sql` 新增榜单版本表 `top100_snapshots` 和排名关联表 `top100_entries`。仅保存来源、时间、数量和项目排名，所有展示资料继续关联现有项目。包含名次范围、唯一约束、外键及最新已发布快照索引；迁移创建空表，周榜同步和页面接口后续接入。字段、发布规则和回退说明见 [Top100 榜单存储](../../docs/top100.md)。
 
 `00006_users.sql` 新增 GitHub 登录用户表，内部 UUID 主键，github_id 唯一；保存用户名、可空昵称/头像、注册/更新/最近登录时间，不保存密码或 OAuth Token。会话与一次性 OAuth 流程存 Redis。迁移不修改项目表；Down 删除用户表及账号资料。
@@ -14,7 +20,7 @@
 
 `00009_user_favorites.sql` 新增 user_favorites 关系表。每个登录用户对同一项目最多有一条收藏记录，项目编号引用 projects.id；新增时保存 created_at，收藏接口按该时间倒序返回。重复收藏和重复取消保持幂等，用户或项目删除时级联清理关系。
 
-`00012_project_readmes_and_summaries.sql` 新增 README 当前快照、摘要、媒体外链和可重试摘要任务表。README 原文限制为 1 MiB，媒体只保存从 Markdown/HTML 中解析出的 HTTPS 外链，不下载图片、动图或视频。摘要任务按 README SHA-256 去重，AI 生成成功后写入项目简介（00015 起存放于 project_enrichments）；AI 未配置时保留待处理任务。
+`00012_project_readmes_and_summaries.sql` 新增 README 当前快照、摘要、媒体外链和可重试摘要任务表。README 原文限制为 1 MiB，媒体只保存从 Markdown/HTML 中解析出的 HTTPS 外链，不下载图片、动图或视频。摘要任务按 README SHA-256 去重，AI 生成成功后写入项目简介（00015 起存放于 project_enrichments）；AI 未配置时保留待处理任务。这是历史结构，00018 会删除两张摘要表。
 
 `00013_project_search.sql` 新增项目搜索文档和可重试的语义索引任务。搜索文档把项目简介、Topics 和 README 摘要整理为 `search_text`，并按内容哈希、Embedding 模型和流水线版本生成任务。当前开发环境未安装 pgvector，`embedding` 暂存为 JSON 数组；安装 pgvector 后可转换为 `vector(D)` 并建立向量索引。项目元数据和 README 仍从原表关联读取，不在搜索表重复保存。
 
@@ -37,3 +43,15 @@ PostgreSQL 无法直接调整实际列顺序，因此 00004 在事务中锁表�
 `00005_project_star_history_and_trending_stats.sql` 新增项目 Star 周历史表与增长统计表，关联现有 projects.id，不修改项目字段或已有记录。周历史保留 GitHub 官方 stargazers/history 接口的 week、total、days；增长统计保存今日、近 7 天、近 30 天三个窗口和独立同步状态。迁移仅创建空表，数据可由 make sync-stars 填充。当前 Trending 页面通过 Go API 读取官网各周期前 15 项的独立快照，不从这两张表进行全库排名。Down 删除两张新增表及其中的数据。
 
 `00015_project_enrichments_and_tags.sql` 将非空中文简介及可确认的生成来源迁到 `project_enrichments`，有效分类迁到 `tags` / `project_tags`，原“未分类”转换为空标签集合。删除 projects.description、projects.category 和 categories，保留项目主键、GitHub 元数据与全部既有关联。`project_catalog` 视图提供可选简介和多值标签的统一读取。已有多标签项目时 Down 主动失败，避免静默丢失标签；完整恢复使用升级前备份。详见 [项目补充内容与标签](../../docs/project-enrichments.md)。
+
+## 00019 本机执行记录（2026-11-03）
+
+本机 gitdaily 数据库已从 18 升级到 19，状态表初始为空。已核对四个字段、主键、到期索引、非负约束和删除级联外键，projects 列定义保持一致。隔离 schema 的 race 集成测试覆盖默认值、到期筛选、约束、重复升级、回滚、重新升级和级联清理；README 与项目集成测试、Go 全量测试及 vet 通过。当前同步器尚未接入该表。
+
+## 00018 本机执行记录（2026-11-03）
+
+本机 gitdaily 数据库已从 17 升级到 18，两张废弃摘要表及任务索引已删除。迁移前完整备份位于 `backend/.local/backups/gitdaily-before-00018-20261103-230943.dump`，同名 `-verification.json` 保存核验结果，均不提交 Git。
+
+18 张其余业务表迁移前后行数一致，其中 15 张内容摘要一致；projects、project_readmes 和 project_readme_renders 因后台同步继续刷新而变化。进一步从备份还原到临时审计 schema 对照，未丢失原有记录，字段差异已记录，审计 schema 已删除。项目简介、标签、收藏等保持完整，健康及项目详情接口返回 200。
+
+Go 测试、vet 和隔离 schema 的 race 集成测试通过，覆盖已有摘要数据删除、简介/README/HTML/媒体保留、重复升级、回滚空表及重新升级。历史迁移未修改。

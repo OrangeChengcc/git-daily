@@ -10,13 +10,13 @@
 | project_tags | 项目与标签的多对多关系，主键为 project_id / tag_id，source 区分 manual、ai、legacy |
 | project_catalog | 统一读取视图，合并项目、可选简介和按 display_order / slug 排序的标签名称数组 |
 
-`project_enrichments` 保存 description、generated_at、generator_version、source_hash 和 updated_at。source_hash 是生成输入的 SHA-256；现有 README 摘要流程使用 README 内容哈希与提示词版本。旧精选简介无法确认生成来源时，三个生成元数据字段均保持 NULL，不把迁移时间伪装成生成时间。
+`project_enrichments` 保存 description、generated_at、generator_version、source_hash 和 updated_at。source_hash 是生成输入的 SHA-256；历史 README 摘要生成的简介保留原有内容哈希与提示词版本。旧精选简介无法确认生成来源时，三个生成元数据字段均保持 NULL，不把迁移时间伪装成生成时间。
 
 迁移保留所有非空简介，保留有效分类及其项目关联；“未分类”不作为标签迁入。四个历史分类采用 ai / developer-tools / design / productivity，其余分类采用 legacy- 加名称 MD5 的稳定 slug，原展示名保留。新数据库不预置分类或标签。
 
 原 GitHub topics 继续保存在 projects.topics，应用标签独立管理。项目删除时级联删除补充内容和标签关联，保留共享标签词典；项目重新导入、GitHub 改名或同步不会覆盖补充内容和标签。
 
-README 摘要与项目短简介目前沿用已有生成流程：摘要保存在 project_readme_summaries，成功后把文本发布到 project_enrichments，记录来源和生成时间。事务锁定 README 并核对哈希，防止发布过期结果。后续可独立生成更短的卡片简介，无需调整 GitHub 数据表。本次迁移不自动调用 AI 生成新简介或批量打标签。
+README AI 总结及向项目简介发布的流程已移除。已有 project_enrichments 内容和来源信息保留，README 同步、HTML 回填不会改写项目简介。00018 删除历史 project_readme_summaries / project_readme_summary_jobs 表；已有项目简介及生成来源独立保存，不受删除影响。基于 GitHub description 的中文简介生成尚未接入。
 
 API 保持平铺结构，description 来自独立表，tags 为标签名称数组；缺少简介返回空字符串，缺少标签返回 []。旧 category 兼容返回第一个标签或“未分类”，categories 兼容返回标签词典名称列表，二者均在 OpenAPI 标为 deprecated。收藏筛选匹配全部应用标签。标签别名已具备存储结构；搜索页目前仍使用本地示例，本次不接入真实全文/语义搜索或别名扩展。
 
@@ -30,7 +30,7 @@ API 保持平铺结构，description 来自独立表，tags 为标签名称数�
 
 Down 恢复旧简介列和单分类列。若任一项目已经有多个标签，Down 主动失败并回滚，避免只选一个标签而丢失其他关联。旧结构无法保存标签别名、来源和简介生成元数据；完整恢复应使用迁移前备份并回退应用版本。
 
-验证：设置 TEST_DATABASE_URL 后运行 Go 测试；数据库测试只写临时 schema。涉及缓存的测试另使用隔离 Redis。覆盖旧分类与简介回填、生成来源、空关联、多标签读取、重复升级、降级保护、外键级联、重新导入保留应用内容和过期摘要拒绝发布。
+验证：设置 TEST_DATABASE_URL 后运行 Go 测试；数据库测试只写临时 schema。涉及缓存的测试另使用隔离 Redis。覆盖旧分类与简介回填、生成来源、空关联、多标签读取、重复升级、降级保护、外键级联、重新导入保留应用内容和 README 更新保留已有简介。
 
 ## 本机执行记录（2026-11-03）
 

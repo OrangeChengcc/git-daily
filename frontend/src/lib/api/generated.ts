@@ -200,8 +200,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * 获取已收录项目、当前 README 文本与对应版本的 AI 总结
-         * @description 接受稳定项目 ID 或当前 GitHub 路径，不区分大小写。读取不触发 AI。媒体由浏览器直接加载外链。
+         * 获取已收录项目、当前 README 文本与预渲染 HTML
+         * @description 接受稳定项目 ID 或当前 GitHub 路径，不区分大小写。读取不触发同步或渲染。媒体由浏览器直接加载外链。
          */
         get: operations["getProjectDetail"];
         put?: never;
@@ -259,6 +259,26 @@ export interface paths {
         put?: never;
         /** 从 GitHub Star 列表同步并完全对齐当前用户的收藏 */
         post: operations["syncMyGitHubFavorites"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/top100": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * GitHub 全站公开仓库 Star 前 100，每七天发布独立排名快照
+         * @description GitHub 搜索按 Star 降序，包含 Fork 和已归档仓库。读取不调用 GitHub、不排序全部项目；按已发布排名分页并关联当前项目资料。Star 数更新不改变本期排名。
+         */
+        get: operations["listTop100Projects"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -380,8 +400,10 @@ export interface components {
         ProjectDetailResponse: {
             project: components["schemas"]["Project"];
             readme: {
-                /** @description 原始 Markdown；渲染前必须清理不安全 HTML 与 URL */
+                /** @description 保留的原始 Markdown；详情页面使用后台生成的 html，不在访问时解析原文 */
                 content: string;
+                /** @description 后台预渲染并清理的 HTML 片段，固定到当前正文、来源 commit 和渲染版本；等待回填时为 null */
+                html: string | null;
                 /**
                  * Format: uri
                  * @description 固定到真实仓库 commit 的 GitHub README 地址
@@ -391,14 +413,6 @@ export interface components {
                 contentHash: string;
                 /** Format: date-time */
                 fetchedAt: string;
-            } | null;
-            summary: {
-                /** @enum {string} */
-                status: "pending" | "processing" | "ready" | "failed";
-                /** @description 仅在 ready 状态返回当前 README 版本的总结 */
-                text?: string;
-                /** Format: date-time */
-                generatedAt?: string;
             } | null;
         };
         Project: {
@@ -453,6 +467,28 @@ export interface components {
             homepage?: string;
             archived: boolean;
             dataAvailable: boolean;
+        };
+        Top100Project: components["schemas"]["Project"] & {
+            rank: number;
+        };
+        Top100Response: {
+            projects: components["schemas"]["Top100Project"][];
+            /**
+             * Format: int64
+             * @description 当前已发布榜单版本；首次发布前为 null
+             */
+            snapshotId: number | null;
+            page: number;
+            /** @enum {integer} */
+            pageSize: 20;
+            total: number;
+            /** @description 尚无榜单、榜单获取已超过七天，或当前页项目资料最近同步失败 */
+            unavailable: boolean;
+            /**
+             * Format: date-time
+             * @description 本期排名从 GitHub 获取的时间；不代表项目资料的最后同步时间
+             */
+            updatedAt: string | null;
         };
         TrendingProject: components["schemas"]["Project"] & {
             /**
@@ -629,7 +665,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description 持久化累计统计 */
+            /** @description 持久化累计统计的快照，服务端缓存 3 秒，缓存故障时回退数据库 */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -671,7 +707,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description 已记录或已去重，返回最新累计统计 */
+            /** @description 新访问写入后返回数据库累计值；重复上报允许返回 3 秒缓存快照 */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -1214,6 +1250,47 @@ export interface operations {
                 };
             };
             /** @description GitHub 或收藏服务暂时不可用 */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    listTop100Projects: {
+        parameters: {
+            query?: {
+                /** @description 每页固定 20 条，超出当前榜单实际页数时返回末页 */
+                page?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 最新已发布榜单的当前页；尚未发布时返回空列表和 unavailable=true，采集失败保留上一份榜单 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Top100Response"];
+                };
+            };
+            /** @description 页码不是 1～5 的整数 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description 榜单数据库暂不可用 */
             503: {
                 headers: {
                     [name: string]: unknown;

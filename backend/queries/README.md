@@ -17,3 +17,5 @@
 `search_inspirations.sql` 定义搜索弹幕的有效展示列表、管理列表与增删改查询。公开查询过滤下架、未开始和已结束的条目，按行、顺序和 id 排列；更新时写入 `updated_at`。查询代码不代表已开放 HTTP 管理接口。
 
 根目录执行 `make generate-sql`。sqlc 从 `database/schema` 读取表结构，生成 pgx 查询代码到 `backend/internal/platform/postgres/sqlc`。查询或表结构变更后重新生成，不手工修改生成文件。
+
+`top100.sql` 定义最新已发布快照、每页 20 条榜单关联查询，以及完整 100 项快照的事务创建和发布校验。

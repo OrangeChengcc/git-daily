@@ -11,9 +11,9 @@ export type ProjectDetailData = ProjectPresentation & {
   author: string;
   name: string;
   github: string;
+  avatarUrl: string | null;
   description: string;
   topics: string[];
-  readme: components["schemas"]["ProjectDetailResponse"]["readme"];
-  summary: components["schemas"]["ProjectDetailResponse"]["summary"];
+  readme: Omit<NonNullable<components["schemas"]["ProjectDetailResponse"]["readme"]>, "content"> | null;
   resources: Resource[];
 };

@@ -2,7 +2,7 @@
 
 ## 当前实现
 
-Next.js 在服务端通过 HTTP 调用 Go，Go 提供项目、标签、README 摘要和登录用户收藏数据。前端只负责渲染、交互和展示配置；收藏必须登录，并由 PostgreSQL 持久化。GitHub OAuth App 令牌只在 Go 后端加密保存。
+Next.js 在服务端通过 HTTP 调用 Go，Go 提供项目、标签、README 原文与 HTML 和登录用户收藏数据。前端只负责渲染、交互和展示配置；收藏必须登录，并由 PostgreSQL 持久化。GitHub OAuth App 令牌只在 Go 后端加密保存。
 
 ```text
 页面请求 → Next.js → Go /api/v1/projects → Redis
@@ -15,7 +15,7 @@ make sync-stars → GitHub Star History API → PostgreSQL 周历史与增长统
 Go 导入命令 → GitHub Search 按 Star 发现仓库 → 逐仓库 GET 完整详情 → PostgreSQL 去重入库
 浏览器 → Next.js 同源代理 → Go /api/v1/me/favorites → PostgreSQL user_favorites（按 starred_at/created_at 倒序）
 Go 周期任务 → GitHub /user/starred → PostgreSQL user_favorites（按 starred_at 对齐）
-项目同步 → GitHub README API → PostgreSQL project_readmes → 摘要任务 → AI 兼容接口 → project_enrichments.description
+README 同步 → GitHub README API → PostgreSQL project_readmes + project_readme_renders + 媒体外链
 项目/README 文本变化 → project_search_index_jobs → Embedding 生成 → project_search_documents
 ```
 
@@ -65,7 +65,7 @@ GET /api/v1/trending 只读取快照；period 接受 daily/weekly/monthly，默�
 
 ## 尚未加入
 
-项目管理后台和更大规模的任务队列尚未实现。主题等浏览器偏好沿用 localStorage；收藏需要登录，GitHub Star 列表同步到 user_favorites，独立 Star 服务负责 OAuth Token 刷新和 GitHub Star 写入，当前使用 `public_repo offline_access`；访问令牌 8 小时过期，令牌在 PostgreSQL 中 AES-GCM 加密。README 原文、摘要任务和外部媒体链接保存在 PostgreSQL，媒体文件不下载；AI 未配置时仍会保存 README，摘要任务等待配置后处理。项目发现与导入通过手动 Go 命令提供，定时任务同时负责刷新已入库项目、README 和已授权用户的 Star 列表。
+项目管理后台和更大规模的任务队列尚未实现。主题等浏览器偏好沿用 localStorage；收藏需要登录，GitHub Star 列表同步到 user_favorites，独立 Star 服务负责 OAuth Token 刷新和 GitHub Star 写入，当前使用 `public_repo offline_access`；访问令牌 8 小时过期，令牌在 PostgreSQL 中 AES-GCM 加密。README 原文、预渲染 HTML 和外部媒体链接保存在 PostgreSQL，媒体文件不下载；README AI 总结流程已移除，已有项目简介保留。项目发现与导入通过手动 Go 命令提供，定时任务同时负责刷新已入库项目、README 和已授权用户的 Star 列表。
 
 ## 用户登录
 
@@ -83,9 +83,13 @@ Next.js 将 /api/auth/* 同源代理到 Go，浏览器不跨域读取 API。Go �
 
 站点仓库额外提供 `/api/v1/site/repository/star` 的 GET/PUT，由现有会话识别用户，复用独立 stars.Service 与用户 OAuth Token。GET 通过 GitHub 单仓库接口区分 204 已 Star 与 404 未 Star；PUT 校验 Origin 后幂等 Star，确认成功才返回 204。成功写入推进公开总数缓存的共享版本与本实例原子版本，历史快照保留；前端重新读取真实数量，不本地加一。403 来源拒绝、409 需要授权、429 限流与 503 上游故障有独立错误码，限流按 Retry-After 冷却。入口不直接写 user_favorites，既有全量同步仍可能随后将该 Star 导入收藏。详见 backend/internal/site/README.md。
 
+## GitHub 全站 Top100
+
+`top100_snapshots` / `top100_entries` 保存每周固定排名，所有项目资料通过 `project_catalog` 关联当前项目表。Go 每小时检查榜单年龄，达到七天才从 GitHub 全站公开仓库搜索（包括 Fork 和已归档项目）读取按 Star 降序的前 100；完整导入资料后在事务中发布新榜单，多实例共享同步锁，失败保留旧榜单。手动使用 `make sync-top100`。独立 `GET /api/v1/top100?page=N` 只读取排名及当前页 20 个项目，Next.js 不再调用全量列表进行排名。来源、字段及发布规则见 [Top100](top100.md)。
+
 ## 网站统计
 
-根布局 StatisticsProvider 为每个新浏览器文档生成一个随机 UUID，首次挂载后通过同源 POST /api/stats/visits 上报。站内切页复用根布局，不重复上报；刷新会生成新 ID。Go 使用 Redis SET NX、24 小时 TTL 对 UUID 去重，只有首次接受才增加 PostgreSQL site_daily_statistics 的当日 new_visits。数据库仅保留日期、当日新增访问数与注册数，日期按 Asia/Shanghai 计算，不保留访问 UUID 或逐次访问时间。首次注册在用户创建事务内增加 new_registrations，重复登录不增加。GET /api/stats 对每日汇总求和，继续向 SiteFooter 返回累计数。Redis 故障时不上报未去重的访问，查询汇总仍可用；去重键丢失或到期后相同 UUID 可再次计数。跨 Redis/PostgreSQL 无分布式事务，明确 SQL 失败时释放去重键，结果不明时保留以避免重复增加，极端故障可能漏计。迁移、口径和测试见 backend/internal/statistics/README.md。
+根布局 StatisticsProvider 为每个新浏览器文档生成一个随机 UUID，首次挂载后通过同源 POST /api/stats/visits 上报。站内切页复用根布局，不重复上报；刷新会生成新 ID。Go 使用 Redis SET NX、24 小时 TTL 对 UUID 去重，只有首次接受才增加 PostgreSQL site_daily_statistics 的当日 new_visits。数据库仅保留日期、当日新增访问数与注册数，日期按 Asia/Shanghai 计算，不保留访问 UUID 或逐次访问时间。首次注册在用户创建事务内增加 new_registrations，重复登录不增加。GET /api/stats 通过 Redis 缓存累计结果 3 秒，未命中或缓存故障时对每日汇总求和，继续向 SiteFooter 返回累计数；新访问写入成功后强制回源并刷新缓存，重复访问可命中缓存。注册后的公开读取允许短暂缓存延迟，不影响注册事务与序号。前端复用进行中的上报 Promise，避免 Strict Mode 和重复点击产生并发上报。Redis 故障时不上报未去重的访问，查询汇总仍可用；去重键丢失或到期后相同 UUID 可再次计数。跨 Redis/PostgreSQL 无分布式事务，明确 SQL 失败时释放去重键，结果不明时保留以避免重复增加，极端故障可能漏计。迁移、口径和测试见 backend/internal/statistics/README.md。
 
 ## 字段范围变更
 
@@ -95,4 +99,6 @@ Next.js 将 /api/auth/* 同源代理到 Go，浏览器不跨域读取 API。Go �
 
 00004 合并项目名称、删除项目预置语言和人工排序，并在事务中复制、替换项目表以调整实际列顺序。保留字段逐项复制并恢复约束、索引；已有 github_name 优先，缺失时承接旧 name。当前 API 仅提供 githubName，Redis 缓存版本升级为 v4。AI 中文总结尚未实现。
 
-项目详情页通过 `GET /api/v1/projects/{owner}/{repo}` 获取 PostgreSQL 中的项目、README 与当前版本摘要，不再使用详情示例文案。Next.js 按请求读取，分别显示未收录、后端故障、等待同步和摘要生成状态。README 支持 GFM 与经过清理的 HTML，媒体由浏览器直接加载 HTTPS 外链；相对路径固定到同步时的真实仓库 commit。详情接口及验证方式见 [README 模块说明](../backend/internal/readme/README.md)。
+项目详情页通过 `GET /api/v1/projects/{owner}/{repo}` 获取 PostgreSQL 中的项目、README 原文和预渲染 HTML，不再使用详情示例文案。Next.js 按请求读取，分别显示未收录、后端故障、等待同步和 HTML 准备状态。README 支持 GFM 与经过清理的 HTML，媒体由浏览器直接加载 HTTPS 外链；相对路径固定到同步时的真实仓库 commit。详情接口及验证方式见 [README 模块说明](../backend/internal/readme/README.md)。
+
+00017 起，README 在后台同步时使用 Go 预渲染并清理为 HTML 片段，保存到 `project_readme_renders`，详情页直接展示，不在访问时解析 Markdown。渲染记录按正文哈希、来源 URL（commit/路径）与渲染器版本匹配；缺失或版本过期由后台自动回填，也可执行 `make render-readmes`，无需 GitHub/AI 请求或对象存储。原文保留用于重新渲染，HTML 与媒体链接不会替代原始数据。

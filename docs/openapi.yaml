@@ -75,7 +75,7 @@ paths:
       summary: 公开累计访问次数与累计注册人数，读取不会增加访问次数
       responses:
         '200':
-          description: 持久化累计统计
+          description: 持久化累计统计的快照，服务端缓存 3 秒，缓存故障时回退数据库
           content:
             application/json:
               schema:
@@ -112,7 +112,7 @@ paths:
                   description: 每个浏览器文档随机生成一次 UUID，站内切页和请求重试保持不变；仅在 Redis 保留 24 小时去重
       responses:
         '200':
-          description: 已记录或已去重，返回最新累计统计
+          description: 新访问写入后返回数据库累计值；重复上报允许返回 3 秒缓存快照
           content:
             application/json:
               schema:
@@ -263,8 +263,8 @@ paths:
   /api/v1/projects/{owner}/{repo}:
     get:
       operationId: getProjectDetail
-      summary: 获取已收录项目、当前 README 文本与对应版本的 AI 总结
-      description: 接受稳定项目 ID 或当前 GitHub 路径，不区分大小写。读取不触发 AI。媒体由浏览器直接加载外链。
+      summary: 获取已收录项目、当前 README 文本与预渲染 HTML
+      description: 接受稳定项目 ID 或当前 GitHub 路径，不区分大小写。读取不触发同步或渲染。媒体由浏览器直接加载外链。
       parameters:
         - name: owner
           in: path
@@ -488,6 +488,39 @@ paths:
                 $ref: '#/components/schemas/Error'
         '503':
           description: GitHub 或收藏服务暂时不可用
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/v1/top100:
+    get:
+      operationId: listTop100Projects
+      summary: GitHub 全站公开仓库 Star 前 100，每七天发布独立排名快照
+      description: GitHub 搜索按 Star 降序，包含 Fork 和已归档仓库。读取不调用 GitHub、不排序全部项目；按已发布排名分页并关联当前项目资料。Star 数更新不改变本期排名。
+      parameters:
+        - name: page
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 5
+            default: 1
+          description: 每页固定 20 条，超出当前榜单实际页数时返回末页
+      responses:
+        '200':
+          description: 最新已发布榜单的当前页；尚未发布时返回空列表和 unavailable=true，采集失败保留上一份榜单
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Top100Response'
+        '400':
+          description: 页码不是 1～5 的整数
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: 榜单数据库暂不可用
           content:
             application/json:
               schema:
@@ -733,18 +766,22 @@ components:
           type: string
     ProjectDetailResponse:
       type: object
-      required: [project, readme, summary]
+      required: [project, readme]
       properties:
         project:
           $ref: '#/components/schemas/Project'
         readme:
           type: object
           nullable: true
-          required: [content, sourceUrl, contentHash, fetchedAt]
+          required: [content, html, sourceUrl, contentHash, fetchedAt]
           properties:
             content:
               type: string
-              description: 原始 Markdown；渲染前必须清理不安全 HTML 与 URL
+              description: 保留的原始 Markdown；详情页面使用后台生成的 html，不在访问时解析原文
+            html:
+              type: string
+              nullable: true
+              description: 后台预渲染并清理的 HTML 片段，固定到当前正文、来源 commit 和渲染版本；等待回填时为 null
             sourceUrl:
               type: string
               format: uri
@@ -754,20 +791,6 @@ components:
             contentHash:
               type: string
             fetchedAt:
-              type: string
-              format: date-time
-        summary:
-          type: object
-          nullable: true
-          required: [status]
-          properties:
-            status:
-              type: string
-              enum: [pending, processing, ready, failed]
-            text:
-              type: string
-              description: 仅在 ready 状态返回当前 README 版本的总结
-            generatedAt:
               type: string
               format: date-time
     Project:
@@ -859,6 +882,49 @@ components:
           type: boolean
         dataAvailable:
           type: boolean
+    Top100Project:
+      allOf:
+        - $ref: '#/components/schemas/Project'
+        - type: object
+          required: [rank]
+          properties:
+            rank:
+              type: integer
+              minimum: 1
+              maximum: 100
+    Top100Response:
+      type: object
+      required: [projects, snapshotId, page, pageSize, total, unavailable, updatedAt]
+      properties:
+        projects:
+          type: array
+          maxItems: 20
+          items:
+            $ref: '#/components/schemas/Top100Project'
+        snapshotId:
+          type: integer
+          format: int64
+          nullable: true
+          description: 当前已发布榜单版本；首次发布前为 null
+        page:
+          type: integer
+          minimum: 1
+          maximum: 5
+        pageSize:
+          type: integer
+          enum: [20]
+        total:
+          type: integer
+          minimum: 0
+          maximum: 100
+        unavailable:
+          type: boolean
+          description: 尚无榜单、榜单获取已超过七天，或当前页项目资料最近同步失败
+        updatedAt:
+          type: string
+          format: date-time
+          nullable: true
+          description: 本期排名从 GitHub 获取的时间；不代表项目资料的最后同步时间
     TrendingProject:
       allOf:
         - $ref: '#/components/schemas/Project'
