@@ -1,29 +1,72 @@
-# README 与项目详情
+# README 同步与项目详情
 
-先执行 `make db-migrate`，迁移 00012 创建 README 文本、摘要、外链和任务四张表；00017 创建 `project_readme_renders` 保存预渲染 HTML。
+迁移 00017 创建预渲染 HTML 表；00018 移除历史 AI 摘要流程；00019 创建独立同步状态表；00020 接入调度、状态回填、新项目触发器和共享限流暂停。
 
-`GET /api/v1/projects/{owner}/{repo}` 返回 `project` 和可空的 `readme`。路径接受稳定项目 ID 和当前 GitHub 路径，不区分大小写；未知项目返回 404，数据库故障返回 503。README 尚未同步时返回 null，不伪造项目内容。接口不再返回 README AI 总结字段。
+## 调度
 
-详情页由 Next.js 服务端通过 `API_BASE_URL` 请求 Go，读取不经过项目列表缓存，也不触发渲染、GitHub 或 AI。README 在同步时由 Go 使用 Goldmark（GFM）转换成 HTML，再通过 Bluemonday 白名单清理脚本、事件属性、iframe、内联 SVG 和不安全 URL，保留表格、任务列表、折叠内容及图片、视频。前端直接展示 `readme.html`，不再包含 Markdown 解析依赖，也不向客户端组件传递原文。
+- `README_POLL_INTERVAL=1h`：启动时检查一次，以后每小时处理到期任务。
+- `README_CHECK_INTERVAL=168h`：获取成功或明确无 README 后，从本次完成时间起七天再检查。
+- `README_BATCH_SIZE=50`：每批最多 50 个，单 worker，以 300ms 间隔发起项目检查。新项目首次获取优先，其余按到期时间和 ID 排序。
+- 迁移将已有快照均匀散列到未来七天；未获取项目立即到期。所有项目新增路径（导入、收藏、Trending）由数据库触发器创建首次任务。
+- PostgreSQL 使用 `(next_check_at, project_id)` 索引选择到期任务，不扫描全部项目到 Go 内存。数据库 advisory lock 防止多个实例重复同步。
+- 连续前两次失败一小时后重试，第三次起六小时后重试；成功后清零。网络失败保留上次成功内容。
+- GitHub 限流将恢复时间持久化到 `github_api_sync_control`（00023 起与项目资料、Trending、Top100 共用，旧 `readme_sync_control` 保留兼容回退），所有 README worker 共用，重启仍有效，下一轮到期检查后恢复。
 
-HTML 作为片段存 PostgreSQL，不生成本地 `.html` 文件，不需要对象存储。渲染记录保存正文哈希、来源 URL（包含 commit 和 README 路径）、渲染器版本与时间；详情查询只返回全部匹配的结果，等待回填时 `html` 为 null。原始 Markdown 继续保留在 `readme.content`，供重新渲染和兼容 API 使用。
+`project_readme_sync_state.status` 为 `pending / ready / missing / failed`；`last_checked_at` 是最近成功检查时间，正文未变或确认没有 README 都算成功。`failure_count` 记录连续失败次数。
 
-图片、动图和视频仍由浏览器直接请求 HTTPS 外链，本站不代理和下载媒体；图片设置懒加载，视频保留播放控件且不预加载。相对链接在生成 HTML 时按 README 所在目录解析，根路径按仓库根目录解析，媒体地址固定到真实 commit。标题与自定义锚点带 `user-content-` 前缀；外链带 `noopener noreferrer`，移除未校验的 srcset。
+每次先获取默认分支真实 commit，再获取对应 README，通常两个 GitHub 请求，保证相对资源固定在同一版本。只有 commit 获取成功且 README 接口返回 404 才判定没有 README；仓库不存在、无权限、网络错误及限流不会误判为空。
 
-升级后运行 `make render-readmes`，从数据库已有原文回填 HTML，不请求 GitHub 或 AI；服务启动和周期任务也会先回填缺失或渲染版本过期的结果。修改渲染规则时递增 `rendererVersion`。新 README 的原文、HTML 和媒体在同一事务保存；回填发布时锁定并核对当前哈希、来源，拒绝覆盖更新后的快照。正文不变但 commit 改变时也更新 HTML 链接和 fetched_at。
+比较正文 SHA-256、来源 URL（commit 与路径）、渲染器版本。全部相同只更新检查状态，不重写原文、HTML 或媒体；变化时在事务中一起发布。原文不变但 commit 变化仍会更新资源链接。失败和缺失都不会删除原始快照；缺失状态会隐藏旧内容与媒体，直到重新获取成功。
 
-同步器先解析默认分支最新的真实 commit，再按该 commit 获取 README。README API 的 `sha` 是 blob 标识，不能用作媒体文件的版本。源码链接固定到 commit；相对文件链接按 README 所在目录解析，`/assets/...` 按仓库根目录解析。尚未同步的项目优先按 Star 数获取；同步随服务启动执行，后续间隔由 `SYNC_INTERVAL` 控制。
+## 预渲染与过滤
 
-README AI 总结、任务创建/处理及向项目简介发布的代码已移除。已有项目简介保留；00018 删除历史摘要表和任务表，README 同步和 HTML 回填不修改项目简介。基于 GitHub description 的中文简介生成尚未接入，也不再读取 AI 配置。
+Go 使用 Goldmark GFM 生成 HTML，通过 Bluemonday 清理脚本、事件、iframe、内联 SVG 和危险 URL，然后过滤展示内容。HTML 片段存 PostgreSQL，不需要对象存储或本地 HTML 文件。原始 Markdown 完整保留，便于重新渲染。
 
-00019 新增独立的 `project_readme_sync_state` 表，预留下一次检查时间、最近成功检查时间和连续失败次数。迁移创建空表，当前同步器尚未读写该表，七天交错同步后续接入；现有同步行为不变。
+过滤规则采用保守匹配：
 
-验证：
+- 移除明确的 Sponsors、Backers、Supporters、Support us、Donate、Contributors 及对应中文标题章节，到下一个同级或更高标题结束。
+- 移除 contrib.rocks 贡献者图片、OpenCollective 赞助墙、图片形式的赞助入口。
+- 移除没有说明文字且至少三个 GitHub/Gravatar 头像组成的独立头像墙。
+- 保留技术 Support、Contributing、Acknowledgements、项目 Logo、单个作者头像及正文中的普通链接。非标准赞助标题可能保留，需要以样例扩展规则，避免误删正文。
+
+媒体记录从最终安全 HTML 提取，已过滤头像不会继续出现在媒体接口中。图片、动图和视频由浏览器直接加载 HTTPS 外链，本站不下载或代理。相对链接按 README 路径解析并固定到 commit；图片懒加载，视频保留控件且不预加载，锚点加 `user-content-` 前缀。
+
+`make render-readmes` 从已有原文重新生成当前渲染器版本的 HTML 与媒体，不请求 GitHub。启动及周期任务也先补齐缺失/过期 HTML。修改过滤或渲染规则时递增 `rendererVersion`；发布回填结果时锁定并校验当前快照，避免覆盖并发同步后的内容。
+
+## API 与运维
+
+`GET /api/v1/projects/{owner}/{repo}` 返回项目、可空的 `readme` 和 `readmeStatus`；未知项目 404，数据库故障 503。详情页直接读取保存的 HTML，不等待 GitHub 或实时解析 Markdown。确认没有 README 时展示“该项目暂无 README”；等待首次同步与获取失败分别展示对应提示。
+
+```sh
+make db-migrate          # 先升级数据库，再启动新后端
+make render-readmes     # 已有原文重新过滤，不请求 GitHub
+make sync-readmes       # 只处理一批到期项目
+make initialize-readmes # 分批获取尚未尝试的项目，最多运行 30 分钟；出错/限流停止，可重复运行
+```
+
+3000 个项目稳定轮换时，平均每天约 429 次检查、858 次 GitHub 请求（不含首次获取、重试及其他模块）。首次导入可以执行初始化命令加快回填；否则按每小时 50 个逐批完成。新项目进入队列不代表立即发起网络请求。
+
+## 验证
 
 ```sh
 cd backend
-# 使用独立临时 schema，不写入现有项目或用户数据。
-TEST_DATABASE_URL=postgres://... go test ./internal/readme -run TestProjectDetailPostgresIntegration -v
+# 使用独立临时 schema，不写现有项目或用户数据。
+TEST_DATABASE_URL=postgres://... go test -race ./internal/readme ./internal/github ./cmd/db
 ```
 
-渲染与 URL 安全测试：`cd backend && go test ./internal/readme -run TestRenderHTML -v`。同一 PostgreSQL 配置下运行 `go test -race ./internal/readme -run 'Test.*PostgresIntegration' -v` 可验证迁移、回填、幂等、过期渲染拒绝发布、commit 更新、已有简介保留、废弃摘要表移除及迁移回滚/重新升级。
+集成测试覆盖 3000 项目错峰、迁移回滚重升、导入任务、批次上限、七天周期、内容幂等、失败退避、共享锁、持久限流、缺失后恢复、原文保留及 HTTP 详情和媒体返回。过滤测试覆盖标题层级/HTML 包装、技术文档保留与媒体一致性。
+
+浏览器回归可启动隔离数据夹具：
+
+```sh
+# 终端一：真实 GitHub 客户端连接本机模拟上游，写入临时 PostgreSQL schema。
+cd backend
+README_E2E_ADDR=127.0.0.1:18080 TEST_DATABASE_URL=postgres://... \
+  go test ./internal/readme -run '^TestReadmeBrowserFixture$' -v -timeout 16m
+# 终端二：前端构建后指向夹具（API_BASE_URL 同时用于构建时代理和运行时 SSR）。
+cd frontend
+API_BASE_URL=http://127.0.0.1:18080 npm run build
+API_BASE_URL=http://127.0.0.1:18080 ../node_modules/.bin/next start --hostname 127.0.0.1 --port 8767
+```
+
+打开 `/projects/demo/ready` 检查 Logo、Support、Contributing、视频控件与赞助/头像墙过滤，打开 `missing / failed / pending` 检查三种空状态。视频为示例外链，只检查控件和不预加载，不验证视频播放。结束后 `curl -X POST http://127.0.0.1:18080/__e2e/stop` 自动清理临时 schema；夹具最长运行 15 分钟。

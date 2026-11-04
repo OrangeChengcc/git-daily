@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"sort"
 	"time"
 
 	"gitdaily/api/internal/github"
@@ -15,12 +14,16 @@ import (
 type Store interface {
 	ListProjects(context.Context) ([]db.ProjectCatalog, error)
 	ListTags(context.Context) ([]string, error)
-	Save(context.Context, string, github.Repository) error
-	MarkSyncFailed(context.Context, string) error
+	ListSyncCandidates(context.Context, time.Time, int32) ([]db.ListProjectSyncCandidatesRow, error)
+	SaveChecked(context.Context, string, github.Repository, time.Time, time.Time) (bool, error)
+	RecordSyncFailure(context.Context, string, time.Time, time.Time) (bool, error)
+	SyncPausedUntil(context.Context) (time.Time, error)
+	PauseSync(context.Context, time.Time) error
 	TrySyncLock(context.Context) (func(), bool, error)
 }
 type GitHubClient interface {
 	GetRepository(context.Context, string) (github.Repository, error)
+	GetRepositoryByID(context.Context, int64) (github.Repository, error)
 }
 type ProjectCache interface {
 	Get(context.Context) (ListResponse, string, error)
@@ -28,13 +31,17 @@ type ProjectCache interface {
 	Invalidate(context.Context) error
 }
 type Service struct {
-	store  Store
-	github GitHubClient
-	cache  ProjectCache
+	store           Store
+	github          GitHubClient
+	cache           ProjectCache
+	batchSize       int32
+	checkInterval   time.Duration
+	requestInterval time.Duration
+	now             func() time.Time
 }
 
 func NewService(store Store, client GitHubClient, cache ProjectCache) *Service {
-	return &Service{store: store, github: client, cache: cache}
+	return &Service{store: store, github: client, cache: cache, batchSize: 50, checkInterval: 24 * time.Hour, requestInterval: 300 * time.Millisecond, now: time.Now}
 }
 
 func (s *Service) List(ctx context.Context) (ListResponse, error) {
@@ -68,65 +75,96 @@ func (s *Service) List(ctx context.Context) (ListResponse, error) {
 	return result, nil
 }
 
-// Sync only updates metadata after successful fetches; errors keep last-known good values.
+func (s *Service) Configure(batchSize int32, checkInterval time.Duration) {
+	s.batchSize, s.checkInterval = batchSize, checkInterval
+}
+
+// Sync checks only a bounded due batch. Reads continue using saved metadata.
 func (s *Service) Sync(ctx context.Context) error {
-	ctx, cancel := context.WithTimeout(ctx, 30*time.Minute)
-	defer cancel()
-	release, acquired, err := s.store.TrySyncLock(ctx)
-	if err != nil {
-		return err
-	}
-	if !acquired {
-		slog.Info("sync skipped: another instance holds the lock")
+	if s.github == nil {
 		return nil
 	}
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
+	defer cancel()
+	release, acquired, err := s.store.TrySyncLock(ctx)
+	if err != nil || !acquired {
+		return err
+	}
 	defer release()
-	rows, err := s.store.ListProjects(ctx)
+	paused, err := s.store.SyncPausedUntil(ctx)
 	if err != nil {
 		return err
 	}
-	// Refresh the least recently attempted repositories first so a failed or
-	// rate-limited round does not starve projects at the end of the display list.
-	sort.SliceStable(rows, func(i, j int) bool {
-		left, right := rows[i].SyncAttemptedAt, rows[j].SyncAttemptedAt
-		if left.Valid != right.Valid {
-			return !left.Valid
-		}
-		return left.Time.Before(right.Time)
-	})
-	var failures []error
-	for _, row := range rows {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		path := row.ID
-		if row.GithubFullName.Valid && row.GithubFullName.String != "" {
-			path = row.GithubFullName.String
-		}
-		repo, err := s.github.GetRepository(ctx, path)
-		if err != nil {
-			if ctx.Err() != nil {
-				return ctx.Err()
-			}
-			var limited *github.RateLimitError
-			if errors.As(err, &limited) {
-				return errors.Join(append(failures, err)...)
-			}
-			slog.Warn("GitHub sync failed", "project", row.ID, "error", err)
-			failures = append(failures, fmt.Errorf("sync failed for %s", row.ID))
-			if err := s.store.MarkSyncFailed(ctx, row.ID); err != nil {
-				failures = append(failures, fmt.Errorf("record sync failure: %w", err))
-			}
-		} else if err := s.store.Save(ctx, row.ID, repo); err != nil {
-			failures = append(failures, fmt.Errorf("save %s: %w", row.ID, err))
-		}
-		if s.cache != nil {
-			if err := s.cache.Invalidate(ctx); err != nil {
+	if paused.After(s.now()) {
+		return nil
+	}
+	rows, err := s.store.ListSyncCandidates(ctx, s.now(), s.batchSize)
+	if err != nil {
+		return err
+	}
+	dirty := false
+	defer func() {
+		if dirty && s.cache != nil {
+			cacheCtx, done := context.WithTimeout(context.WithoutCancel(ctx), time.Second)
+			defer done()
+			if err := s.cache.Invalidate(cacheCtx); err != nil {
 				slog.Warn("project cache invalidation failed; TTL will expire old data")
 			}
 		}
+	}()
+	var failures []error
+	for index, row := range rows {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if index > 0 && s.requestInterval > 0 {
+			timer := time.NewTimer(s.requestInterval)
+			select {
+			case <-ctx.Done():
+				timer.Stop()
+				return ctx.Err()
+			case <-timer.C:
+			}
+		}
+		var repo github.Repository
+		if row.GithubID.Valid && row.GithubID.Int64 > 0 {
+			repo, err = s.github.GetRepositoryByID(ctx, row.GithubID.Int64)
+		} else {
+			repo, err = s.github.GetRepository(ctx, row.Repository)
+		}
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		checkedAt := s.now()
+		if err == nil {
+			var changed bool
+			changed, err = s.store.SaveChecked(ctx, row.ID, repo, checkedAt, checkedAt.Add(s.checkInterval))
+			dirty = dirty || changed
+		}
+		if err != nil {
+			var limited *github.RateLimitError
+			if errors.As(err, &limited) {
+				resume := limited.RetryAt
+				if !resume.After(checkedAt) {
+					resume = checkedAt.Add(time.Minute)
+				}
+				return errors.Join(append(failures, err, s.store.PauseSync(ctx, resume))...)
+			}
+			failures = append(failures, fmt.Errorf("sync %s: %w", row.ID, err))
+			delay := time.Hour
+			if row.FailureCount >= 2 {
+				delay = 6 * time.Hour
+			}
+			changed, markErr := s.store.RecordSyncFailure(ctx, row.ID, checkedAt, checkedAt.Add(delay))
+			dirty = dirty || changed
+			if markErr != nil {
+				failures = append(failures, markErr)
+			}
+		}
 	}
-	slog.Info("GitHub sync finished", "projects", len(rows), "failures", len(failures))
+	if len(rows) > 0 {
+		slog.Info("GitHub metadata sync batch finished", "projects", len(rows), "failures", len(failures))
+	}
 	return errors.Join(failures...)
 }
 

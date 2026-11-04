@@ -10,13 +10,14 @@ import (
 	"gitdaily/api/internal/favorites"
 	"gitdaily/api/internal/projects"
 	"gitdaily/api/internal/readme"
+	"gitdaily/api/internal/search"
 	"gitdaily/api/internal/site"
 	"gitdaily/api/internal/statistics"
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
 )
 
-func NewRouter(service *projects.Service, trending *projects.OfficialTrendingService, top100 *projects.Top100Service, repository *site.Service, ready func(context.Context) error, login *auth.Handler, favorite *favorites.Handler, readmeHandler *readme.Handler, stats *statistics.Handler, repositoryStar *site.StarHandler) http.Handler {
+func NewRouter(service *projects.Service, trending *projects.OfficialTrendingService, top100 *projects.Top100Service, repository *site.Service, ready func(context.Context) error, login *auth.Handler, favorite *favorites.Handler, readmeHandler *readme.Handler, stats *statistics.Handler, repositoryStar *site.StarHandler, searchService *search.Service) http.Handler {
 	router := chi.NewRouter()
 	router.Use(middleware.RequestID)
 	router.Use(middleware.Recoverer)
@@ -41,6 +42,8 @@ func NewRouter(service *projects.Service, trending *projects.OfficialTrendingSer
 	router.With(middleware.Timeout(5*time.Second)).Get("/api/v1/site/repository", repository.Handler)
 	router.With(middleware.Timeout(6*time.Second)).Get("/api/v1/site/repository/star", repositoryStar.Get)
 	router.With(middleware.Timeout(6*time.Second)).Put("/api/v1/site/repository/star", repositoryStar.Put)
+	router.With(middleware.Timeout(10*time.Second)).Get("/api/v1/search", searchService.Handler)
+	router.With(middleware.Timeout(5*time.Second)).Get("/api/v1/search/inspirations", searchService.Inspirations)
 	router.Mount("/api/auth", login.Routes())
 	router.With(middleware.Timeout(5*time.Second)).Mount("/api/v1/me/favorites", favorite.Routes())
 	router.With(middleware.Timeout(5*time.Second)).Get("/api/v1/projects/{owner}/{repo}", readmeHandler.Detail)

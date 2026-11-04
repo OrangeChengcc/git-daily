@@ -4,6 +4,40 @@
  */
 
 export interface paths {
+    "/api/v1/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 项目名称关键词与跨语言语义混合检索，最多返回 20 个项目 */
+        get: operations["searchProjects"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/search/inspirations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 获取已上架且处于展示时段内的搜索灵感 */
+        get: operations["getSearchInspirations"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/site/repository": {
         parameters: {
             query?: never;
@@ -399,6 +433,11 @@ export interface components {
         };
         ProjectDetailResponse: {
             project: components["schemas"]["Project"];
+            /**
+             * @description missing 为已确认无 README；失败时保留历史快照，读取接口不触发同步
+             * @enum {string}
+             */
+            readmeStatus: "pending" | "ready" | "missing" | "failed";
             readme: {
                 /** @description 保留的原始 Markdown；详情页面使用后台生成的 html，不在访问时解析原文 */
                 content: string;
@@ -414,6 +453,30 @@ export interface components {
                 /** Format: date-time */
                 fetchedAt: string;
             } | null;
+        };
+        SearchResponse: {
+            query: string;
+            projects: components["schemas"]["SearchHit"][];
+            /** @enum {string} */
+            mode: "hybrid" | "keyword";
+            degraded: boolean;
+            /** Format: int64 */
+            indexedProjects: number;
+        };
+        SearchHit: components["schemas"]["Project"] & {
+            /** @description 排序分数，并非匹配概率 */
+            score: number;
+            /** @enum {string} */
+            matchType: "hybrid" | "semantic" | "keyword";
+        };
+        SearchInspiration: {
+            /** Format: int64 */
+            id: number;
+            label: string;
+            query: string;
+            lane: number;
+            position: number;
+            highlighted: boolean;
         };
         Project: {
             /** @description owner/repository，作为稳定的项目收藏标识 */
@@ -577,6 +640,77 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    searchProjects: {
+        parameters: {
+            query: {
+                q: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 按相关性排序；模型不可用或索引为空时 degraded=true，以关键词检索返回 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SearchResponse"];
+                };
+            };
+            /** @description 缺少或超长搜索词 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description 数据库或检索服务暂不可用 */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    getSearchInspirations: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 按行、位置和 id 升序 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["SearchInspiration"][];
+                    };
+                };
+            };
+            /** @description 数据库暂不可用 */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
     getSiteRepository: {
         parameters: {
             query?: never;

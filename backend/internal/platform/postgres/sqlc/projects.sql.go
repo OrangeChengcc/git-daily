@@ -11,6 +11,38 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const completeProjectCheck = `-- name: CompleteProjectCheck :exec
+UPDATE project_sync_state SET last_checked_at=$1,last_attempted_at=$1,
+ next_check_at=$2,failure_count=0 WHERE project_id=$3
+`
+
+type CompleteProjectCheckParams struct {
+	CheckedAt   pgtype.Timestamptz
+	NextCheckAt pgtype.Timestamptz
+	ProjectID   string
+}
+
+func (q *Queries) CompleteProjectCheck(ctx context.Context, arg CompleteProjectCheckParams) error {
+	_, err := q.db.Exec(ctx, completeProjectCheck, arg.CheckedAt, arg.NextCheckAt, arg.ProjectID)
+	return err
+}
+
+const failProjectCheck = `-- name: FailProjectCheck :exec
+UPDATE project_sync_state SET last_attempted_at=$1,next_check_at=$2,
+ failure_count=failure_count+1 WHERE project_id=$3
+`
+
+type FailProjectCheckParams struct {
+	CheckedAt   pgtype.Timestamptz
+	NextCheckAt pgtype.Timestamptz
+	ProjectID   string
+}
+
+func (q *Queries) FailProjectCheck(ctx context.Context, arg FailProjectCheckParams) error {
+	_, err := q.db.Exec(ctx, failProjectCheck, arg.CheckedAt, arg.NextCheckAt, arg.ProjectID)
+	return err
+}
+
 const findProjectForImport = `-- name: FindProjectForImport :one
 SELECT id, github_id FROM projects
 WHERE github_id = $1::bigint OR lower(id) = lower($2::text)
@@ -82,6 +114,69 @@ func (q *Queries) GetProjectByPath(ctx context.Context, dollar_1 string) (Projec
 	return i, err
 }
 
+const getProjectSyncPause = `-- name: GetProjectSyncPause :one
+SELECT paused_until FROM github_api_sync_control WHERE singleton=true
+`
+
+func (q *Queries) GetProjectSyncPause(ctx context.Context) (pgtype.Timestamptz, error) {
+	row := q.db.QueryRow(ctx, getProjectSyncPause)
+	var paused_until pgtype.Timestamptz
+	err := row.Scan(&paused_until)
+	return paused_until, err
+}
+
+const getReusableProjectByPath = `-- name: GetReusableProjectByPath :one
+SELECT p.id, p.github_id, p.github_name, p.github_full_name, p.owner_login, p.owner_avatar_url, p.github_description, p.language, p.topics, p.license, p.stars, p.forks, p.subscribers_count, p.open_issues, p.default_branch, p.visibility, p.archived, p.disabled, p.is_fork, p.is_template, p.html_url, p.homepage, p.clone_url, p.ssh_url, p.github_created_at, p.github_updated_at, p.pushed_at, p.synced_at, p.sync_attempted_at, p.sync_failed, p.description, p.tags FROM project_catalog p JOIN project_sync_state s ON s.project_id=p.id
+WHERE lower(COALESCE(NULLIF(p.github_full_name,''),p.id))=lower($1::text)
+ AND p.synced_at IS NOT NULL AND p.stars IS NOT NULL AND s.next_check_at > $2::timestamptz
+LIMIT 1
+`
+
+type GetReusableProjectByPathParams struct {
+	Repository string
+	DueAt      pgtype.Timestamptz
+}
+
+func (q *Queries) GetReusableProjectByPath(ctx context.Context, arg GetReusableProjectByPathParams) (ProjectCatalog, error) {
+	row := q.db.QueryRow(ctx, getReusableProjectByPath, arg.Repository, arg.DueAt)
+	var i ProjectCatalog
+	err := row.Scan(
+		&i.ID,
+		&i.GithubID,
+		&i.GithubName,
+		&i.GithubFullName,
+		&i.OwnerLogin,
+		&i.OwnerAvatarUrl,
+		&i.GithubDescription,
+		&i.Language,
+		&i.Topics,
+		&i.License,
+		&i.Stars,
+		&i.Forks,
+		&i.SubscribersCount,
+		&i.OpenIssues,
+		&i.DefaultBranch,
+		&i.Visibility,
+		&i.Archived,
+		&i.Disabled,
+		&i.IsFork,
+		&i.IsTemplate,
+		&i.HtmlUrl,
+		&i.Homepage,
+		&i.CloneUrl,
+		&i.SshUrl,
+		&i.GithubCreatedAt,
+		&i.GithubUpdatedAt,
+		&i.PushedAt,
+		&i.SyncedAt,
+		&i.SyncAttemptedAt,
+		&i.SyncFailed,
+		&i.Description,
+		&i.Tags,
+	)
+	return i, err
+}
+
 const insertImportedProject = `-- name: InsertImportedProject :exec
 INSERT INTO projects (id, github_id, github_name)
 VALUES ($1, $2, $3)
@@ -96,6 +191,51 @@ type InsertImportedProjectParams struct {
 func (q *Queries) InsertImportedProject(ctx context.Context, arg InsertImportedProjectParams) error {
 	_, err := q.db.Exec(ctx, insertImportedProject, arg.ID, arg.GithubID, arg.GithubName)
 	return err
+}
+
+const listProjectSyncCandidates = `-- name: ListProjectSyncCandidates :many
+SELECT p.id,p.github_id,COALESCE(NULLIF(p.github_full_name,''),p.id) AS repository,s.failure_count
+FROM project_sync_state s JOIN projects p ON p.id=s.project_id
+WHERE s.next_check_at <= $1::timestamptz
+ORDER BY (s.last_checked_at IS NULL AND s.failure_count=0) DESC,s.next_check_at,s.project_id
+LIMIT $2
+`
+
+type ListProjectSyncCandidatesParams struct {
+	DueAt     pgtype.Timestamptz
+	BatchSize int32
+}
+
+type ListProjectSyncCandidatesRow struct {
+	ID           string
+	GithubID     pgtype.Int8
+	Repository   string
+	FailureCount int32
+}
+
+func (q *Queries) ListProjectSyncCandidates(ctx context.Context, arg ListProjectSyncCandidatesParams) ([]ListProjectSyncCandidatesRow, error) {
+	rows, err := q.db.Query(ctx, listProjectSyncCandidates, arg.DueAt, arg.BatchSize)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListProjectSyncCandidatesRow
+	for rows.Next() {
+		var i ListProjectSyncCandidatesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.GithubID,
+			&i.Repository,
+			&i.FailureCount,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listProjects = `-- name: ListProjects :many
@@ -179,16 +319,32 @@ func (q *Queries) ListTags(ctx context.Context) ([]string, error) {
 	return items, nil
 }
 
-const markSyncFailed = `-- name: MarkSyncFailed :exec
-UPDATE projects SET sync_failed = true, sync_attempted_at = now() WHERE id = $1
+const markSyncFailed = `-- name: MarkSyncFailed :execrows
+UPDATE projects SET sync_failed = true, sync_attempted_at = now() WHERE id = $1 AND NOT sync_failed
 `
 
-func (q *Queries) MarkSyncFailed(ctx context.Context, id string) error {
-	_, err := q.db.Exec(ctx, markSyncFailed, id)
+func (q *Queries) MarkSyncFailed(ctx context.Context, id string) (int64, error) {
+	result, err := q.db.Exec(ctx, markSyncFailed, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const pauseProjectSync = `-- name: PauseProjectSync :exec
+WITH paused AS (
+ UPDATE github_api_sync_control SET paused_until=GREATEST(paused_until,$1::timestamptz)
+ WHERE singleton=true RETURNING paused_until
+)
+UPDATE readme_sync_control SET paused_until=paused.paused_until FROM paused WHERE singleton=true
+`
+
+func (q *Queries) PauseProjectSync(ctx context.Context, pausedUntil pgtype.Timestamptz) error {
+	_, err := q.db.Exec(ctx, pauseProjectSync, pausedUntil)
 	return err
 }
 
-const saveGitHubMetadata = `-- name: SaveGitHubMetadata :exec
+const saveGitHubMetadata = `-- name: SaveGitHubMetadata :execrows
 UPDATE projects SET
     github_id = $1, github_description = $2, language = $3,
     stars = $4, forks = $5, github_created_at = $6,
@@ -200,6 +356,8 @@ UPDATE projects SET
     owner_login = $24, owner_avatar_url = $25, license = $26,
     synced_at = now(), sync_attempted_at = now(), sync_failed = false
 WHERE id = $27
+AND (synced_at IS NULL OR sync_failed OR ROW(github_id, github_description, language, stars, forks, github_created_at, github_updated_at, pushed_at, open_issues, default_branch, topics, homepage, archived, github_name, github_full_name, html_url, subscribers_count, disabled, visibility, is_fork, is_template, clone_url, ssh_url, owner_login, owner_avatar_url, license)
+ IS DISTINCT FROM ROW($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, COALESCE($17::bigint, subscribers_count), $18, $19, $20, $21, $22, $23, $24, $25, $26))
 `
 
 type SaveGitHubMetadataParams struct {
@@ -232,8 +390,8 @@ type SaveGitHubMetadataParams struct {
 	ID                string
 }
 
-func (q *Queries) SaveGitHubMetadata(ctx context.Context, arg SaveGitHubMetadataParams) error {
-	_, err := q.db.Exec(ctx, saveGitHubMetadata,
+func (q *Queries) SaveGitHubMetadata(ctx context.Context, arg SaveGitHubMetadataParams) (int64, error) {
+	result, err := q.db.Exec(ctx, saveGitHubMetadata,
 		arg.GithubID,
 		arg.GithubDescription,
 		arg.Language,
@@ -262,5 +420,8 @@ func (q *Queries) SaveGitHubMetadata(ctx context.Context, arg SaveGitHubMetadata
 		arg.License,
 		arg.ID,
 	)
-	return err
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }

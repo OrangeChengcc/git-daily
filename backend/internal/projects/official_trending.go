@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"gitdaily/api/internal/github"
+	"github.com/jackc/pgx/v5"
 	"github.com/redis/go-redis/v9"
 )
 
@@ -97,6 +98,13 @@ func (s *OfficialTrendingService) Sync(ctx context.Context) error {
 		return nil
 	}
 	defer release()
+	paused, err := s.repository.SyncPausedUntil(ctx)
+	if err != nil {
+		return err
+	}
+	if paused.After(time.Now()) {
+		return &github.RateLimitError{RetryAt: paused}
+	}
 	metadataRelease, metadataAcquired, err := s.repository.TrySyncLock(ctx)
 	if err != nil {
 		return err
@@ -106,6 +114,7 @@ func (s *OfficialTrendingService) Sync(ctx context.Context) error {
 	}
 	defer metadataRelease()
 	refreshed := map[string]Project{}
+	metadataChanged := false
 	ticker := time.NewTicker(300 * time.Millisecond)
 	defer ticker.Stop()
 	var failures []error
@@ -118,6 +127,16 @@ func (s *OfficialTrendingService) Sync(ctx context.Context) error {
 			for _, entry := range entries {
 				project, found := refreshed[entry.Repository]
 				if !found {
+					project, err = s.repository.ReusableProject(ctx, entry.Repository)
+					if err == nil {
+						found = true
+						refreshed[entry.Repository] = project
+					} else if !errors.Is(err, pgx.ErrNoRows) {
+						break
+					}
+					err = nil
+				}
+				if !found {
 					select {
 					case <-ctx.Done():
 						return ctx.Err()
@@ -128,7 +147,9 @@ func (s *OfficialTrendingService) Sync(ctx context.Context) error {
 					if err != nil {
 						break
 					}
-					_, err = s.repository.ImportRepository(ctx, repo)
+					var changed bool
+					changed, err = s.repository.ImportRepositoryIfChanged(ctx, repo)
+					metadataChanged = metadataChanged || changed
 					if err != nil {
 						break
 					}
@@ -174,10 +195,13 @@ func (s *OfficialTrendingService) Sync(ctx context.Context) error {
 		slog.Warn("official GitHub Trending refresh failed", "period", period, "error", err)
 		var limited *github.RateLimitError
 		if errors.As(err, &limited) {
+			if pauseErr := s.repository.PauseSync(ctx, limited.RetryAt); pauseErr != nil {
+				failures = append(failures, pauseErr)
+			}
 			break
 		}
 	}
-	if len(refreshed) > 0 && s.projectCache != nil {
+	if metadataChanged && s.projectCache != nil {
 		if err := s.projectCache.Invalidate(ctx); err != nil {
 			slog.Warn("project cache invalidation failed after Trending metadata import")
 		}

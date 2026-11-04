@@ -1,0 +1,189 @@
+package search
+
+import (
+	"context"
+	"fmt"
+	db "gitdaily/api/internal/platform/postgres/sqlc"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/jackc/pgx/v5/stdlib"
+	"github.com/pressly/goose/v3"
+	"net/http/httptest"
+	"os"
+	"strings"
+	"testing"
+	"time"
+)
+
+type fakeEmbedder struct{ fail bool }
+
+func (*fakeEmbedder) Model() string { return "Qwen/Qwen3-Embedding-4B" }
+func (f *fakeEmbedder) Embed(_ context.Context, texts []string) ([][]float32, error) {
+	if f.fail {
+		return nil, fmt.Errorf("embedding temporarily unavailable")
+	}
+	out := make([][]float32, len(texts))
+	for i, text := range texts {
+		axis := 1
+		if strings.Contains(strings.ToLower(text), "browser") || strings.Contains(text, "浏览器") || strings.Contains(strings.ToLower(text), "playwright") {
+			axis = 0
+		}
+		out[i] = testVector(axis)
+	}
+	return out, nil
+}
+func TestHybridSearchPostgres(t *testing.T) {
+	databaseURL := os.Getenv("TEST_DATABASE_URL")
+	if databaseURL == "" {
+		t.Skip("set TEST_DATABASE_URL; isolated schema only")
+	}
+	ctx := context.Background()
+	admin, err := pgxpool.New(ctx, databaseURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer admin.Close()
+	schema := fmt.Sprintf("gitdaily_search_test_%d", time.Now().UnixNano())
+	quoted := pgx.Identifier{schema}.Sanitize()
+	if _, err := admin.Exec(ctx, "CREATE SCHEMA "+quoted); err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if _, err := admin.Exec(ctx, "DROP SCHEMA "+quoted+" CASCADE"); err != nil {
+			t.Error(err)
+		}
+	}()
+	cfg, err := pgxpool.ParseConfig(databaseURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.ConnConfig.RuntimeParams["search_path"] = schema + ", public"
+	pool, err := pgxpool.NewWithConfig(ctx, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	sqlDB := stdlib.OpenDB(*cfg.ConnConfig)
+	defer sqlDB.Close()
+	provider, err := goose.NewProvider(goose.DialectPostgres, sqlDB, os.DirFS("../../../database/schema"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := provider.Up(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `INSERT INTO projects(id,github_name,github_description,stars) VALUES
+ ('microsoft/playwright','playwright','Browser automation and testing',100),('linux/linux','linux','Operating system',1000);`); err != nil {
+		t.Fatal(err)
+	}
+	embed := &fakeEmbedder{}
+	s := NewService(pool, embed, nil)
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	must(s.Refresh(ctx))
+	must(s.Refresh(ctx))
+	var count int
+	must(pool.QueryRow(ctx, "SELECT count(*) FROM project_search_index_jobs").Scan(&count))
+	if count != 2 {
+		t.Fatal("duplicate tasks", count)
+	}
+	jobs, err := s.q.ClaimProjectSearchIndexJobs(ctx, db.ClaimProjectSearchIndexJobsParams{Model: embed.Model(), Pipeline: Pipeline, BatchSize: 2})
+	must(err)
+	if len(jobs) != 2 {
+		t.Fatal("jobs not claimed")
+	}
+	must(s.Refresh(ctx))
+	var state string
+	must(pool.QueryRow(ctx, "SELECT status FROM project_search_index_jobs WHERE id=$1", jobs[0].ID).Scan(&state))
+	if state != "processing" {
+		t.Fatal("refresh reset an active lease")
+	}
+	for _, j := range jobs {
+		axis := 1
+		if j.ProjectID == "microsoft/playwright" {
+			axis = 0
+		}
+		must(s.publish(ctx, j, testVector(axis)))
+	}
+	result, err := s.Search(ctx, "我想做浏览器自动化")
+	must(err)
+	if result.Mode != "hybrid" || result.Degraded || len(result.Projects) != 1 || result.Projects[0].ID != "microsoft/playwright" {
+		t.Fatalf("semantic search failed: %+v", result)
+	}
+	result, err = s.Search(ctx, "playwright")
+	must(err)
+	if len(result.Projects) == 0 || result.Projects[0].ID != "microsoft/playwright" {
+		t.Fatal("exact lookup failed", result)
+	}
+	embed.fail = true
+	result, err = s.Search(ctx, "playwright")
+	must(err)
+	if !result.Degraded || result.Mode != "keyword" || len(result.Projects) != 1 {
+		t.Fatal("keyword fallback failed", result)
+	}
+	embed.fail = false
+	// Changing content while embedding must discard the old result and preserve the last good document.
+	mustExec := func(query string, args ...any) { t.Helper(); _, err := pool.Exec(ctx, query, args...); must(err) }
+	mustExec("UPDATE projects SET github_description='Browser new features' WHERE id='microsoft/playwright'")
+	must(s.Refresh(ctx))
+	jobs, err = s.q.ClaimProjectSearchIndexJobs(ctx, db.ClaimProjectSearchIndexJobsParams{Model: embed.Model(), Pipeline: Pipeline, BatchSize: 2})
+	must(err)
+	if len(jobs) != 1 {
+		t.Fatal("missing updated job")
+	}
+	job := jobs[0]
+	mustExec("UPDATE projects SET github_description='Browser latest features' WHERE id='microsoft/playwright'")
+	must(s.publish(ctx, job, testVector(1)))
+	var storedHash string
+	must(pool.QueryRow(ctx, "SELECT content_hash FROM project_search_documents WHERE project_id=$1", job.ProjectID).Scan(&storedHash))
+	if storedHash == job.ContentHash {
+		t.Fatal("obsolete embedding replaced good index")
+	}
+	must(s.Refresh(ctx))
+	jobs, err = s.q.ClaimProjectSearchIndexJobs(ctx, db.ClaimProjectSearchIndexJobsParams{Model: embed.Model(), Pipeline: Pipeline, BatchSize: 2})
+	must(err)
+	if len(jobs) != 1 {
+		t.Fatal("missing latest job")
+	}
+	old := jobs[0]
+	mustExec("UPDATE project_search_index_jobs SET locked_at=now()-interval '6 minutes' WHERE id=$1", old.ID)
+	jobs, err = s.q.ClaimProjectSearchIndexJobs(ctx, db.ClaimProjectSearchIndexJobsParams{Model: embed.Model(), Pipeline: Pipeline, BatchSize: 2})
+	must(err)
+	if len(jobs) != 1 || jobs[0].Attempts != old.Attempts+1 {
+		t.Fatal("stale lease not recovered")
+	}
+	must(s.publish(ctx, old, testVector(1)))
+	must(s.publish(ctx, jobs[0], testVector(0)))
+	result, err = s.Search(ctx, "浏览器")
+	must(err)
+	if len(result.Projects) != 1 {
+		t.Fatal("recovered job failed", result)
+	}
+	mustExec("UPDATE projects SET archived=true WHERE id='microsoft/playwright'")
+	result, err = s.Search(ctx, "playwright")
+	must(err)
+	if len(result.Projects) != 0 {
+		t.Fatal("archived project leaked", result)
+	}
+	// Validate public request boundaries and empty inspiration JSON arrays.
+	for _, query := range []string{"", strings.Repeat("搜", 121)} {
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest("GET", "/api/v1/search", nil)
+		args := req.URL.Query()
+		args.Set("q", query)
+		req.URL.RawQuery = args.Encode()
+		s.Handler(rec, req)
+		if rec.Code != 400 {
+			t.Fatal("invalid query accepted", rec.Code)
+		}
+	}
+	rec := httptest.NewRecorder()
+	s.Inspirations(rec, httptest.NewRequest("GET", "/api/v1/search/inspirations", nil))
+	if rec.Code != 200 || !strings.Contains(rec.Body.String(), `"items":[]`) {
+		t.Fatal("invalid empty inspirations", rec.Body.String())
+	}
+}

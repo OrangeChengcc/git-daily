@@ -23,32 +23,25 @@ export const searchProjects: readonly SearchProject[] = [
 ];
 
 // Positions leave the middle clear for the search form. Motion stays local to each idea.
-export const inspirations = [
-  { label: "AI Agent", query: "AI Agent", x: 12, y: 10, kind: "topic", tone: "featured" },
-  { label: "想找一个 Notion 替代品", query: "笔记", x: 36, y: 17, kind: "idea", tone: "normal" },
-  { label: "Python", query: "Python", x: 62, y: 9, kind: "topic", tone: "quiet" },
-  { label: "把照片留在自己手里", query: "相册", x: 85, y: 18, kind: "idea", tone: "normal" },
-  { label: "搭建自己的知识库", query: "知识库", x: 10, y: 31, kind: "idea", tone: "quiet" },
-  { label: "终端也可以很好用", query: "终端", x: 32, y: 30, kind: "idea", tone: "quiet" },
-  { label: "在本地运行一个大模型", query: "本地部署", x: 59, y: 27, kind: "idea", tone: "featured" },
-  { label: "UI 灵感", query: "UI", x: 81, y: 34, kind: "topic", tone: "quiet" },
-  { label: "自托管", query: "自托管", x: 11, y: 51, kind: "topic", tone: "featured" },
-  { label: "让工作流自己跑起来", query: "自动化", x: 89, y: 54, kind: "idea", tone: "normal" },
-  { label: "整理散落的文档", query: "文档", x: 9, y: 72, kind: "idea", tone: "quiet" },
-  { label: "一块开源白板", query: "白板", x: 30, y: 73, kind: "topic", tone: "normal" },
-  { label: "让 AI 接手重复工作", query: "AI Agent", x: 55, y: 74, kind: "idea", tone: "quiet" },
-  { label: "轻量后端", query: "后端", x: 80, y: 73, kind: "topic", tone: "featured" },
-  { label: "给开发环境减减负", query: "包管理", x: 18, y: 89, kind: "idea", tone: "normal" },
-  { label: "Markdown", query: "Markdown", x: 43, y: 91, kind: "topic", tone: "quiet" },
-  { label: "用开源搭建个人空间", query: "自托管", x: 67, y: 88, kind: "idea", tone: "normal" },
-  { label: "开发工具", query: "开发工具", x: 91, y: 90, kind: "topic", tone: "quiet" },
+export const inspirationPositions = [
+  { x: 10, y: 9, kind: "idea", tone: "quiet" },
+  { x: 30, y: 12, kind: "topic", tone: "normal" },
+  { x: 50, y: 9, kind: "idea", tone: "quiet" },
+  { x: 70, y: 12, kind: "topic", tone: "normal" },
+  { x: 90, y: 9, kind: "idea", tone: "quiet" },
+  { x: 10, y: 27, kind: "topic", tone: "quiet" },
+  { x: 30, y: 30, kind: "idea", tone: "normal" },
+  { x: 50, y: 27, kind: "topic", tone: "quiet" },
+  { x: 70, y: 30, kind: "idea", tone: "normal" },
+  { x: 90, y: 27, kind: "topic", tone: "quiet" },
+  { x: 10, y: 73, kind: "idea", tone: "quiet" },
+  { x: 30, y: 76, kind: "topic", tone: "normal" },
+  { x: 50, y: 73, kind: "idea", tone: "quiet" },
+  { x: 70, y: 76, kind: "topic", tone: "normal" },
+  { x: 90, y: 73, kind: "idea", tone: "quiet" },
+  { x: 10, y: 89, kind: "topic", tone: "quiet" },
+  { x: 30, y: 92, kind: "idea", tone: "normal" },
+  { x: 50, y: 89, kind: "topic", tone: "quiet" },
+  { x: 70, y: 92, kind: "idea", tone: "normal" },
+  { x: 90, y: 89, kind: "topic", tone: "quiet" },
 ] as const;
-
-export function findSearchProjects(query: string): readonly SearchProject[] {
-  const terms = query.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean);
-  if (!terms.length) return [];
-  return searchProjects.filter(project => {
-    const text = [project.id, project.description, project.language, ...project.topics, ...project.keywords].join(" ").toLocaleLowerCase();
-    return terms.every(term => text.includes(term));
-  });
-}

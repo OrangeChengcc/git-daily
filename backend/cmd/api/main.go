@@ -21,6 +21,7 @@ import (
 	redisplatform "gitdaily/api/internal/platform/redis"
 	"gitdaily/api/internal/projects"
 	"gitdaily/api/internal/readme"
+	"gitdaily/api/internal/search"
 	"gitdaily/api/internal/server"
 	"gitdaily/api/internal/site"
 	"gitdaily/api/internal/stars"
@@ -33,16 +34,18 @@ func main() {
 	trendingOnce := flag.Bool("sync-trending-once", false, "refresh GitHub Trending website top fifteen and exit")
 	top100Once := flag.Bool("sync-top100-once", false, "refresh and publish GitHub global Star Top100 once and exit")
 	renderOnce := flag.Bool("render-readmes-once", false, "render saved README snapshots to sanitized HTML without upstream requests and exit")
+	readmeOnce := flag.Bool("sync-readmes-once", false, "check one due README batch and exit")
+	readmeInitial := flag.Bool("initialize-readmes", false, "drain initial README checks, with a 30 minute deadline; safe to rerun")
 	flag.Parse()
-	if err := run(*once, *starOnce, *trendingOnce, *renderOnce, *top100Once); err != nil {
+	if err := run(*once, *starOnce, *trendingOnce, *renderOnce, *top100Once, *readmeOnce, *readmeInitial); err != nil {
 		slog.Error("API stopped", "error", err)
 		os.Exit(1)
 	}
 }
 
-func run(once, starOnce, trendingOnce, renderOnce, top100Once bool) error {
+func run(once, starOnce, trendingOnce, renderOnce, top100Once, readmeOnce, readmeInitial bool) error {
 	modes := 0
-	for _, enabled := range []bool{once, starOnce, trendingOnce, renderOnce, top100Once} {
+	for _, enabled := range []bool{once, starOnce, trendingOnce, renderOnce, top100Once, readmeOnce, readmeInitial} {
 		if enabled {
 			modes++
 		}
@@ -70,6 +73,12 @@ func run(once, starOnce, trendingOnce, renderOnce, top100Once bool) error {
 	if _, err := pool.Exec(ctx, "SELECT 1 FROM project_readme_renders LIMIT 0"); err != nil {
 		return fmt.Errorf("README rendering schema unavailable; run make db-migrate")
 	}
+	if _, err := pool.Exec(ctx, "SELECT s.next_check_at,c.paused_until FROM project_sync_state s CROSS JOIN github_api_sync_control c LIMIT 0"); err != nil {
+		return fmt.Errorf("project sync schema unavailable; run make db-migrate")
+	}
+	if _, err := pool.Exec(ctx, "SELECT s.status,c.paused_until FROM project_readme_sync_state s CROSS JOIN readme_sync_control c LIMIT 0"); err != nil {
+		return fmt.Errorf("README scheduling schema unavailable; run make db-migrate")
+	}
 	if _, err := pool.Exec(ctx, "SELECT 1 FROM top100_snapshots s LEFT JOIN top100_entries e ON e.snapshot_id = s.id LIMIT 0"); err != nil {
 		return fmt.Errorf("Top100 schema unavailable; run make db-migrate")
 	}
@@ -81,9 +90,11 @@ func run(once, starOnce, trendingOnce, renderOnce, top100Once bool) error {
 	}
 	pingCancel()
 	repository := projects.NewRepository(pool)
+	repository.ConfigureCheckInterval(cfg.ProjectCheckInterval)
 	client := github.NewClient(cfg.GitHubAPIURL, cfg.GitHubToken)
 	projectCache := projects.NewCache(redis, cfg.CacheTTL)
 	service := projects.NewService(repository, client, projectCache)
+	service.Configure(cfg.ProjectBatchSize, cfg.ProjectCheckInterval)
 	top100 := projects.NewTop100Service(repository, client, projectCache)
 	siteRepository := site.NewService(client, redis)
 	trending := projects.NewTrendingService(repository, client, cfg.SyncInterval)
@@ -94,9 +105,16 @@ func run(once, starOnce, trendingOnce, renderOnce, top100Once bool) error {
 	official := projects.NewOfficialTrendingService(repository, client, webClient, redis, projectCache, cfg.SyncInterval)
 	readmeRepository := readme.NewRepository(pool)
 	readmeService := readme.NewService(readmeRepository, client)
+	readmeService.Configure(cfg.ReadmeBatchSize, cfg.ReadmeCheckInterval)
 	readmeHandler := readme.NewHandler(readmeRepository, repository)
 	if renderOnce {
 		return readmeService.RenderReadmes(ctx)
+	}
+	if readmeOnce {
+		return readmeService.SyncReadmes(ctx)
+	}
+	if readmeInitial {
+		return readmeService.InitializeReadmes(ctx)
 	}
 	if once {
 		return service.Sync(ctx)
@@ -154,6 +172,7 @@ func run(once, starOnce, trendingOnce, renderOnce, top100Once bool) error {
 	favoriteSync := favorites.NewSyncService(favoriteRepository, starService, repository, projectCache)
 	favoriteHandler := favorites.NewHandlerWithSync(favoriteRepository, favoriteSync, login, cfg.AppBaseURL)
 
+	searchService := search.NewService(pool, search.NewClient(cfg.EmbeddingAPIURL, cfg.EmbeddingAPIKey, cfg.EmbeddingModel), redis)
 	workerCtx, stopWorker := context.WithCancel(ctx)
 	var workers sync.WaitGroup
 	workers.Add(5)
@@ -165,19 +184,23 @@ func run(once, starOnce, trendingOnce, renderOnce, top100Once bool) error {
 			return
 		case <-initialTrendingDone:
 		}
-		service.RunScheduler(workerCtx, cfg.SyncInterval)
+		service.RunScheduler(workerCtx, cfg.ProjectPollInterval)
 	}()
 	go func() { defer workers.Done(); official.RunScheduler(workerCtx, initialTrendingDone) }()
 	go func() { defer workers.Done(); favoriteSync.RunScheduler(workerCtx, cfg.SyncInterval) }()
-	go func() { defer workers.Done(); readmeService.RunScheduler(workerCtx, cfg.SyncInterval) }()
+	go func() { defer workers.Done(); readmeService.RunScheduler(workerCtx, cfg.ReadmePollInterval) }()
 	go func() { defer workers.Done(); top100.RunScheduler(workerCtx) }()
+	if cfg.EmbeddingAPIKey != "" {
+		workers.Add(1)
+		go func() { defer workers.Done(); searchService.RunScheduler(workerCtx) }()
+	}
 	defer func() { stopWorker(); workers.Wait() }()
 	router := server.NewRouter(service, official, top100, siteRepository, func(ctx context.Context) error {
 		if err := pool.Ping(ctx); err != nil {
 			return err
 		}
 		return redis.Ping(ctx).Err()
-	}, login, favoriteHandler, readmeHandler, stats, repositoryStar)
+	}, login, favoriteHandler, readmeHandler, stats, repositoryStar, searchService)
 	srv := &http.Server{
 		Addr: cfg.HTTPAddr, Handler: router,
 		ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second,

@@ -8,7 +8,7 @@ INSERT INTO search_inspirations (slug, label, search_query, lane, position, is_h
     ('personal-knowledge-base', '搭建自己的知识库', '知识库', 2, 0, false),
     ('terminal-tools', '命令行也可以很顺手', '终端', 2, 1, true),
     ('ui-inspiration', '为下个作品找些 UI 灵感', 'UI', 2, 2, false),
-    ('local-language-model', '本地运行一个大模型', '本地部署', 2, 3, false),
+    ('local-language-model', '本地运行一个大模型', '本地运行大模型', 2, 3, false),
     ('document-organization', '整理散落的文档', 'Markdown', 2, 4, false),
     ('workflow-automation', '让工作流自己跑起来', '自动化', 3, 0, false),
     ('lightweight-backend', '找一个轻量后端', '后端', 3, 1, false),

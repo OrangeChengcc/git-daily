@@ -65,6 +65,18 @@ func TestProjectDetailPostgresIntegration(t *testing.T) {
  INSERT INTO project_enrichments(project_id,description) VALUES('old/repo','curated description');`); err != nil {
 		t.Fatal(err)
 	}
+	// Seed retired state before upgrading, alongside an independent introduction.
+	if _, err := pool.Exec(ctx, `INSERT INTO project_readme_summaries(project_id,readme_hash,summary,status)
+ VALUES('old/repo',$1,'historical summary','ready');`, strings.Repeat("a", 64)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `INSERT INTO project_readme_summary_jobs(project_id,readme_hash,status,attempts,last_error)
+ VALUES('old/repo',$1,'failed',1,'historical failure');`, strings.Repeat("a", 64)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := provider.Up(ctx); err != nil {
+		t.Fatal(err)
+	}
 	store := NewRepository(pool)
 	handler := NewHandler(store, projects.NewRepository(pool))
 	router := chi.NewRouter()
@@ -113,15 +125,6 @@ func TestProjectDetailPostgresIntegration(t *testing.T) {
 	}
 	if saved.Readme.HTML == nil || !strings.Contains(*saved.Readme.HTML, "/"+strings.Repeat("a", 40)+"/demo.gif") {
 		t.Fatal("detail must return stored HTML with commit-pinned media", saved.Readme)
-	}
-	// Seed retired state before upgrading, alongside an independent introduction.
-	if _, err := pool.Exec(ctx, `INSERT INTO project_readme_summaries(project_id,readme_hash,summary,status)
- VALUES('old/repo',$1,'historical summary','ready');`, hash); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := pool.Exec(ctx, `INSERT INTO project_readme_summary_jobs(project_id,readme_hash,status,attempts,last_error)
- VALUES('old/repo',$1,'failed',1,'historical failure');`, hash); err != nil {
-		t.Fatal(err)
 	}
 	for range 2 {
 		if _, err := provider.Up(ctx); err != nil {

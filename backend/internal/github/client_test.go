@@ -125,6 +125,102 @@ func TestRejectsRedirectsAndInvalidIDs(t *testing.T) {
 	}
 }
 
+func TestGetRepositoryResolvesPermanentMove(t *testing.T) {
+	for _, absolute := range []bool{false, true} {
+		requests := 0
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			requests++
+			if r.Header.Get("Authorization") != "Bearer secret" || r.Header.Get("X-GitHub-Api-Version") != "2022-11-28" {
+				t.Error("missing GitHub request headers")
+			}
+			switch r.URL.Path {
+			case "/api/v3/repos/old/repo":
+				location := "/api/v3/repositories/42"
+				if absolute {
+					location = "http://" + r.Host + location
+				}
+				w.Header().Set("Location", location)
+				w.WriteHeader(http.StatusMovedPermanently)
+			case "/api/v3/repositories/42":
+				_, _ = w.Write([]byte(strings.ReplaceAll(validRepository, "owner/repo", "new/repo")))
+			default:
+				t.Error("unexpected request", r.URL.Path)
+				w.WriteHeader(404)
+			}
+		}))
+		repo, err := NewClient(server.URL+"/api/v3", "secret").GetRepository(context.Background(), "old/repo")
+		server.Close()
+		if err != nil || repo.ID != 42 || repo.FullName != "new/repo" || requests != 2 {
+			t.Fatal("must recover a moved repository from the configured API's numeric endpoint", repo, requests, err)
+		}
+	}
+}
+
+func TestGetRepositoryRejectsUnsafeMoveLocations(t *testing.T) {
+	external := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		t.Error("credentials must never be sent to another origin")
+	}))
+	defer external.Close()
+	for _, location := range []string{
+		"", external.URL + "/repositories/42", "//attacker.invalid/repositories/42",
+		"/outside", "/repos/new/repo", "/api/v3/repositories/42", "/repositories/0",
+		"/repositories/-42", "/repositories/+42", "/repositories/042", "/repositories/9223372036854775808",
+		"/repositories/42/commits", "/repositories/42?token=secret", "/repositories/42?",
+		"/repositories/42#fragment", "/repositories/%34%32", "/repositories/42/../43",
+		"https://user:secret@api.github.com/repositories/42",
+	} {
+		t.Run(location, func(t *testing.T) {
+			requests := 0
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				requests++
+				w.Header().Set("Location", location)
+				w.WriteHeader(http.StatusMovedPermanently)
+			}))
+			defer server.Close()
+			_, err := NewClient(server.URL, "secret").GetRepository(context.Background(), "old/repo")
+			if err == nil || requests != 1 || strings.Contains(err.Error(), "secret") {
+				t.Fatal("unsafe move must fail without following the location or logging secrets", requests, err)
+			}
+		})
+	}
+}
+
+func TestGetRepositoryByIDValidatesIdentityAndRejectsRedirects(t *testing.T) {
+	for _, test := range []struct {
+		name   string
+		id     int64
+		status int
+		body   string
+		valid  bool
+	}{
+		{"valid", 42, 200, validRepository, true},
+		{"zero", 0, 200, validRepository, false},
+		{"negative", -42, 200, validRepository, false},
+		{"different repository", 43, 200, validRepository, false},
+		{"missing metadata", 42, 200, `{"id":42}`, false},
+		{"deleted", 42, 404, `{}`, false},
+		{"redirect loop", 42, 301, `{}`, false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			requests := 0
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				requests++
+				if !strings.HasPrefix(r.URL.Path, "/repositories/") {
+					t.Error("must use the numeric endpoint")
+				}
+				w.Header().Set("Location", "/repositories/42")
+				w.WriteHeader(test.status)
+				_, _ = w.Write([]byte(test.body))
+			}))
+			defer server.Close()
+			_, err := NewClient(server.URL, "secret").GetRepositoryByID(context.Background(), test.id)
+			if (err == nil) != test.valid || requests > 1 || (test.id <= 0 && requests != 0) {
+				t.Fatal("must validate numeric identity and never follow another redirect", requests, err)
+			}
+		})
+	}
+}
+
 func TestCanceledRequest(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()

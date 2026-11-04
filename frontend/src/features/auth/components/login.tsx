@@ -34,8 +34,8 @@ export function Login() {
         <p className="login-hint" role="status">登录暂未开放，请稍后再来。</p>}
       {!user && <div className="login-consent" role="note">
         <strong>GitHub 授权说明</strong>
-        <p>为实现站内直接添加和取消公开仓库 Star，需要授权 <code>public_repo</code>。</p>
-        <p>该权限也包含公开仓库代码及其他公开仓库操作权限。令牌只保存在后端并加密，访问令牌 8 小时后过期。</p>
+        <p>为实现站内直接添加和取消公开仓库 Star，需要授权 <code>public_repo</code> 权限</p>
+        <p>您的 GitHub 令牌会被加密保存，您可以随时在 GitHub 设置中撤销授权</p>
       </div>}
       <Link className="login-back" href="/daily">{user ? "查看每日推荐" : "先逛逛，返回首页"}</Link>
     </section>

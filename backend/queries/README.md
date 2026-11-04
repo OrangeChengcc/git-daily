@@ -12,7 +12,7 @@
 
 `readmes.sql` 定义 README 快照、媒体外链、摘要任务领取与重试、摘要发布查询。README 摘要任务按项目和内容 hash 去重，生成结果写入 `project_enrichments` 展示简介，不再更新 `projects`。列表、详情和 Trending 通过 `project_catalog` 视图读取应用简介与多值标签。
 
-`search.sql` 定义项目搜索文档的幂等写入、语义索引任务入队、领取和重试。Embedding 当前按 JSON 数组写入，以兼容尚未安装 pgvector 的开发数据库。
+`search.sql` 定义搜索文本来源、成功向量写入、任务去重/领取/超时恢复/重试，以及关键词和 pgvector 余弦候选查询；按模型及流水线版本隔离向量空间。详情见 [混合搜索](../../docs/hybrid-search.md)。
 
 `search_inspirations.sql` 定义搜索弹幕的有效展示列表、管理列表与增删改查询。公开查询过滤下架、未开始和已结束的条目，按行、顺序和 id 排列；更新时写入 `updated_at`。查询代码不代表已开放 HTTP 管理接口。
 

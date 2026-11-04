@@ -11,12 +11,13 @@ import (
 )
 
 type Repository struct {
-	pool    *pgxpool.Pool
-	queries *db.Queries
+	pool          *pgxpool.Pool
+	queries       *db.Queries
+	checkInterval time.Duration
 }
 
 func NewRepository(pool *pgxpool.Pool) *Repository {
-	return &Repository{pool: pool, queries: db.New(pool)}
+	return &Repository{pool: pool, queries: db.New(pool), checkInterval: 24 * time.Hour}
 }
 func (r *Repository) ListProjects(ctx context.Context) ([]db.ProjectCatalog, error) {
 	return r.queries.ListProjects(ctx)
@@ -25,11 +26,36 @@ func (r *Repository) ListTags(ctx context.Context) ([]string, error) {
 	return r.queries.ListTags(ctx)
 }
 func (r *Repository) MarkSyncFailed(ctx context.Context, id string) error {
-	return r.queries.MarkSyncFailed(ctx, id)
+	_, err := r.RecordSyncFailure(ctx, id, time.Now(), time.Now().Add(time.Hour))
+	return err
 }
 
+func (r *Repository) ConfigureCheckInterval(interval time.Duration) { r.checkInterval = interval }
+
 func (r *Repository) Save(ctx context.Context, id string, repo github.Repository) error {
-	return r.queries.SaveGitHubMetadata(ctx, githubMetadataParams(id, repo))
+	// Star-list payloads can omit full-detail fields. New projects may show a
+	// preview, but stay due for their first complete metadata check.
+	if repo.SubscribersCount == nil {
+		tx, err := r.pool.Begin(ctx)
+		if err != nil {
+			return err
+		}
+		defer tx.Rollback(ctx)
+		var synced pgtype.Timestamptz
+		if err := tx.QueryRow(ctx, "SELECT synced_at FROM projects WHERE id=$1 FOR UPDATE", id).Scan(&synced); err != nil {
+			return err
+		}
+		if synced.Valid {
+			return nil
+		}
+		if _, err := r.queries.WithTx(tx).SaveGitHubMetadata(ctx, githubMetadataParams(id, repo)); err != nil {
+			return err
+		}
+		return tx.Commit(ctx)
+	}
+	now := time.Now()
+	_, err := r.SaveChecked(ctx, id, repo, now, now.Add(r.checkInterval))
+	return err
 }
 
 func githubMetadataParams(id string, repo github.Repository) db.SaveGitHubMetadataParams {

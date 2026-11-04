@@ -5,7 +5,6 @@ export function isRepositoryPath(owner: string, repo: string): boolean {
   return /^[a-z\d][a-z\d-]{0,38}$/i.test(owner) && /^[\w.-]{1,100}$/.test(repo) && repo !== "." && repo !== "..";
 }
 
-type Resource = { title: string; description: string; href: string; label: string };
 export type ProjectDetailData = ProjectPresentation & {
   id: string;
   author: string;
@@ -14,6 +13,6 @@ export type ProjectDetailData = ProjectPresentation & {
   avatarUrl: string | null;
   description: string;
   topics: string[];
+  readmeStatus: components["schemas"]["ProjectDetailResponse"]["readmeStatus"];
   readme: Omit<NonNullable<components["schemas"]["ProjectDetailResponse"]["readme"]>, "content"> | null;
-  resources: Resource[];
 };

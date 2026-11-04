@@ -78,6 +78,7 @@ func run() error {
 	}
 	defer pool.Close()
 	store := projects.NewRepository(pool)
+	store.ConfigureCheckInterval(cfg.ProjectCheckInterval)
 	release, acquired, err := store.TrySyncLock(ctx)
 	if err != nil {
 		return err

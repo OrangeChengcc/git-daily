@@ -74,7 +74,7 @@ func TestReadmeSyncStateMigration(t *testing.T) {
  'readmes',(SELECT jsonb_agg(to_jsonb(r) ORDER BY project_id) FROM project_readmes r))::text`
 	before := scalar(snapshotQuery)
 	for range 2 {
-		if _, err := provider.Up(ctx); err != nil {
+		if _, err := provider.UpTo(ctx, 19); err != nil {
 			t.Fatal("upgrade and repeat migration", err)
 		}
 	}
@@ -116,7 +116,7 @@ func TestReadmeSyncStateMigration(t *testing.T) {
 	if scalar(snapshotQuery) != before || scalar(`SELECT (to_regclass(current_schema() || '.project_readme_sync_state') IS NULL)::text`) != "true" {
 		t.Fatal("rollback must only remove scheduling state")
 	}
-	if _, err := provider.Up(ctx); err != nil {
+	if _, err := provider.UpTo(ctx, 19); err != nil {
 		t.Fatal("reapply migration", err)
 	}
 	exec(`INSERT INTO project_readme_sync_state(project_id) VALUES ('test/new')`)

@@ -161,11 +161,24 @@ func TestPostgresRedisIntegration(t *testing.T) {
 	calls := 0
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls++
-		path := strings.TrimPrefix(r.URL.Path, "/repos/")
-		if path == "shadcn-ui/ui" {
+		var path string
+		var repoID int
+		switch r.URL.Path {
+		case "/repos/shadcn-ui/ui":
+			repoID = 1
 			path = "renamed/upstream-name"
+		case "/repositories/1":
+			repoID = 1
+			path = "transferred/upstream-name"
+		case "/repos/zz-test/second", "/repositories/2":
+			repoID = 2
+			path = "zz-test/second"
+		default:
+			t.Error("unexpected path (known repositories must be fetched by ID)", r.URL.Path)
+			w.WriteHeader(404)
+			return
 		}
-		_, _ = fmt.Fprintf(w, `{"id":%d,"name":"upstream-name","full_name":"%s","html_url":"https://github.com/%s","clone_url":"https://github.com/%s.git","ssh_url":"git@github.com:%s.git","subscribers_count":5,"visibility":"public","disabled":true,"fork":true,"is_template":true,"description":"from upstream","language":null,"stargazers_count":1234,"forks_count":0,"owner":{"login":"restored-owner","avatar_url":"https://avatars.githubusercontent.com/u/42","id":999},"license":{"spdx_id":"MIT","name":"MIT License","key":"mit"},"created_at":"2020-01-01T00:00:00Z","updated_at":"2025-01-01T00:00:00Z","pushed_at":"2025-01-01T00:00:00Z","topics":[]}`, calls, path, path, path, path)
+		_, _ = fmt.Fprintf(w, `{"id":%d,"name":"upstream-name","full_name":"%s","html_url":"https://github.com/%s","clone_url":"https://github.com/%s.git","ssh_url":"git@github.com:%s.git","subscribers_count":5,"visibility":"public","disabled":true,"fork":true,"is_template":true,"description":"from upstream","language":null,"stargazers_count":1234,"forks_count":0,"owner":{"login":"restored-owner","avatar_url":"https://avatars.githubusercontent.com/u/42","id":999},"license":{"spdx_id":"MIT","name":"MIT License","key":"mit"},"created_at":"2020-01-01T00:00:00Z","updated_at":"2025-01-01T00:00:00Z","pushed_at":"2025-01-01T00:00:00Z","topics":[]}`, repoID, path, path, path, path)
 	}))
 	defer upstream.Close()
 	service := NewService(store, github.NewClient(upstream.URL, ""), cache)
@@ -205,6 +218,40 @@ func TestPostgresRedisIntegration(t *testing.T) {
 		}
 	}
 
+	// A subsequent transfer must recover failed status without changing the
+	// application ID, curated content, tags or existing favorites.
+	if _, err := pool.Exec(ctx, `WITH u AS (
+		INSERT INTO users(github_id, github_login, registration_number)
+		VALUES (999999,'migration-test',1) RETURNING id
+	) INSERT INTO user_favorites(user_id,project_id) SELECT id,'shadcn-ui/ui' FROM u`); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.MarkSyncFailed(ctx, first.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, "UPDATE project_sync_state SET next_check_at=now()-interval '1 second'"); err != nil {
+		t.Fatal(err)
+	}
+	if err := service.Sync(ctx); err != nil {
+		t.Fatal("recover repository transfer:", err)
+	}
+	synced, err = service.List(ctx)
+	if err != nil || synced.Unavailable || calls != 4 {
+		t.Fatal("transfer must clear failed status and invalidate cached warning", synced, calls, err)
+	}
+	moved, err := store.GetProject(ctx, "transferred/upstream-name")
+	if err != nil || moved.ID != first.ID || moved.GitHubID == nil || *moved.GitHubID != 1 || moved.Description != first.Description || len(moved.Tags) != len(first.Tags) {
+		t.Fatal("transfer must retain identity and application content", moved, err)
+	}
+	stable, err := store.GetProject(ctx, first.ID)
+	if err != nil || stable.FullName == nil || *stable.FullName != "transferred/upstream-name" {
+		t.Fatal("old application URLs must still resolve to current metadata", stable, err)
+	}
+	var favorites int
+	if err := pool.QueryRow(ctx, "SELECT count(*) FROM user_favorites WHERE project_id=$1", first.ID).Scan(&favorites); err != nil || favorites != 1 {
+		t.Fatal("repository transfer must preserve favorite associations", favorites, err)
+	}
+
 	lastSuccess := *synced.Projects[0].SyncedAt
 	if _, err := pool.Exec(ctx, string(seeds)); err != nil {
 		t.Fatal(err)
@@ -214,6 +261,9 @@ func TestPostgresRedisIntegration(t *testing.T) {
 		t.Fatal("seeds must preserve synchronized data", err)
 	}
 
+	if _, err := pool.Exec(ctx, "UPDATE project_sync_state SET next_check_at=now()-interval '1 second'"); err != nil {
+		t.Fatal(err)
+	}
 	failureService := NewService(store, &fakeGitHub{err: errors.New("upstream offline")}, cache)
 	if err := failureService.Sync(ctx); err == nil {
 		t.Fatal("expected partial sync failure")

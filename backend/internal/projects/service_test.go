@@ -14,11 +14,13 @@ import (
 )
 
 type fakeStore struct {
-	rows     []db.ProjectCatalog
-	err      error
-	locked   bool
-	saves    int
-	failures int
+	rows       []db.ProjectCatalog
+	candidates []db.ListProjectSyncCandidatesRow
+	paused     time.Time
+	err        error
+	locked     bool
+	saves      int
+	failures   int
 }
 
 func (s *fakeStore) ListProjects(context.Context) ([]db.ProjectCatalog, error) { return s.rows, s.err }
@@ -29,16 +31,67 @@ func (s *fakeStore) TrySyncLock(context.Context) (func(), bool, error) {
 	return func() {}, !s.locked, nil
 }
 
+func (s *fakeStore) ListSyncCandidates(_ context.Context, _ time.Time, limit int32) ([]db.ListProjectSyncCandidatesRow, error) {
+	if s.candidates != nil {
+		return s.candidates[:min(len(s.candidates), int(limit))], s.err
+	}
+	var rows []db.ListProjectSyncCandidatesRow
+	for _, row := range s.rows {
+		path := row.ID
+		if row.GithubFullName.Valid {
+			path = row.GithubFullName.String
+		}
+		rows = append(rows, db.ListProjectSyncCandidatesRow{ID: row.ID, GithubID: row.GithubID, Repository: path})
+	}
+	return rows[:min(len(rows), int(limit))], s.err
+}
+func (s *fakeStore) SaveChecked(context.Context, string, github.Repository, time.Time, time.Time) (bool, error) {
+	s.saves++
+	return true, nil
+}
+func (s *fakeStore) RecordSyncFailure(context.Context, string, time.Time, time.Time) (bool, error) {
+	s.failures++
+	return true, nil
+}
+func (s *fakeStore) SyncPausedUntil(context.Context) (time.Time, error) { return s.paused, nil }
+func (s *fakeStore) PauseSync(_ context.Context, until time.Time) error { s.paused = until; return nil }
+
 type fakeGitHub struct {
 	err   error
 	calls int
 	paths []string
+	ids   []int64
 }
 
 func (g *fakeGitHub) GetRepository(_ context.Context, path string) (github.Repository, error) {
 	g.calls++
 	g.paths = append(g.paths, path)
 	return github.Repository{}, g.err
+}
+
+func (g *fakeGitHub) GetRepositoryByID(_ context.Context, id int64) (github.Repository, error) {
+	g.calls++
+	g.ids = append(g.ids, id)
+	return github.Repository{ID: id, FullName: "renamed/repo"}, g.err
+}
+
+func TestSyncUsesStableGitHubIDAfterTransfer(t *testing.T) {
+	for _, fetchErr := range []error{nil, errors.New("repository deleted")} {
+		store := &fakeStore{rows: []db.ProjectCatalog{{ID: "old/repo", GithubID: number(42)}}}
+		upstream := &fakeGitHub{err: fetchErr}
+		cache := &fakeCache{}
+		err := NewService(store, upstream, cache).Sync(context.Background())
+		if len(upstream.ids) != 1 || upstream.ids[0] != 42 || len(upstream.paths) != 0 {
+			t.Fatal("must use the stable ID without falling back to a potentially reused path", upstream)
+		}
+		if fetchErr == nil {
+			if err != nil || store.saves != 1 || store.failures != 0 || cache.invalidations != 1 {
+				t.Fatal("transferred metadata must be saved and cached status invalidated", err)
+			}
+		} else if err == nil || store.saves != 0 || store.failures != 1 {
+			t.Fatal("unavailable ID must preserve existing metadata", err)
+		}
+	}
 }
 
 type fakeCache struct {
@@ -82,18 +135,22 @@ func TestRateLimitStopsRoundWithoutMarkingRepositoriesFailed(t *testing.T) {
 	}
 }
 
-func TestSyncPrioritizesOldAttemptsAndUsesCurrentRepositoryPath(t *testing.T) {
-	store := &fakeStore{rows: []db.ProjectCatalog{
-		{ID: "recent/repo", SyncAttemptedAt: timestamp(time.Now())},
-		{ID: "old/repo", SyncAttemptedAt: timestamp(time.Now().Add(-time.Hour))},
-		{ID: "stable/repo", GithubFullName: pgtype.Text{String: "renamed/repo", Valid: true}},
+func TestSyncUsesDatabaseCandidateOrderAndCurrentRepositoryPath(t *testing.T) {
+	store := &fakeStore{candidates: []db.ListProjectSyncCandidatesRow{
+		{ID: "stable/repo", Repository: "renamed/repo"},
+		{ID: "old/repo", Repository: "old/repo"},
+		{ID: "recent/repo", Repository: "recent/repo"},
 	}}
 	upstream := &fakeGitHub{}
-	if err := NewService(store, upstream, nil).Sync(context.Background()); err != nil {
+	cache := &fakeCache{}
+	if err := NewService(store, upstream, cache).Sync(context.Background()); err != nil {
 		t.Fatal(err)
 	}
 	if len(upstream.paths) != 3 || upstream.paths[0] != "renamed/repo" || upstream.paths[1] != "old/repo" || upstream.paths[2] != "recent/repo" {
-		t.Fatal("sync must prioritize old attempts and use current GitHub paths", upstream.paths)
+		t.Fatal(upstream.paths)
+	}
+	if cache.invalidations != 1 {
+		t.Fatal("invalidate once per batch", cache.invalidations)
 	}
 }
 

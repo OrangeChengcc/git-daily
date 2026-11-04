@@ -307,7 +307,6 @@ a.daily-calendar-day:hover { color: var(--accent); background: var(--blue-soft);
 .daily-card { position: absolute; inset: 0; z-index: 2; display: flex; flex-direction: column; min-width: 0; padding: 28px; border: 1px solid var(--line); border-radius: 20px; background: var(--paper); box-shadow: 0 8px 28px #00000004; backface-visibility: hidden; }
 .daily-card-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-shrink: 0; }
 .daily-card .repo-icon { width: 42px; height: 42px; border-radius: 12px; font-size: 18px; }
-.daily-category { max-width: 65%; padding: 5px 10px; border-radius: 999px; background: var(--soft); color: var(--muted); font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .daily-card-title { margin: 20px 0 0; font-size: 18px; line-height: 26px; font-weight: 600; letter-spacing: -.3px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; flex-shrink: 0; }
 .daily-summary { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; margin: 8px 0 0; color: var(--quiet); font-size: 13px; line-height: 20px; overflow: hidden; overflow-wrap: anywhere; flex-shrink: 0; }
 .daily-description { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; min-height: 0; margin: 16px 0; color: var(--muted); font-size: 14px; line-height: 1.75; overflow-wrap: anywhere; }
@@ -350,7 +349,6 @@ a.daily-calendar-day:hover { color: var(--accent); background: var(--blue-soft);
 .daily-control.save { color: var(--accent); border-color: var(--blue-soft); background: var(--blue-soft); }
 .daily-control.save:hover:not(:disabled) { border-color: var(--accent); background: var(--blue-soft); color: var(--accent); }
 .daily-control.save[aria-pressed='true'] svg { fill: currentColor; }
-.daily-notice { margin-top: 18px; text-align: center; font-size: 11px; }
 .daily-empty { padding: 56px 20px; border: 1px solid var(--line); border-radius: 18px; background: var(--paper); }
 .daily-empty p { margin: 0 0 20px; color: var(--muted); font-size: 12px; line-height: 1.8; }
 .daily-empty a { color: var(--accent); font-size: 12px; }
@@ -490,16 +488,6 @@ a.daily-calendar-day:hover { color: var(--accent); background: var(--blue-soft);
 .repository-inline-link { display: inline-flex; align-items: center; gap: 5px; padding: 0; border: 0; background: transparent; font-size: 12px; line-height: 20px; }
 .repository-inline-link svg { width: 12px; height: 12px; }
 .repository-inline-link:hover { text-decoration: underline; }
-.repository-learning { padding: 26px; }
-.repository-learning > h2 { margin: 0; font-size: 15px; line-height: 24px; font-weight: 600; }
-.repository-learning > p { margin: 8px 0 24px; color: var(--quiet); font-size: 12px; line-height: 1.8; }
-.repository-resource { display: flex; align-items: center; justify-content: space-between; gap: 18px; padding: 19px 0; border-top: 1px solid var(--line); }
-.repository-resource > div { min-width: 0; }
-.repository-resource span { color: var(--quiet); font-size: 10px; line-height: 16px; }
-.repository-resource h3 { margin: 5px 0 7px; color: var(--ink); font-size: 13px; line-height: 20px; font-weight: 500; }
-.repository-resource p { margin: 0; color: var(--muted); font-size: 12px; line-height: 1.8; }
-.repository-resource > svg { width: 13px; height: 13px; color: var(--quiet); }
-.repository-resource:hover h3, .repository-resource:hover > svg { color: var(--accent); }
 .repository-pending { padding: 56px 24px; }
 .repository-pending h2 { margin-bottom: 14px; font-size: 15px; }
 .repository-pending p { margin: 0 0 22px; color: var(--muted); font-size: 12px; line-height: 1.9; }
@@ -512,7 +500,7 @@ a.daily-calendar-day:hover { color: var(--accent); background: var(--blue-soft);
   .repository-identity h1 { font-size: 22px; line-height: 28px; }
   .repository-summary { padding-bottom: 25px; }
   .repository-file-heading { padding-left: 20px; padding-right: 20px; }
-  .repository-readme, .repository-learning { padding: 22px 20px 26px; }
+  .repository-readme { padding: 22px 20px 26px; }
   .repository-readme h2 { font-size: 15px; line-height: 24px; }
   .repository-readme section { scroll-margin-top: 110px; }
 }

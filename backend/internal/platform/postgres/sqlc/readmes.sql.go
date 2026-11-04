@@ -11,12 +11,53 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const completeReadmeCheck = `-- name: CompleteReadmeCheck :exec
+UPDATE project_readme_sync_state
+SET status = $1, last_checked_at = $2,
+    next_check_at = $3, failure_count = 0
+WHERE project_id = $4
+`
+
+type CompleteReadmeCheckParams struct {
+	Status      string
+	CheckedAt   pgtype.Timestamptz
+	NextCheckAt pgtype.Timestamptz
+	ProjectID   string
+}
+
+func (q *Queries) CompleteReadmeCheck(ctx context.Context, arg CompleteReadmeCheckParams) error {
+	_, err := q.db.Exec(ctx, completeReadmeCheck,
+		arg.Status,
+		arg.CheckedAt,
+		arg.NextCheckAt,
+		arg.ProjectID,
+	)
+	return err
+}
+
 const deleteProjectReadmeMedia = `-- name: DeleteProjectReadmeMedia :exec
 DELETE FROM project_readme_media WHERE project_id = $1
 `
 
 func (q *Queries) DeleteProjectReadmeMedia(ctx context.Context, projectID string) error {
 	_, err := q.db.Exec(ctx, deleteProjectReadmeMedia, projectID)
+	return err
+}
+
+const failReadmeCheck = `-- name: FailReadmeCheck :exec
+UPDATE project_readme_sync_state
+SET status = CASE WHEN status = 'missing' THEN status ELSE 'failed' END,
+    failure_count = failure_count + 1, next_check_at = $1
+WHERE project_id = $2
+`
+
+type FailReadmeCheckParams struct {
+	NextCheckAt pgtype.Timestamptz
+	ProjectID   string
+}
+
+func (q *Queries) FailReadmeCheck(ctx context.Context, arg FailReadmeCheckParams) error {
+	_, err := q.db.Exec(ctx, failReadmeCheck, arg.NextCheckAt, arg.ProjectID)
 	return err
 }
 
@@ -51,6 +92,7 @@ LEFT JOIN project_readme_renders rendered
     ON rendered.project_id = r.project_id AND rendered.readme_hash = r.content_hash
     AND rendered.source_url = r.source_url AND rendered.renderer_version = $1
 WHERE r.project_id = $2
+AND NOT EXISTS (SELECT 1 FROM project_readme_sync_state s WHERE s.project_id = r.project_id AND s.status = 'missing')
 `
 
 type GetProjectReadmeDetailParams struct {
@@ -79,6 +121,34 @@ func (q *Queries) GetProjectReadmeDetail(ctx context.Context, arg GetProjectRead
 		&i.FetchedAt,
 		&i.Html,
 		&i.RenderedAt,
+	)
+	return i, err
+}
+
+const getReadmeSyncPause = `-- name: GetReadmeSyncPause :one
+SELECT paused_until FROM github_api_sync_control WHERE singleton = true
+`
+
+func (q *Queries) GetReadmeSyncPause(ctx context.Context) (pgtype.Timestamptz, error) {
+	row := q.db.QueryRow(ctx, getReadmeSyncPause)
+	var paused_until pgtype.Timestamptz
+	err := row.Scan(&paused_until)
+	return paused_until, err
+}
+
+const getReadmeSyncState = `-- name: GetReadmeSyncState :one
+SELECT project_id, next_check_at, last_checked_at, failure_count, status FROM project_readme_sync_state WHERE project_id = $1
+`
+
+func (q *Queries) GetReadmeSyncState(ctx context.Context, projectID string) (ProjectReadmeSyncState, error) {
+	row := q.db.QueryRow(ctx, getReadmeSyncState, projectID)
+	var i ProjectReadmeSyncState
+	err := row.Scan(
+		&i.ProjectID,
+		&i.NextCheckAt,
+		&i.LastCheckedAt,
+		&i.FailureCount,
+		&i.Status,
 	)
 	return i, err
 }
@@ -120,6 +190,7 @@ SELECT m.position, m.kind, m.url, m.alt_text, m.title, m.recommended
 FROM project_readme_media m
 JOIN project_readmes r ON r.project_id = m.project_id AND r.content_hash = m.readme_hash
 WHERE m.project_id = $1
+AND NOT EXISTS (SELECT 1 FROM project_readme_sync_state s WHERE s.project_id = m.project_id AND s.status = 'missing')
 ORDER BY m.position
 `
 
@@ -161,22 +232,29 @@ func (q *Queries) ListCurrentProjectReadmeMedia(ctx context.Context, projectID s
 
 const listReadmeCandidates = `-- name: ListReadmeCandidates :many
 SELECT p.id, COALESCE(NULLIF(p.github_full_name, ''), p.id) AS repository,
-       p.default_branch, p.github_updated_at, r.fetched_at
-FROM projects p
-LEFT JOIN project_readmes r ON r.project_id = p.id
-ORDER BY (r.project_id IS NULL) DESC, p.stars DESC NULLS LAST, p.id
+       s.failure_count
+FROM project_readme_sync_state s
+JOIN projects p ON p.id = s.project_id
+WHERE s.next_check_at <= $1::timestamptz
+  AND (NOT $2::boolean OR (s.last_checked_at IS NULL AND s.failure_count = 0))
+ORDER BY (s.last_checked_at IS NULL AND s.failure_count = 0) DESC, s.next_check_at, s.project_id
+LIMIT $3
 `
 
-type ListReadmeCandidatesRow struct {
-	ID              string
-	Repository      string
-	DefaultBranch   pgtype.Text
-	GithubUpdatedAt pgtype.Timestamptz
-	FetchedAt       pgtype.Timestamptz
+type ListReadmeCandidatesParams struct {
+	DueAt       pgtype.Timestamptz
+	InitialOnly bool
+	BatchSize   int32
 }
 
-func (q *Queries) ListReadmeCandidates(ctx context.Context) ([]ListReadmeCandidatesRow, error) {
-	rows, err := q.db.Query(ctx, listReadmeCandidates)
+type ListReadmeCandidatesRow struct {
+	ID           string
+	Repository   string
+	FailureCount int32
+}
+
+func (q *Queries) ListReadmeCandidates(ctx context.Context, arg ListReadmeCandidatesParams) ([]ListReadmeCandidatesRow, error) {
+	rows, err := q.db.Query(ctx, listReadmeCandidates, arg.DueAt, arg.InitialOnly, arg.BatchSize)
 	if err != nil {
 		return nil, err
 	}
@@ -184,13 +262,7 @@ func (q *Queries) ListReadmeCandidates(ctx context.Context) ([]ListReadmeCandida
 	var items []ListReadmeCandidatesRow
 	for rows.Next() {
 		var i ListReadmeCandidatesRow
-		if err := rows.Scan(
-			&i.ID,
-			&i.Repository,
-			&i.DefaultBranch,
-			&i.GithubUpdatedAt,
-			&i.FetchedAt,
-		); err != nil {
+		if err := rows.Scan(&i.ID, &i.Repository, &i.FailureCount); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -257,6 +329,19 @@ func (q *Queries) LockProjectReadme(ctx context.Context, projectID string) (Lock
 	var i LockProjectReadmeRow
 	err := row.Scan(&i.ContentHash, &i.SourceUrl)
 	return i, err
+}
+
+const pauseReadmeSync = `-- name: PauseReadmeSync :exec
+WITH paused AS (
+ UPDATE github_api_sync_control SET paused_until=GREATEST(paused_until,$1::timestamptz)
+ WHERE singleton=true RETURNING paused_until
+)
+UPDATE readme_sync_control SET paused_until=paused.paused_until FROM paused WHERE singleton=true
+`
+
+func (q *Queries) PauseReadmeSync(ctx context.Context, pausedUntil pgtype.Timestamptz) error {
+	_, err := q.db.Exec(ctx, pauseReadmeSync, pausedUntil)
+	return err
 }
 
 const upsertProjectReadme = `-- name: UpsertProjectReadme :exec

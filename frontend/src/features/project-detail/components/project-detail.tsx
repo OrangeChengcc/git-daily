@@ -72,18 +72,19 @@ export function ProjectDetail({ project }: { project: ProjectDetailData }) {
       <div className="repository-layout">
         <section className="repository-content" aria-label="项目内容">
           <div>
-            <div className="repository-file-heading"><span>README</span><span>{project.readme ? "仓库原文" : "等待同步"}</span></div>
+            <div className="repository-file-heading"><span>README</span><span>{project.readme ? "仓库原文" : project.readmeStatus === "missing" ? "暂无 README" : project.readmeStatus === "failed" ? "同步失败" : "等待同步"}</span></div>
             {project.readme ? <article className="repository-readme">
               <p className="repository-preview-note"><a href={project.readme.sourceUrl} target="_blank" rel="noopener noreferrer">GitHub 原文<Icon name="arrow" /></a> · 同步于 <time dateTime={project.readme.fetchedAt}>{project.readme.fetchedAt.replace("T", " ").slice(0, 16)} UTC</time></p>
               {typeof project.readme.html === "string"
                 // Only the Go renderer's sanitized, version-matched HTML is accepted here.
                 ? <div dangerouslySetInnerHTML={{ __html: project.readme.html }} />
                 : <p role="status">README 内容正在准备中，请稍后刷新，或先阅读 GitHub 原文。</p>}
-            </article> : <div className="empty repository-pending"><div className="empty-icon"><Icon name="clock" /></div><h2>README 正在同步</h2><p>同步完成后，这里将展示项目的 README。</p><a className="repository-inline-link" href={`${project.github}#readme`} target="_blank" rel="noopener noreferrer">前往 GitHub 阅读<Icon name="arrow" /></a></div>}
+            </article> : <div className="empty repository-pending"><div className="empty-icon"><Icon name="clock" /></div>
+              <h2>{project.readmeStatus === "missing" ? "该项目暂无 README" : project.readmeStatus === "failed" ? "README 暂时无法同步" : "README 正在同步"}</h2>
+              <p>{project.readmeStatus === "missing" ? "仓库目前没有提供 README。" : project.readmeStatus === "failed" ? "后台将自动重试，你也可以先前往 GitHub 查看。" : "同步完成后，这里将展示项目的 README。"}</p>
+              <a className="repository-inline-link" href={`${project.github}#readme`} target="_blank" rel="noopener noreferrer">前往 GitHub 查看<Icon name="arrow" /></a>
+            </div>}
           </div>
-          <section className="repository-learning" aria-label="继续了解">
-            <h2>继续了解</h2><div className="repository-resource-list">{project.resources.map(resource => <a href={resource.href} target="_blank" rel="noopener noreferrer" key={resource.href} className="repository-resource"><div><span>{resource.label}</span><h3>{resource.title}</h3><p>{resource.description}</p></div><Icon name="arrow" /></a>)}</div>
-          </section>
         </section>
       </div>
     </main>

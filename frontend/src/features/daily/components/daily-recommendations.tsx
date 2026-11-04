@@ -14,11 +14,10 @@ import { DailyCalendar } from "./daily-calendar";
 
 type CardTransition = { from: number; to: number; direction: "previous" | "next" };
 
-export function DailyRecommendations({ projects, date, today, unavailable, backendUnavailable }: {
+export function DailyRecommendations({ projects, date, today, backendUnavailable }: {
   projects: readonly Project[];
   date: string;
   today: string;
-  unavailable: boolean;
   backendUnavailable: boolean;
 }) {
   const [index, setIndex] = useState(0);
@@ -96,7 +95,6 @@ export function DailyRecommendations({ projects, date, today, unavailable, backe
               <div className="daily-control-item"><button type="button" className="daily-control next" aria-label="下一个项目" aria-controls="daily-deck" disabled={index === projects.length - 1 || !!transition} onClick={() => move("next")}><Icon name="chevron" /></button><span>下一个</span></div>
             </div>
           </> : <div className="empty daily-empty"><div className="empty-icon"><Icon name="search" /></div><h2>{backendUnavailable ? "暂时无法加载推荐" : `${isToday ? "今日" : "这一天"}暂无推荐`}</h2><p>{backendUnavailable ? "项目服务暂时无法连接，请稍后重试。" : "暂时没有可推荐的项目，稍后再来看看。"}</p><Link href="/trending" prefetch={false}>查看 Trending</Link></div>}
-          {unavailable && !!projects.length && <p className="data-notice daily-notice" role="status">部分 GitHub 数据暂时无法更新，正在显示已保存的数据。</p>}
         </section>
       </div>
     </main>

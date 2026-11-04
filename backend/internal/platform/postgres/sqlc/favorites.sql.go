@@ -50,7 +50,7 @@ const findProjectIDForGitHubStar = `-- name: FindProjectIDForGitHubStar :one
 SELECT id
 FROM projects
 WHERE github_id = $1::bigint
-   OR lower(id) = lower($2::text)
+   OR (github_id IS NULL AND lower(COALESCE(NULLIF(github_full_name,''),id)) = lower($2::text))
 ORDER BY (github_id = $1::bigint) DESC NULLS LAST
 LIMIT 1
 `

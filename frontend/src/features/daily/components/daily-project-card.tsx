@@ -34,7 +34,6 @@ export function DailyProjectCard({ project, className, inactive = false, onAnima
         {project.letter}
         {avatar && !avatarFailed && <img src={avatar} alt="" width="42" height="42" referrerPolicy="no-referrer" draggable={false} onError={() => setAvatarFailed(true)} />}
       </Link>
-      <span className="daily-category">{project.category}</span>
     </div>
     <h2 className="daily-card-title"><Link href={projectDetailHref(path)} prefetch={false}>{project.displayName}</Link></h2>
     <p className="daily-summary" title={summary || undefined}>{summary || "暂无项目简介"}</p>

@@ -48,6 +48,8 @@ type Top100Store interface {
 	ImportRepository(context.Context, github.Repository) (bool, error)
 	TryTop100SyncLock(context.Context) (func(), bool, error)
 	TrySyncLock(context.Context) (func(), bool, error)
+	SyncPausedUntil(context.Context) (time.Time, error)
+	PauseSync(context.Context, time.Time) error
 }
 
 type Top100Client interface {
@@ -120,7 +122,15 @@ func (s *Top100Service) Handler(w http.ResponseWriter, r *http.Request) {
 
 // Sync checks the persisted acquisition time under a shared database lock, so
 // restarts and additional instances cannot refresh a current weekly ranking.
-func (s *Top100Service) Sync(ctx context.Context, force bool) error {
+func (s *Top100Service) Sync(ctx context.Context, force bool) (syncErr error) {
+	defer func() {
+		var limited *github.RateLimitError
+		if errors.As(syncErr, &limited) {
+			pauseCtx, done := context.WithTimeout(context.WithoutCancel(ctx), time.Second)
+			defer done()
+			syncErr = errors.Join(syncErr, s.store.PauseSync(pauseCtx, limited.RetryAt))
+		}
+	}()
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
 	defer cancel()
 	release, acquired, err := s.store.TryTop100SyncLock(ctx)
@@ -137,6 +147,13 @@ func (s *Top100Service) Sync(ctx context.Context, force bool) error {
 	}
 	if !force && err == nil && s.now().Sub(previous.FetchedAt.Time) < top100Interval {
 		return nil
+	}
+	paused, err := s.store.SyncPausedUntil(ctx)
+	if err != nil {
+		return err
+	}
+	if paused.After(s.now()) {
+		return &github.RateLimitError{RetryAt: paused}
 	}
 	search, err := s.github.SearchRepositories(ctx, top100Query, 1)
 	if err != nil {

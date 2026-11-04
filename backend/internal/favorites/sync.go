@@ -121,6 +121,11 @@ func (s *SyncService) ensureProject(ctx context.Context, repo github.Repository)
 		return repo.FullName, nil
 	}
 	projectID, err := s.store.findProject(ctx, repo.ID, repo.FullName)
+	// Existing metadata is refreshed by the due worker, not by every user's
+	// Star-list synchronization (whose repository payload may be incomplete).
+	if err == nil {
+		return projectID, nil
+	}
 	if errors.Is(err, pgx.ErrNoRows) {
 		if err := s.store.insertProject(ctx, repo); err != nil {
 			return "", err

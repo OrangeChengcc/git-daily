@@ -48,7 +48,7 @@ make dev-backend
 npm run dev
 ```
 
-前端地址为 http://127.0.0.1:8766，Go API 为 http://127.0.0.1:8080。Go 启动时执行一次同步，之后默认每小时同步；前端访问不会直接请求 GitHub。本机复用原 PostgreSQL 5432 与 Redis 6379，PostgreSQL 中使用独立的 gitdaily 数据库和账号。
+前端地址为 http://127.0.0.1:8766，Go API 为 http://127.0.0.1:8080。Go 启动及每 15 分钟检查到期项目资料，每个项目成功后一天再查；前端访问不会直接请求 GitHub。本机复用原 PostgreSQL 5432 与 Redis 6379，PostgreSQL 中使用独立的 gitdaily 数据库和账号。
 
 `make db-init` 使用 goose 应用版本化表结构，再初始化搜索页灵感弹幕，不预置项目；新数据库的 `projects` 表为空。重复执行不会新增项目，也不会删除或覆盖已有项目与已同步元数据；弹幕初始化按稳定标识去重，保留已有编辑和上下架状态。后续表结构变更使用 `make db-migrate`，弹幕初始化使用 `make db-seed`。不要修改已经执行的迁移。弹幕字段及范围见 [搜索弹幕设计](docs/search-inspirations.md)。
 
@@ -66,7 +66,13 @@ Go 从 `backend/.env` 加载配置（工作目录为 backend 时），已有进�
 | `GITHUB_TOKEN_FILE` | 可选凭据文件，支持原始 token 或 Markdown 中的 token |
 | `GITHUB_API_URL` | `https://api.github.com`，测试可配置替代服务 |
 | `GITHUB_WEB_PROXY` | 可选，仅用于访问 GitHub Trending 网页；未配置时遵循标准 HTTP 代理环境变量 |
-| `SYNC_INTERVAL` | `1h`，必须为正时长 |
+| `SYNC_INTERVAL` | `1h`，Trending 与收藏关系刷新间隔 |
+| `PROJECT_POLL_INTERVAL` | `15m`，检查到期项目资料任务 |
+| `PROJECT_CHECK_INTERVAL` | `24h`，单项目成功检查周期 |
+| `PROJECT_BATCH_SIZE` | `50`，每批上限，范围 1–500 |
+| `README_POLL_INTERVAL` | `1h`，README 到期检查频率 |
+| `README_CHECK_INTERVAL` | `168h`，成功/无 README 后的检查周期 |
+| `README_BATCH_SIZE` | `50`，每批检查上限，范围 1–500 |
 | `CACHE_TTL` | `1m`，必须为正时长 |
 
 前端仅配置 `API_BASE_URL`，默认为 `http://127.0.0.1:8080`。GitHub 凭据全部由 Go 持有，不再读取个人电脑的默认 Token 路径。
@@ -119,15 +125,19 @@ OAuth Client ID/Secret 同时留空时，公开页面仍可浏览，登录页显
 - `GET/PUT/DELETE /api/v1/me/favorites`：读取、添加或取消当前登录用户收藏；写操作会同步 GitHub Star。
 - `POST /api/v1/me/favorites/sync`：读取 GitHub `/user/starred`，导入未知仓库，并删除 GitHub 已取消的收藏。
 - `GET /api/v1/trending?period=daily`：GitHub Trending 官网对应周期的前 15 个项目，支持 daily / weekly / monthly，保留官网排序及增长量，不分页；官网不足 15 个时按实际展示。
-- `make sync`：立即同步一次并退出；部分同步失败时以非零状态退出，已成功的数据仍写入数据库。
-- `make render-readmes`：从已保存 README 生成安全 HTML 并退出，不调用 GitHub 或 AI；升级 00017 后可用来回填已有内容。
+- `make sync`：只处理一批到期项目资料后退出；部分同步失败时以非零状态退出，已成功的数据仍写入数据库。
+- `make render-readmes`：从已保存 README 生成安全且经过赞助/头像墙过滤的 HTML 和媒体，不请求 GitHub。
+- `make sync-readmes`：处理一批到期 README，默认最多 50 个；成功或无 README 后七天再查，失败退避，限流暂停。
+- `make initialize-readmes`：分批获取尚未尝试的 README，出错/限流停止，可重复执行；普通调度每小时运行。
+
+迁移 00020 将已有 README 均匀分散到未来七天，新导入项目自动建立首次任务。详情页读取已保存 HTML，无 README 时明确提示。原文保留，展示过滤及状态定义见 [README 模块说明](backend/internal/readme/README.md)。
 - `make sync-stars`：立即同步一次已有项目的官方 Star 历史并计算增长量；与元数据同步使用独立互斥锁。
 - `GET /api/v1/top100?page=1`：读取 GitHub 全站 Star 前 100 的周榜快照，每页 20 条，项目资料继续关联当前项目表。
 - `make sync-top100`：立即从 GitHub 搜索获取并发布完整 Top100；后台每小时检查、满七天才自动更新，失败保留旧榜单，详见 [Top100 说明](docs/top100.md)。
 - `make sync-trending`：立即刷新官网三个周期的前 15 个项目，并通过官方仓库 API 补齐、保存项目资料。
 - `make import-projects`：按 Star 数降序发现最多 1000 个公开、非 Fork、至少 10000 Star 的仓库，再逐个获取完整详情并入库；需要配置 GitHub Token。
 
-项目元数据定时同步在 Go 启动时及默认每小时执行，只刷新已有项目；手动导入命令与下述官网 Trending 同步负责发现、补齐新项目。项目表为空时元数据任务不请求 GitHub，Trending 可独立获取官网榜单。
+项目元数据在 Go 启动及每 15 分钟按到期计划分批检查，单项目每天更新，只刷新已有项目；手动导入命令与下述官网 Trending 同步负责发现、补齐新项目。项目表为空时元数据任务不请求 GitHub，Trending 可独立获取官网榜单。
 
 Trending 在启动时优先获取官网的三个周期榜单，之后按 SYNC_INTERVAL 更新。每个周期仅保留官网前 15 个，排名及增长量直接来自网页；项目资料通过官方 API 补齐并事务导入，继续保留原有应用 id 与收藏。榜单使用独立 Redis 键和进程内快照，更新失败保留上次成功结果；查询请求不等待 GitHub。页面没有项目分页，尚未获取或最近获取失败时每 30 秒刷新可见页面。GitHub 网页结构改变或连接失败时提示更新失败，不回退为站内项目增长榜。
 
@@ -146,7 +156,7 @@ go run ./cmd/import-projects -limit 1000 -checkpoint .local/import-high-stars-ne
 
 同步失败时只更新失败状态与尝试时间，保留上次成功的元数据。Redis 故障时查询回退 PostgreSQL。项目缓存使用版本化 key 避免并发请求回填已失效的数据，失效失败时由 TTL 限制旧数据存活时间。多实例同步通过 PostgreSQL advisory lock 互斥。
 
-同步轮次上限为 30 分钟，优先处理未尝试或最久未尝试的项目，避免大量项目或上游故障导致末尾项目一直无法同步。遇到明确的 GitHub 限流时结束本轮，不批量标记其他项目失败；改名后的项目使用当前 github_full_name 请求，保留应用 id。
+资料同步批次上限为 10 分钟，优先首次获取，再按到期时间处理；失败自动退避。明确 GitHub 限流时持久化恢复时间并暂停后台 API 同步，不批量标记其他项目失败；已知仓库按 GitHub 数字 ID 获取，改名后保留应用 id。批量导入命令的运行上限仍为 30 分钟。
 
 项目查询与 GitHub 元数据同步分开执行，收藏同步单独读取用户授权的 GitHub Star 列表。前端保留本地搜索、标签筛选、图标、配色和主题；收藏使用稳定项目标识，按 GitHub starred_at 排序，写回由独立 Star 服务处理。
 
@@ -196,3 +206,10 @@ docker build -f deploy/backend.Dockerfile -t gitdaily-api backend
 字段筛选记录在迁移 `00002_selected_github_fields.sql`，作者与许可证的恢复记录在 `00003_restore_owner_and_license.sql`。已有数据库运行 `make db-migrate` 后执行 `make sync`；Go 与前端应同步更新。前端展示作者头像、许可证和订阅人数，头像失败时回退本地图标。
 
 `00004_simplify_and_reorder_projects.sql` 删除 name、fallback_language、position，通过事务重建 projects 的实际列顺序，保留 32 列及全部保留字段的数据。执行前备份并停止旧后端，完成迁移后启动新版本。API 已移除 name，仅提供 githubName；前端名称缺失时从仓库路径推导。00015 起中文简介和分类从 projects 拆出，改为独立简介与多值标签。
+
+
+项目资料通过 00021 / 00023 按到期时间每日检查，默认每 15 分钟最多 50 项；已有项目错峰，新项目优先，失败退避、共享 GitHub 限流暂停。Trending 复用未到期资料，收藏关系同步不再重复刷新已有项目。完整规则见 [项目同步说明](backend/internal/projects/README.md)。
+
+## 混合搜索
+
+搜索页已接入真实项目的关键词与语义混合检索。使用 PostgreSQL pgvector 和 SiliconFlow `Qwen/Qwen3-Embedding-4B`（1024 维），配置后运行 `make db-migrate`、`make index-search` 并启动后端；后续内容变化每分钟自动增量索引。模型密钥仅配置在后端，详见 [混合搜索开发与部署](docs/hybrid-search.md)。

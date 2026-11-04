@@ -5,7 +5,40 @@ import (
 	"path"
 	"regexp"
 	"strings"
+
+	"golang.org/x/net/html"
 )
+
+// Derive the public media list from the same filtered HTML as the detail page.
+// Original Markdown remains intact and is never used to re-add removed avatars.
+func MediaFromHTML(rendered string) []Media {
+	root, err := html.Parse(strings.NewReader(rendered))
+	if err != nil {
+		return []Media{}
+	}
+	result := []Media{}
+	seen := map[string]bool{}
+	var walk func(*html.Node)
+	walk = func(node *html.Node) {
+		if node.Type == html.ElementNode && (node.Data == "img" || node.Data == "video" || node.Data == "source") {
+			value := attribute(node, "src")
+			parsed, err := url.Parse(value)
+			if err == nil && parsed.Scheme == "https" && parsed.Host != "" && parsed.User == nil && !seen[value] {
+				seen[value] = true
+				kind := mediaKind(parsed.Path)
+				if node.Data == "video" || (node.Data == "source" && node.Parent != nil && node.Parent.Data == "video") {
+					kind = "video"
+				}
+				result = append(result, Media{Kind: kind, URL: value, AltText: attribute(node, "alt"), Title: attribute(node, "title"), Recommended: len(result) < 3})
+			}
+		}
+		for child := node.FirstChild; child != nil; child = child.NextSibling {
+			walk(child)
+		}
+	}
+	walk(root)
+	return result
+}
 
 type Media struct {
 	Kind        string

@@ -18,7 +18,7 @@ import (
 
 // Bump this when Markdown, sanitization or URL/anchor rules change. Old renders
 // are never served by a new renderer version and are rebuilt from saved text.
-const rendererVersion = "readme-html-v1"
+const rendererVersion = "readme-html-v2-filtered"
 
 func RenderHTML(content, sourceURL string) (string, error) {
 	source, err := url.Parse(sourceURL)
@@ -49,6 +49,13 @@ func RenderHTML(content, sourceURL string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	root := &html.Node{Type: html.ElementNode, Data: "div", DataAtom: atom.Div}
+	for _, node := range nodes {
+		root.AppendChild(node)
+	}
+	skippedLevel := 0
+	filterSections(root, &skippedLevel)
+	filterMedia(root)
 	ids := map[string]bool{}
 	var walk func(*html.Node)
 	walk = func(node *html.Node) {
@@ -103,7 +110,7 @@ func RenderHTML(content, sourceURL string) (string, error) {
 		}
 	}
 	var output bytes.Buffer
-	for _, node := range nodes {
+	for node := root.FirstChild; node != nil; node = node.NextSibling {
 		walk(node)
 		if err := html.Render(&output, node); err != nil {
 			return "", err

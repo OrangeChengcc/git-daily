@@ -8,6 +8,12 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+// Shared background GitHub API rate-limit pause for metadata, README and rankings
+type GithubApiSyncControl struct {
+	Singleton   bool
+	PausedUntil pgtype.Timestamptz
+}
+
 type Project struct {
 	// Stable application identifier; kept unchanged for existing local bookmarks
 	ID string
@@ -140,14 +146,15 @@ type ProjectReadmeSyncState struct {
 	LastCheckedAt pgtype.Timestamptz
 	// Consecutive failed README checks; reset to zero after success
 	FailureCount int32
+	Status       string
 }
 
 // Canonical searchable text and embedding snapshot for each project
 type ProjectSearchDocument struct {
 	ProjectID  string
 	SearchText string
-	// JSON number array until pgvector is installed; convert to vector(D) for production similarity search
-	Embedding       []byte
+	// 1024-dimensional Qwen3 embeddings; compare only within the same model and pipeline version
+	Embedding       string
 	ContentHash     string
 	EmbeddingModel  pgtype.Text
 	PipelineVersion string
@@ -170,6 +177,7 @@ type ProjectSearchIndexJob struct {
 	LastError       pgtype.Text
 	CreatedAt       pgtype.Timestamptz
 	FinishedAt      pgtype.Timestamptz
+	SearchText      string
 }
 
 // Weekly star history from the official GitHub stargazers/history API
@@ -184,6 +192,15 @@ type ProjectStarHistory struct {
 	DailyCounts []int64
 	// Time this weekly record was last fetched successfully; refresh by replacement, not addition
 	FetchedAt pgtype.Timestamptz
+}
+
+// Daily GitHub metadata checks and independent failure retry schedule
+type ProjectSyncState struct {
+	ProjectID       string
+	NextCheckAt     pgtype.Timestamptz
+	LastCheckedAt   pgtype.Timestamptz
+	LastAttemptedAt pgtype.Timestamptz
+	FailureCount    int32
 }
 
 // Application tags; independent of the original GitHub topics
@@ -209,6 +226,12 @@ type ProjectTrendingStat struct {
 	SyncAttemptedAt pgtype.Timestamptz
 	// Whether the most recent attempt failed; failures must preserve previously successful totals
 	SyncFailed bool
+}
+
+// Shared GitHub README rate-limit pause, persisted across worker restarts
+type ReadmeSyncControl struct {
+	Singleton   bool
+	PausedUntil pgtype.Timestamptz
 }
 
 // Editable search-page inspiration marquee content

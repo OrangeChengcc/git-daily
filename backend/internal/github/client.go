@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -95,6 +96,10 @@ type README struct {
 	DownloadURL string `json:"download_url"`
 }
 
+// ErrNoREADME is only returned after a successful commit lookup followed by a
+// README 404. Repository/commit 404s and authorization failures remain errors.
+var ErrNoREADME = errors.New("repository has no README")
+
 func (c *Client) GetREADME(ctx context.Context, id string) (README, error) {
 	if !repositoryID.MatchString(id) {
 		return README{}, fmt.Errorf("invalid repository identifier")
@@ -121,6 +126,10 @@ func (c *Client) GetREADME(ctx context.Context, id string) (README, error) {
 		DownloadURL string `json:"download_url"`
 	}
 	if err := c.getJSONVersion(ctx, "/repos/"+id+"/readme?ref="+commitSHA, &payload, 4<<20, "2022-11-28"); err != nil {
+		var status *httpStatusError
+		if errors.As(err, &status) && status.code == http.StatusNotFound {
+			return README{}, ErrNoREADME
+		}
 		return README{}, err
 	}
 	if payload.Name == "" || payload.Path == "" || payload.SHA == "" || payload.Content == "" || payload.Encoding != "base64" {
@@ -161,8 +170,57 @@ func (c *Client) GetRepository(ctx context.Context, id string) (Repository, erro
 	if !repositoryID.MatchString(id) {
 		return Repository{}, fmt.Errorf("invalid repository identifier")
 	}
+	repo, err := c.getRepository(ctx, "/repos/"+id)
+	var status *httpStatusError
+	if errors.As(err, &status) && status.code == http.StatusMovedPermanently {
+		// GitHub moves repository paths to their stable numeric endpoint. Build
+		// a fresh request only after validating the configured API origin/path.
+		if numericID, ok := c.movedRepositoryID(status.location); ok {
+			return c.GetRepositoryByID(ctx, numericID)
+		}
+	}
+	return repo, err
+}
+
+// GetRepositoryByID preserves repository identity across renames, transfers,
+// and reuse of the old owner/name by an unrelated repository.
+func (c *Client) GetRepositoryByID(ctx context.Context, id int64) (Repository, error) {
+	if id <= 0 {
+		return Repository{}, fmt.Errorf("invalid GitHub repository ID")
+	}
+	repo, err := c.getRepository(ctx, "/repositories/"+strconv.FormatInt(id, 10))
+	if err != nil {
+		return Repository{}, err
+	}
+	if repo.ID != id {
+		return Repository{}, fmt.Errorf("GitHub repository ID mismatch")
+	}
+	return repo, nil
+}
+
+func (c *Client) movedRepositoryID(location string) (int64, bool) {
+	base, err := url.Parse(c.baseURL + "/")
+	if err != nil || location == "" {
+		return 0, false
+	}
+	target, err := url.Parse(location)
+	if err != nil {
+		return 0, false
+	}
+	originalPath := target.Path
+	target = base.ResolveReference(target)
+	prefix := base.Path + "repositories/"
+	if target.Scheme != base.Scheme || target.Host != base.Host || target.User != nil || target.RawQuery != "" || target.ForceQuery || target.Fragment != "" || target.RawPath != "" || target.Path != originalPath || !strings.HasPrefix(target.Path, prefix) {
+		return 0, false
+	}
+	value := strings.TrimPrefix(target.Path, prefix)
+	id, err := strconv.ParseInt(value, 10, 64)
+	return id, err == nil && id > 0 && strconv.FormatInt(id, 10) == value
+}
+
+func (c *Client) getRepository(ctx context.Context, path string) (Repository, error) {
 	var repo Repository
-	if err := c.getJSON(ctx, "/repos/"+id, &repo, 2<<20); err != nil {
+	if err := c.getJSON(ctx, path, &repo, 2<<20); err != nil {
 		return Repository{}, err
 	}
 	if repo.ID <= 0 || repo.Stars == nil || repo.Forks == nil || *repo.Stars < 0 || *repo.Forks < 0 || repo.OpenIssues < 0 || repo.Name == "" || !repositoryID.MatchString(repo.FullName) || repo.HTMLURL == "" || repo.CloneURL == "" || repo.SSHURL == "" || repo.SubscribersCount == nil || *repo.SubscribersCount < 0 || (repo.Visibility != "public" && repo.Visibility != "private" && repo.Visibility != "internal") || repo.CreatedAt.IsZero() || repo.UpdatedAt.IsZero() {
@@ -172,6 +230,15 @@ func (c *Client) GetRepository(ctx context.Context, id string) (Repository, erro
 		repo.Topics = []string{}
 	}
 	return repo, nil
+}
+
+type httpStatusError struct {
+	code     int
+	location string
+}
+
+func (e *httpStatusError) Error() string {
+	return fmt.Sprintf("GitHub returned HTTP %d", e.code)
 }
 
 func (c *Client) getJSON(ctx context.Context, path string, result any, maxBytes int64) error {
@@ -205,7 +272,7 @@ func (c *Client) getJSONVersion(ctx context.Context, path string, result any, ma
 		return &RateLimitError{RetryAt: retryAt}
 	}
 	if response.StatusCode != http.StatusOK {
-		return fmt.Errorf("GitHub returned HTTP %d", response.StatusCode)
+		return &httpStatusError{code: response.StatusCode, location: response.Header.Get("Location")}
 	}
 	if err := json.NewDecoder(io.LimitReader(response.Body, maxBytes)).Decode(result); err != nil {
 		return fmt.Errorf("invalid GitHub JSON")

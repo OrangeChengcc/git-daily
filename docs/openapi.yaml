@@ -6,6 +6,60 @@ info:
 servers:
   - url: http://127.0.0.1:8080
 paths:
+  /api/v1/search:
+    get:
+      operationId: searchProjects
+      summary: 项目名称关键词与跨语言语义混合检索，最多返回 20 个项目
+      parameters:
+        - name: q
+          in: query
+          required: true
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 120
+      responses:
+        '200':
+          description: 按相关性排序；模型不可用或索引为空时 degraded=true，以关键词检索返回
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SearchResponse'
+        '400':
+          description: 缺少或超长搜索词
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: 数据库或检索服务暂不可用
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/v1/search/inspirations:
+    get:
+      operationId: getSearchInspirations
+      summary: 获取已上架且处于展示时段内的搜索灵感
+      responses:
+        '200':
+          description: 按行、位置和 id 升序
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/SearchInspiration'
+        '503':
+          description: 数据库暂不可用
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
   /api/v1/site/repository:
     get:
       operationId: getSiteRepository
@@ -766,10 +820,14 @@ components:
           type: string
     ProjectDetailResponse:
       type: object
-      required: [project, readme]
+      required: [project, readme, readmeStatus]
       properties:
         project:
           $ref: '#/components/schemas/Project'
+        readmeStatus:
+          type: string
+          enum: [pending, ready, missing, failed]
+          description: missing 为已确认无 README；失败时保留历史快照，读取接口不触发同步
         readme:
           type: object
           nullable: true
@@ -793,6 +851,53 @@ components:
             fetchedAt:
               type: string
               format: date-time
+    SearchResponse:
+      type: object
+      required: [query, projects, mode, degraded, indexedProjects]
+      properties:
+        query:
+          type: string
+        projects:
+          type: array
+          items:
+            $ref: '#/components/schemas/SearchHit'
+        mode:
+          type: string
+          enum: [hybrid, keyword]
+        degraded:
+          type: boolean
+        indexedProjects:
+          type: integer
+          format: int64
+    SearchHit:
+      allOf:
+        - $ref: '#/components/schemas/Project'
+        - type: object
+          required: [score, matchType]
+          properties:
+            score:
+              type: number
+              description: 排序分数，并非匹配概率
+            matchType:
+              type: string
+              enum: [hybrid, semantic, keyword]
+    SearchInspiration:
+      type: object
+      required: [id, label, query, lane, position, highlighted]
+      properties:
+        id:
+          type: integer
+          format: int64
+        label:
+          type: string
+        query:
+          type: string
+        lane:
+          type: integer
+        position:
+          type: integer
+        highlighted:
+          type: boolean
     Project:
       type: object
       required: [id, description, tags, category, language, stars, topics, archived, disabled, fork, isTemplate, dataAvailable]

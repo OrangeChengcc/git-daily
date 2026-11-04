@@ -17,9 +17,8 @@ import { searchProjects } from "@/features/search/data";
 
 const PAGE_SIZE = 15;
 
-export function SavedProjects({ projects, unavailable, backendUnavailable, renderedAt }: {
+export function SavedProjects({ projects, backendUnavailable, renderedAt }: {
   projects: readonly Project[];
-  unavailable: boolean;
   backendUnavailable: boolean;
   renderedAt: number;
 }) {
@@ -119,7 +118,7 @@ export function SavedProjects({ projects, unavailable, backendUnavailable, rende
         <h1 className="sr-only">GitDaily · 我的收藏</h1>
         <section className="hero fade-in" aria-label="搜索收藏项目"><SearchBox query={query} onQueryChange={(value) => { setQuery(value); setPage(1); }} /></section>
         <section className="feed" aria-label="收藏项目">
-          {unavailable && <p className="data-notice" role="status">{backendUnavailable ? "项目服务暂时无法连接，请稍后刷新。" : "部分 GitHub 数据暂时无法更新，正在显示已保存的数据。"}</p>}
+          {backendUnavailable && <p className="data-notice" role="status">项目服务暂时无法连接，请稍后刷新。</p>}
           {favoritesError && <p className="data-notice" role="alert">{favoritesError}</p>}
           <div ref={projectListRef} className="project-list" id="project-list" tabIndex={-1} aria-label={`项目列表，第 ${currentPage} 页`} aria-live="polite">
             {pageProjects.map((project) => <ProjectCard key={project.id} project={project} now={now} saved={saved.has(project.id)} onToggleSaved={toggleSaved} />)}

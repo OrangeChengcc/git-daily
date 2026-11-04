@@ -1,4 +1,4 @@
-.PHONY: dev dev-frontend dev-backend dev-web dev-api build build-frontend build-backend build-web build-api check deps-up deps-down deps-status docker-deps-up docker-deps-down db-init db-migrate db-seed sync sync-stars sync-trending sync-top100 render-readmes import-projects generate generate-sql generate-api
+.PHONY: dev dev-frontend dev-backend dev-web dev-api build build-frontend build-backend build-web build-api check deps-up deps-down deps-status docker-deps-up docker-deps-down db-init db-migrate db-seed sync sync-stars sync-trending sync-top100 render-readmes sync-readmes initialize-readmes import-projects generate generate-sql generate-api
 
 dev: dev-frontend
 
@@ -69,6 +69,12 @@ sync-top100:
 render-readmes:
 	cd backend && go run ./cmd/api --render-readmes-once
 
+sync-readmes:
+	cd backend && go run ./cmd/api --sync-readmes-once
+
+initialize-readmes:
+	cd backend && go run ./cmd/api --initialize-readmes
+
 import-projects:
 	cd backend && go run ./cmd/import-projects -limit 1000
 
@@ -79,3 +85,7 @@ generate-sql:
 
 generate-api:
 	npm run generate:api
+
+.PHONY: index-search
+index-search:
+	cd backend && go run ./cmd/index-search

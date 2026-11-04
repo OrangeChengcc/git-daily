@@ -32,8 +32,9 @@ func NewHandler(store *Repository, projectStore ProjectReader) *Handler {
 }
 
 type DetailResponse struct {
-	Project projects.Project `json:"project"`
-	Readme  *ReadmeDetail    `json:"readme"`
+	Project      projects.Project `json:"project"`
+	Readme       *ReadmeDetail    `json:"readme"`
+	ReadmeStatus string           `json:"readmeStatus"`
 }
 type ReadmeDetail struct {
 	Content     string    `json:"content"`
@@ -59,13 +60,24 @@ func (h *Handler) Detail(w http.ResponseWriter, r *http.Request) {
 		respond(w, http.StatusServiceUnavailable, map[string]string{"error": "项目详情暂时不可用"})
 		return
 	}
-	detail := DetailResponse{Project: project}
+	detail := DetailResponse{Project: project, ReadmeStatus: "pending"}
+	state, stateErr := h.store.queries.GetReadmeSyncState(r.Context(), project.ID)
+	if stateErr != nil && !errors.Is(stateErr, pgx.ErrNoRows) {
+		respond(w, http.StatusServiceUnavailable, map[string]string{"error": "README 暂时不可用"})
+		return
+	}
+	if stateErr == nil {
+		detail.ReadmeStatus = state.Status
+	}
 	snapshot, err := h.store.queries.GetProjectReadmeDetail(r.Context(), db.GetProjectReadmeDetailParams{ProjectID: project.ID, RendererVersion: rendererVersion})
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		respond(w, http.StatusServiceUnavailable, map[string]string{"error": "README 暂时不可用"})
 		return
 	}
 	if err == nil {
+		if detail.ReadmeStatus == "pending" {
+			detail.ReadmeStatus = "ready"
+		}
 		detail.Readme = &ReadmeDetail{Content: snapshot.Content, SourceURL: snapshot.SourceUrl, CommitSHA: optional(snapshot.CommitSha), ContentHash: snapshot.ContentHash, FetchedAt: snapshot.FetchedAt.Time}
 		if snapshot.Html.Valid {
 			detail.Readme.HTML = &snapshot.Html.String

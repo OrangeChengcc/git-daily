@@ -8,7 +8,7 @@ Next.js 在服务端通过 HTTP 调用 Go，Go 提供项目、标签、README �
 页面请求 → Next.js → Go /api/v1/projects → Redis
                                             └─ 缓存未命中/不可用 → PostgreSQL
 
-Go 启动/每小时 → GitHub API → PostgreSQL 更新元数据 → Redis 缓存失效
+Go 启动/每 15 分钟 → 到期项目（每项 24h）→ GitHub API → 资料变化时更新 PostgreSQL / 失效 Redis
 Go 启动/周期任务 → GitHub Trending 网页各周期前 15 → 官方仓库 API 补齐资料 → PostgreSQL 项目 + Redis 榜单快照
 Trending 页面 → Next.js → Go /api/v1/trending → 官网榜单快照（Redis / 进程内）
 make sync-stars → GitHub Star History API → PostgreSQL 周历史与增长统计（独立于 Trending 排名）
@@ -31,9 +31,9 @@ Go 查询接口不等待 GitHub。前端不再保存精选清单、分类定义�
 
 ## 同步与故障行为
 
-- Go 启动时异步同步一次，之后默认每小时执行；`SYNC_INTERVAL` 可配置，手动使用 `make sync`。
+- Go 启动及每 15 分钟检查项目资料到期任务，最多 50 项；成功后 24 小时再查，使用 `PROJECT_POLL_INTERVAL / PROJECT_CHECK_INTERVAL / PROJECT_BATCH_SIZE`。`make sync` 只处理一批到期任务。
 - 项目元数据定时任务只刷新已有仓库；手动 make import-projects 按 Star 发现和导入最多 1000 个仓库。空表时该任务不请求 GitHub；官网 Trending 任务独立获取榜单并补齐对应仓库资料。
-- 单次 GitHub 请求超时 10 秒，同步轮次上限 30 分钟；顺序处理，优先未尝试或最久未尝试的项目。明确限流时停止本轮，不批量标记未处理项目失败。
+- 单次 GitHub 请求超时 10 秒，资料同步批次上限 10 分钟；按数据库到期队列顺序处理，优先首次未尝试项目。失败 1h/6h 退避，明确限流持久暂停，不批量标记未处理项目失败。
 - 导入需要配置 GitHub Token，搜索公开、非 Fork、至少 10000 Star 的项目，保留已归档仓库。默认两个并发详情请求、全局 300 毫秒请求间隔；失败重试与限流等待由导入命令处理。
 - 搜索结果仅用于发现，入库数据来自逐仓库 GET 的完整元数据；按 GitHub ID 去重，原 id、标签与中文简介保留，新项目没有应用标签或生成简介。路径复用冲突拒绝覆盖。
 - 搜索页、所选详情字段与导入摘要保存在被忽略的 backend/.local/import-high-stars；同目录重跑可续传，重新获取最新数据时使用新 checkpoint 目录。
@@ -102,3 +102,13 @@ Next.js 将 /api/auth/* 同源代理到 Go，浏览器不跨域读取 API。Go �
 项目详情页通过 `GET /api/v1/projects/{owner}/{repo}` 获取 PostgreSQL 中的项目、README 原文和预渲染 HTML，不再使用详情示例文案。Next.js 按请求读取，分别显示未收录、后端故障、等待同步和 HTML 准备状态。README 支持 GFM 与经过清理的 HTML，媒体由浏览器直接加载 HTTPS 外链；相对路径固定到同步时的真实仓库 commit。详情接口及验证方式见 [README 模块说明](../backend/internal/readme/README.md)。
 
 00017 起，README 在后台同步时使用 Go 预渲染并清理为 HTML 片段，保存到 `project_readme_renders`，详情页直接展示，不在访问时解析 Markdown。渲染记录按正文哈希、来源 URL（commit/路径）与渲染器版本匹配；缺失或版本过期由后台自动回填，也可执行 `make render-readmes`，无需 GitHub/AI 请求或对象存储。原文保留用于重新渲染，HTML 与媒体链接不会替代原始数据。
+
+
+00020 起 README 使用独立到期调度：`README_POLL_INTERVAL=1h`、`README_CHECK_INTERVAL=168h`、`README_BATCH_SIZE=50`。已有快照错峰，新导入项目由触发器创建立即到期任务。单 worker、数据库互斥锁、失败 1h/6h 退避和共享限流暂停；相同正文哈希、来源及渲染版本只更新检查状态。确认无 README 返回 missing，网络失败保留旧快照。预渲染过滤明确赞助/捐赠/贡献者章节及独立头像墙，媒体清单从过滤后 HTML 生成；技术 Support、Contributing 和项目 Logo 保留。详见 [README 模块说明](../backend/internal/readme/README.md)。
+
+
+00021 / 00023 将项目资料接入 `project_sync_state` 每日错峰计划，资料不变仅更新检查状态，一批最多失效一次项目缓存。Trending 对未到期项目（含失败退避）复用旧资料，收藏只为新项目写一次预览，完整资料获取/导入推进同一计划。`github_api_sync_control` 为使用后台凭据的项目资料、README、Trending、Top100 提供跨实例限流暂停，用户 OAuth 收藏请求保持独立。详见 [项目模块](../backend/internal/projects/README.md)。
+
+## 项目混合搜索
+
+搜索页通过 Next.js 同源代理调用 Go `/api/v1/search`，组合仓库名称/关键词召回与 pgvector 余弦召回，按加权 RRF 排序。SiliconFlow Qwen3-Embedding-4B 使用固定 1024 维，索引任务增量处理现有项目及 README，查询向量缓存到 Redis；模型故障回退关键词。灵感内容通过 `/api/v1/search/inspirations` 从数据库读取。部署、接口及任务一致性见 [混合搜索](hybrid-search.md)。

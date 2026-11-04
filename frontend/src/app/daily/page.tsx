@@ -22,7 +22,6 @@ export default async function DailyPage({ searchParams }: {
     date={date}
     today={today}
     projects={selectDailyProjects(data.projects, date)}
-    unavailable={data.unavailable}
     backendUnavailable={data.backendUnavailable}
   />;
 }

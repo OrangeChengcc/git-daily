@@ -40,7 +40,7 @@ WHERE id = sqlc.arg(project_id);
 SELECT id
 FROM projects
 WHERE github_id = sqlc.arg(github_id)::bigint
-   OR lower(id) = lower(sqlc.arg(repository_path)::text)
+   OR (github_id IS NULL AND lower(COALESCE(NULLIF(github_full_name,''),id)) = lower(sqlc.arg(repository_path)::text))
 ORDER BY (github_id = sqlc.arg(github_id)::bigint) DESC NULLS LAST
 LIMIT 1;
 
