@@ -10,6 +10,7 @@ import (
 
 	"gitdaily/api/internal/github"
 	db "gitdaily/api/internal/platform/postgres/sqlc"
+
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
@@ -23,15 +24,22 @@ type fakeStore struct {
 	failures   int
 }
 
-func (s *fakeStore) ListProjects(context.Context) ([]db.ProjectCatalog, error) { return s.rows, s.err }
-func (s *fakeStore) ListTags(context.Context) ([]string, error)                { return []string{"AI"}, s.err }
-func (s *fakeStore) Save(context.Context, string, github.Repository) error     { s.saves++; return nil }
-func (s *fakeStore) MarkSyncFailed(context.Context, string) error              { s.failures++; return nil }
+func (s *fakeStore) ListProjects(context.Context) ([]ProjectRecord, error) {
+	items := make([]ProjectRecord, 0, len(s.rows))
+	for _, v := range s.rows {
+		items = append(items, ProjectRecord{Project: projectFromRow(v), SyncFailed: v.SyncFailed})
+	}
+	return items, s.err
+}
+
+func (s *fakeStore) ListTags(context.Context) ([]string, error)            { return []string{"AI"}, s.err }
+func (s *fakeStore) Save(context.Context, string, github.Repository) error { s.saves++; return nil }
+func (s *fakeStore) MarkSyncFailed(context.Context, string) error          { s.failures++; return nil }
 func (s *fakeStore) TrySyncLock(context.Context) (func(), bool, error) {
 	return func() {}, !s.locked, nil
 }
 
-func (s *fakeStore) ListSyncCandidates(_ context.Context, _ time.Time, limit int32) ([]db.ListProjectSyncCandidatesRow, error) {
+func (s *fakeStore) rawCandidates(_ context.Context, _ time.Time, limit int32) ([]db.ListProjectSyncCandidatesRow, error) {
 	if s.candidates != nil {
 		return s.candidates[:min(len(s.candidates), int(limit))], s.err
 	}
@@ -45,14 +53,26 @@ func (s *fakeStore) ListSyncCandidates(_ context.Context, _ time.Time, limit int
 	}
 	return rows[:min(len(rows), int(limit))], s.err
 }
+
+func (s *fakeStore) ListSyncCandidates(ctx context.Context, due time.Time, size int32) ([]SyncCandidate, error) {
+	rows, err := s.rawCandidates(ctx, due, size)
+	items := make([]SyncCandidate, 0, len(rows))
+	for _, v := range rows {
+		items = append(items, SyncCandidate{ID: v.ID, GitHubID: v.GithubID.Int64, Repository: v.Repository, FailureCount: v.FailureCount})
+	}
+	return items, err
+}
+
 func (s *fakeStore) SaveChecked(context.Context, string, github.Repository, time.Time, time.Time) (bool, error) {
 	s.saves++
 	return true, nil
 }
+
 func (s *fakeStore) RecordSyncFailure(context.Context, string, time.Time, time.Time) (bool, error) {
 	s.failures++
 	return true, nil
 }
+
 func (s *fakeStore) SyncPausedUntil(context.Context) (time.Time, error) { return s.paused, nil }
 func (s *fakeStore) PauseSync(_ context.Context, until time.Time) error { s.paused = until; return nil }
 
@@ -190,7 +210,7 @@ func TestMissingMetadataAndEmptyLists(t *testing.T) {
 func TestHandlerDatabaseFailure(t *testing.T) {
 	service := NewService(&fakeStore{err: errors.New("internal connection details")}, nil, nil)
 	response := httptest.NewRecorder()
-	service.Handler(response, httptest.NewRequest(http.MethodGet, "/api/v1/projects", nil))
+	NewHandler(service).List(response, httptest.NewRequest(http.MethodGet, "/api/v1/projects", nil))
 	if response.Code != http.StatusServiceUnavailable || response.Body.String() != "{\"error\":\"项目数据暂时不可用\"}\n" {
 		t.Fatal("must return safe 503 JSON")
 	}

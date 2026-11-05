@@ -46,7 +46,7 @@ func TestRedisLoginRateLimitIntegration(t *testing.T) {
 	t.Run("http-flow-and-spoofed-headers", func(t *testing.T) {
 		_, store := loginLimitRedis(t)
 		_, _, users, oauth := testHandler()
-		h := NewHandler(users, store, oauth, Options{AppBaseURL: "http://127.0.0.1:8766", SessionTTL: time.Hour, Enabled: true})
+		h := NewHandler(NewService(users, store, oauth, nil, time.Hour), Options{AppBaseURL: "http://127.0.0.1:8766", SessionTTL: time.Hour, Enabled: true})
 		state, browser := begin(t, h, "/trending")
 		for i := 1; i < 12; i++ {
 			r := httptest.NewRequest("GET", "/github", nil)

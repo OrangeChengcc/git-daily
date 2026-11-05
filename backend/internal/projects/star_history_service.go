@@ -1,47 +1,14 @@
 package projects
 
 import (
-	"context"
 	"fmt"
 	"math"
 	"time"
 
 	"gitdaily/api/internal/github"
-	db "gitdaily/api/internal/platform/postgres/sqlc"
 )
 
 const starDaySeconds int64 = 24 * 60 * 60
-
-type TrendingProject struct {
-	Project
-	Growth       int64     `json:"growth"`
-	CalculatedAt time.Time `json:"calculatedAt"`
-}
-
-type TrendingResponse struct {
-	Projects    []TrendingProject `json:"projects"`
-	Period      string            `json:"period"`
-	Page        int               `json:"page"`
-	PageSize    int               `json:"pageSize"`
-	Total       int               `json:"total"`
-	Unavailable bool              `json:"unavailable"`
-	UpdatedAt   *time.Time        `json:"updatedAt"`
-}
-
-type StarTotals struct {
-	Today, Days7, Days30 *int64
-}
-
-type TrendingStore interface {
-	ListStarSyncCandidates(context.Context, time.Time) ([]db.ProjectCatalog, error)
-	SaveStarHistory(context.Context, string, []github.StarWeek, StarTotals, time.Time) error
-	MarkStarSyncFailed(context.Context, string) error
-	TryStarSyncLock(context.Context) (func(), bool, error)
-}
-
-type StarHistoryClient interface {
-	GetStarHistory(context.Context, string) ([]github.StarWeek, error)
-}
 
 type TrendingService struct {
 	store    TrendingStore

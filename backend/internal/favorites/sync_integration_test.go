@@ -9,6 +9,7 @@ import (
 
 	"gitdaily/api/internal/github"
 	"gitdaily/api/internal/projects"
+
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/jackc/pgx/v5/stdlib"

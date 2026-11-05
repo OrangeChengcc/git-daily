@@ -2,14 +2,15 @@ package main
 
 import (
 	"context"
-	"gitdaily/api/internal/config"
-	"gitdaily/api/internal/platform/postgres"
-	"gitdaily/api/internal/search"
 	"log/slog"
 	"os"
 	"os/signal"
 	"syscall"
 	"time"
+
+	"gitdaily/api/internal/config"
+	"gitdaily/api/internal/platform/postgres"
+	"gitdaily/api/internal/search"
 )
 
 func main() {
@@ -18,6 +19,7 @@ func main() {
 		os.Exit(1)
 	}
 }
+
 func run() error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -32,5 +34,5 @@ func run() error {
 		return err
 	}
 	defer pool.Close()
-	return search.NewService(pool, search.NewClient(cfg.EmbeddingAPIURL, cfg.EmbeddingAPIKey, cfg.EmbeddingModel), nil).IndexAll(ctx)
+	return search.NewService(search.NewRepository(pool), search.NewClient(cfg.EmbeddingAPIURL, cfg.EmbeddingAPIKey, cfg.EmbeddingModel), nil).IndexAll(ctx)
 }

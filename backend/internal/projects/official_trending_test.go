@@ -17,7 +17,7 @@ func TestOfficialTrendingReadsOnlyItsBoard(t *testing.T) {
 	}}
 	request := httptest.NewRequest(http.MethodGet, "/api/v1/trending?period=daily&page=50&pageSize=100", nil)
 	recorder := httptest.NewRecorder()
-	service.Handler(recorder, request)
+	NewTrendingHandler(service).List(recorder, request)
 	var result TrendingResponse
 	if err := json.Unmarshal(recorder.Body.Bytes(), &result); err != nil {
 		t.Fatal(err)
@@ -35,7 +35,7 @@ func TestOfficialTrendingReadsOnlyItsBoard(t *testing.T) {
 		t.Fatal("unsynced board must not fall back to the project pool", empty, err)
 	}
 	recorder = httptest.NewRecorder()
-	service.Handler(recorder, httptest.NewRequest(http.MethodGet, "/api/v1/trending?period=invalid", nil))
+	NewTrendingHandler(service).List(recorder, httptest.NewRequest(http.MethodGet, "/api/v1/trending?period=invalid", nil))
 	if recorder.Code != 400 {
 		t.Fatal("invalid period must return 400")
 	}

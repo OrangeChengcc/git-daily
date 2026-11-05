@@ -1,10 +1,8 @@
 package site
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
-	"log/slog"
 	"math"
 	"net/http"
 	"strconv"
@@ -15,37 +13,14 @@ import (
 	"gitdaily/api/internal/stars"
 )
 
-type CurrentUserResolver interface {
-	CurrentUser(http.ResponseWriter, *http.Request) (auth.User, error)
-}
-
-type RepositoryStars interface {
-	IsStarred(context.Context, string, string) (bool, error)
-	Add(context.Context, string, string) error
-}
-
-type RepositoryInvalidator interface {
-	Invalidate(context.Context) error
-}
-
 type StarHandler struct {
-	login      CurrentUserResolver
-	stars      RepositoryStars
-	repository RepositoryInvalidator
-	origin     string
+	login   CurrentUserResolver
+	service *StarService
+	origin  string
 }
 
-func NewStarHandler(login CurrentUserResolver, starService RepositoryStars, repository RepositoryInvalidator, origin string) *StarHandler {
-	return &StarHandler{login: login, stars: starService, repository: repository, origin: origin}
-}
-
-type StarResponse struct {
-	Starred bool `json:"starred"`
-}
-
-type StarError struct {
-	Code  string `json:"code"`
-	Error string `json:"error"`
+func NewStarHandler(login CurrentUserResolver, service *StarService, origin string) *StarHandler {
+	return &StarHandler{login: login, service: service, origin: origin}
 }
 
 func (h *StarHandler) Get(w http.ResponseWriter, r *http.Request) {
@@ -53,7 +28,7 @@ func (h *StarHandler) Get(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	starred, err := h.stars.IsStarred(r.Context(), user.ID, RepositoryID)
+	starred, err := h.service.Get(r.Context(), user.ID)
 	if err != nil {
 		h.starError(w, err)
 		return
@@ -70,15 +45,9 @@ func (h *StarHandler) Put(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if err := h.stars.Add(r.Context(), user.ID, RepositoryID); err != nil {
+	if err := h.service.Star(r.Context(), user.ID); err != nil {
 		h.starError(w, err)
 		return
-	}
-	// A cache failure must never turn a confirmed GitHub write into a failed Star.
-	if h.repository != nil {
-		if err := h.repository.Invalidate(r.Context()); err != nil {
-			slog.Warn("site repository cache invalidation failed")
-		}
 	}
 	h.respond(w, http.StatusNoContent, nil)
 }

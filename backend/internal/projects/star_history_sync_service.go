@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"gitdaily/api/internal/github"
-	db "gitdaily/api/internal/platform/postgres/sqlc"
 )
 
 func (s *TrendingService) Sync(ctx context.Context) error {
@@ -40,7 +39,7 @@ func (s *TrendingService) sync(ctx context.Context, dueBefore time.Time) error {
 	// Three workers share one request clock; metadata refresh uses its own lock.
 	ticker := time.NewTicker(300 * time.Millisecond)
 	defer ticker.Stop()
-	jobs := make(chan db.ProjectCatalog)
+	jobs := make(chan StarSyncCandidate)
 	var workers sync.WaitGroup
 	var mutex sync.Mutex
 	var failures []error
@@ -58,15 +57,12 @@ func (s *TrendingService) sync(ctx context.Context, dueBefore time.Time) error {
 					return
 				case <-ticker.C:
 				}
-				path := row.ID
-				if row.GithubFullName.Valid && row.GithubFullName.String != "" {
-					path = row.GithubFullName.String
-				}
+				path := row.Repository
 				history, fetchErr := s.github.GetStarHistory(ctx, path)
 				fetchedAt := s.now()
 				var totals StarTotals
 				if fetchErr == nil {
-					totals, fetchErr = calculateStarTotals(history, row.GithubCreatedAt.Time, fetchedAt)
+					totals, fetchErr = calculateStarTotals(history, row.CreatedAt, fetchedAt)
 				}
 				if fetchErr == nil {
 					fetchErr = s.store.SaveStarHistory(ctx, row.ID, history, totals, fetchedAt)

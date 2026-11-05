@@ -55,21 +55,34 @@ type fakeTrendingStore struct {
 func (s *fakeTrendingStore) ListTrendingProjects(context.Context) ([]db.ListTrendingProjectsRow, error) {
 	return s.rows, s.err
 }
+
 func (s *fakeTrendingStore) CountTrendingCandidates(context.Context) (int64, error) {
 	return int64(len(s.rows)), s.err
 }
-func (s *fakeTrendingStore) ListStarSyncCandidates(context.Context, time.Time) ([]db.ProjectCatalog, error) {
-	return s.candidates, s.err
+
+func (s *fakeTrendingStore) ListStarSyncCandidates(context.Context, time.Time) ([]StarSyncCandidate, error) {
+	items := make([]StarSyncCandidate, 0, len(s.candidates))
+	for _, v := range s.candidates {
+		path := v.ID
+		if v.GithubFullName.Valid && v.GithubFullName.String != "" {
+			path = v.GithubFullName.String
+		}
+		items = append(items, StarSyncCandidate{ID: v.ID, Repository: path, CreatedAt: v.GithubCreatedAt.Time})
+	}
+	return items, s.err
 }
+
 func (s *fakeTrendingStore) TryStarSyncLock(context.Context) (func(), bool, error) {
 	return func() {}, !s.locked, s.err
 }
+
 func (s *fakeTrendingStore) SaveStarHistory(context.Context, string, []github.StarWeek, StarTotals, time.Time) error {
 	s.mutex.Lock()
 	defer s.mutex.Unlock()
 	s.saves++
 	return nil
 }
+
 func (s *fakeTrendingStore) MarkStarSyncFailed(context.Context, string) error {
 	s.mutex.Lock()
 	defer s.mutex.Unlock()

@@ -10,22 +10,18 @@ import (
 
 	"gitdaily/api/internal/auth"
 	"gitdaily/api/internal/github"
+
 	"github.com/go-chi/chi/v5"
 )
 
 type Handler struct {
-	store  *Repository
-	sync   *SyncService
-	login  *auth.Handler
-	origin string
+	service *Service
+	login   CurrentUserResolver
+	origin  string
 }
 
-func NewHandler(store *Repository, login *auth.Handler, origin string) *Handler {
-	return &Handler{store: store, login: login, origin: origin}
-}
-
-func NewHandlerWithSync(store *Repository, sync *SyncService, login *auth.Handler, origin string) *Handler {
-	return &Handler{store: store, sync: sync, login: login, origin: origin}
+func NewHandler(service *Service, login CurrentUserResolver, origin string) *Handler {
+	return &Handler{service: service, login: login, origin: origin}
 }
 
 func (h *Handler) Routes() http.Handler {
@@ -43,12 +39,12 @@ func (h *Handler) List(w http.ResponseWriter, r *http.Request) {
 		h.authError(w, err)
 		return
 	}
-	ids, err := h.store.List(r.Context(), user.ID)
+	result, err := h.service.List(r.Context(), user.ID)
 	if err != nil {
 		h.respond(w, http.StatusServiceUnavailable, map[string]string{"error": "收藏暂时不可用"})
 		return
 	}
-	h.respond(w, http.StatusOK, ListResponse{ProjectIDs: ids})
+	h.respond(w, http.StatusOK, result)
 }
 
 func (h *Handler) Add(w http.ResponseWriter, r *http.Request) {
@@ -69,11 +65,10 @@ func (h *Handler) Sync(w http.ResponseWriter, r *http.Request) {
 		h.authError(w, err)
 		return
 	}
-	if h.sync == nil {
+	if err := h.service.Sync(r.Context(), user.ID); errors.Is(err, ErrSyncNotConfigured) {
 		h.respond(w, http.StatusNotImplemented, map[string]string{"error": "GitHub 同步未配置"})
 		return
-	}
-	if err := h.sync.SyncUser(r.Context(), user.ID); err != nil {
+	} else if err != nil {
 		h.syncError(w, err)
 		return
 	}
@@ -104,16 +99,10 @@ func (h *Handler) mutate(w http.ResponseWriter, r *http.Request, add bool) {
 		h.respond(w, http.StatusBadRequest, map[string]string{"error": "无效的项目编号"})
 		return
 	}
-	if h.sync != nil {
-		if add {
-			err = h.sync.Add(r.Context(), user.ID, body.ProjectID)
-		} else {
-			err = h.sync.Remove(r.Context(), user.ID, body.ProjectID)
-		}
-	} else if add {
-		err = h.store.Add(r.Context(), user.ID, body.ProjectID)
+	if add {
+		err = h.service.Add(r.Context(), user.ID, body.ProjectID)
 	} else {
-		err = h.store.Remove(r.Context(), user.ID, body.ProjectID)
+		err = h.service.Remove(r.Context(), user.ID, body.ProjectID)
 	}
 	if errors.Is(err, ErrProjectNotFound) {
 		h.respond(w, http.StatusNotFound, map[string]string{"error": "项目不存在"})

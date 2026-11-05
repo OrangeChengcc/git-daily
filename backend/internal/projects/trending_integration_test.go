@@ -8,6 +8,7 @@ import (
 	"time"
 
 	db "gitdaily/api/internal/platform/postgres/sqlc"
+
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/jackc/pgx/v5/stdlib"
@@ -102,7 +103,7 @@ func TestTrendingPostgresIntegration(t *testing.T) {
 		t.Fatal("failed transaction left partial weekly history", latestDay, err)
 	}
 	candidates, err := repository.ListStarSyncCandidates(ctx, time.Now().Add(time.Minute))
-	if err != nil || len(candidates) != 1 || candidates[0].GithubFullName.String != "renamed/repo" {
+	if err != nil || len(candidates) != 1 || candidates[0].Repository != "renamed/repo" {
 		t.Fatal("candidate filters or current repository path failed", candidates, err)
 	}
 	release, acquired, err := repository.TryStarSyncLock(ctx)

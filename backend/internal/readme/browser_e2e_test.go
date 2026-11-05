@@ -14,6 +14,7 @@ import (
 
 	"gitdaily/api/internal/github"
 	"gitdaily/api/internal/projects"
+
 	"github.com/go-chi/chi/v5"
 )
 
@@ -76,7 +77,7 @@ Install the package and start the server.
 	}))
 	defer upstream.Close()
 	store := NewRepository(pool)
-	service := NewService(store, github.NewClient(upstream.URL, ""))
+	service := NewService(store, github.NewClient(upstream.URL, ""), nil)
 	if err := service.SyncReadmes(ctx); err == nil {
 		t.Fatal("fixture should include a failed fetch")
 	}
@@ -90,7 +91,7 @@ Install the package and start the server.
 			t.Fatalf("fixture %s: want %s, got %s (%v)", id, want, state.Status, err)
 		}
 	}
-	handler := NewHandler(store, projects.NewRepository(pool))
+	handler := NewHandler(NewService(store, nil, projects.NewRepository(pool)))
 	router := chi.NewRouter()
 	router.Get("/api/v1/projects/{owner}/{repo}", handler.Detail)
 	router.Get("/api/v1/projects/{owner}/{repo}/readme-media", handler.Media)

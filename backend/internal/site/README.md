@@ -13,3 +13,9 @@
 用户 Token 继续由 auth.TokenStore 加密存储，stars.Service 负责有效期、刷新及权限检查。只在 GitHub 明确拒绝访问令牌时撤销本地 Token；网络、限流与权限不足均不撤销。过期的 Refresh Token 或 GitHub 明确返回无效刷新授权会提示重新连接。全量 Star 收藏同步仍按既有规则运行，后续可能将 GitDaily 同步进用户收藏。
 
 验证命令：`go test -race ./internal/site ./internal/github ./internal/stars ./internal/auth`。设置 TEST_REDIS_ADDR 后额外运行隔离 Redis 键测试，覆盖跨实例缓存失效、旧版本回填和重启回退；不修改真实 GitHub Star。
+
+## 分层阅读入口
+
+公开仓库：`handler.go → service.go → RepositorySource / RepositoryCache`，`cache.go` 处理 Redis 快照与版本。用户 Star：`star_handler.go → star_service.go → RepositoryStars`，成功后由业务层触发公开缓存失效。`interfaces.go` 定义业务依赖，`http_interfaces.go` 仅承载 HTTP 会话解析边界，`model.go` 保存响应结构。
+
+统一格式见 [后端架构规范](../../../docs/backend-architecture.md)。

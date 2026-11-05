@@ -12,7 +12,9 @@ frontend/                 Next.js、React、TypeScript、原生 CSS
   src/hooks/              localStorage 主题等浏览器级状态
   src/features/favorites/ 登录用户收藏状态与 API 交互
 backend/                  Go、chi、pgx、sqlc、go-redis、goose
-  cmd/api/                HTTP 服务、定时同步与单次同步入口
+  cmd/api/                参数、配置、信号与单次命令入口
+  internal/app/           服务依赖组装、后台任务清单与 HTTP 生命周期
+  internal/server/        HTTP 路由和中间件
   cmd/db/                 数据库迁移、初始化命令
   cmd/import-projects/    GitHub 高 Star 项目发现与批量导入命令
   internal/config/        环境配置及 GitHub 凭据读取
@@ -21,6 +23,7 @@ backend/                  Go、chi、pgx、sqlc、go-redis、goose
   internal/platform/      PostgreSQL、Redis 连接与 sqlc 生成代码
   queries/                sqlc 查询 SQL
   sqlc.yaml               SQL 输入和代码输出配置
+  templates/module/       新业务模块分层模板
 database/schema/          goose 表结构迁移
 database/seeds/           可重复执行的搜索弹幕初始化数据，不预置项目或标签
 CHANGELOG/                版本记录
@@ -28,6 +31,8 @@ deploy/                   本机服务脚本、Dockerfile、可选 Compose
 docs/                     架构说明、OpenAPI 接口契约
 Makefile                  开发、生成、同步和检查命令
 ```
+
+后端统一采用 `Router → Handler → Service → Repository / Cache / Client`，后台任务通过 `Scheduler → Service` 复用业务。阅读入口见 [后端导航](backend/README.md)，职责和新增功能规范见 [后端架构](docs/backend-architecture.md)，可复制骨架见 [模块模板](backend/templates/module/README.md)。
 
 ## 本地开发
 

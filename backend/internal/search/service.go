@@ -3,53 +3,30 @@ package search
 import (
 	"context"
 	"crypto/sha256"
-	"encoding/json"
 	"fmt"
-	db "gitdaily/api/internal/platform/postgres/sqlc"
-	"gitdaily/api/internal/projects"
-	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/redis/go-redis/v9"
 	"sort"
 	"strings"
 	"time"
+
+	"gitdaily/api/internal/projects"
 )
 
 type Service struct {
-	pool  *pgxpool.Pool
-	q     *db.Queries
+	store Store
 	embed Embedder
-	cache *redis.Client
+	cache QueryCache
 	slots chan struct{}
 }
 
-func NewService(pool *pgxpool.Pool, embed Embedder, cache *redis.Client) *Service {
-	return &Service{pool, db.New(pool), embed, cache, make(chan struct{}, 4)}
-}
-
-type Hit struct {
-	projects.Project
-	Score     float64 `json:"score"`
-	MatchType string  `json:"matchType"`
-}
-type Response struct {
-	Query           string `json:"query"`
-	Projects        []Hit  `json:"projects"`
-	Mode            string `json:"mode"`
-	Degraded        bool   `json:"degraded"`
-	IndexedProjects int64  `json:"indexedProjects"`
+func NewService(store Store, embed Embedder, cache QueryCache) *Service {
+	return &Service{store: store, embed: embed, cache: cache, slots: make(chan struct{}, 4)}
 }
 
 func (s *Service) queryVector(ctx context.Context, query string) ([]float32, error) {
 	key := fmt.Sprintf("gitdaily:search:query:v1:%x", sha256.Sum256([]byte(s.embed.Model()+":"+Pipeline+":"+query)))
 	if s.cache != nil {
-		cacheCtx, cancel := context.WithTimeout(ctx, 150*time.Millisecond)
-		data, err := s.cache.Get(cacheCtx, key).Bytes()
-		cancel()
-		if err == nil {
-			var v []float32
-			if json.Unmarshal(data, &v) == nil && validVector(v) {
-				return v, nil
-			}
+		if v, ok := s.cache.Get(ctx, key); ok {
+			return v, nil
 		}
 	}
 	select {
@@ -63,10 +40,7 @@ func (s *Service) queryVector(ctx context.Context, query string) ([]float32, err
 		return nil, err
 	}
 	if s.cache != nil {
-		data, _ := json.Marshal(vectors[0])
-		cacheCtx, cancel := context.WithTimeout(ctx, 150*time.Millisecond)
-		_ = s.cache.Set(cacheCtx, key, data, 24*time.Hour).Err()
-		cancel()
+		s.cache.Set(ctx, key, vectors[0])
 	}
 	return vectors[0], nil
 }
@@ -77,7 +51,7 @@ type ranked struct {
 	keyword, semantic bool
 }
 
-func fuse(keywords []db.SearchKeywordCandidatesRow, vectors []db.SearchVectorCandidatesRow) []ranked {
+func fuse(keywords []KeywordCandidate, vectors []VectorCandidate) []ranked {
 	merged := map[string]*ranked{}
 	get := func(id string) *ranked {
 		if merged[id] == nil {
@@ -110,24 +84,25 @@ func fuse(keywords []db.SearchKeywordCandidatesRow, vectors []db.SearchVectorCan
 	})
 	return out
 }
+
 func (s *Service) Search(ctx context.Context, query string) (Response, error) {
 	result := Response{Query: query, Projects: []Hit{}, Mode: "keyword", Degraded: true}
-	keywords, err := s.q.SearchKeywordCandidates(ctx, query)
+	keywords, err := s.store.Keywords(ctx, query)
 	if err != nil {
 		return result, err
 	}
-	count, err := s.q.CountCurrentSearchDocuments(ctx, db.CountCurrentSearchDocumentsParams{EmbeddingModel: textValue(s.embed.Model()), PipelineVersion: Pipeline})
+	count, err := s.store.CountDocuments(ctx, s.embed.Model(), Pipeline)
 	if err != nil {
 		return result, err
 	}
 	result.IndexedProjects = count
-	var vectors []db.SearchVectorCandidatesRow
+	var vectors []VectorCandidate
 	if count > 0 {
 		embedCtx, cancel := context.WithTimeout(ctx, 6*time.Second)
 		v, embedErr := s.queryVector(embedCtx, query)
 		cancel()
 		if embedErr == nil {
-			vectors, err = s.q.SearchVectorCandidates(ctx, db.SearchVectorCandidatesParams{Embedding: vectorText(v), Model: textValue(s.embed.Model()), Pipeline: Pipeline})
+			vectors, err = s.store.Vectors(ctx, v, s.embed.Model(), Pipeline)
 			if err != nil {
 				return result, err
 			}
@@ -146,11 +121,11 @@ func (s *Service) Search(ctx context.Context, query string) (Response, error) {
 	for i, r := range ranked {
 		ids[i] = r.id
 	}
-	rows, err := s.q.ListSearchResultProjects(ctx, ids)
+	rows, err := s.store.Projects(ctx, ids)
 	if err != nil {
 		return result, err
 	}
-	byID := map[string]db.ProjectCatalog{}
+	byID := map[string]projects.Project{}
 	for _, p := range rows {
 		byID[p.ID] = p
 	}
@@ -159,7 +134,7 @@ func (s *Service) Search(ctx context.Context, query string) (Response, error) {
 		if !ok {
 			continue
 		}
-		p := projects.FromCatalog(row)
+		p := row
 		if strings.TrimSpace(p.Description) == "" && p.GitHubDescription != nil {
 			p.Description = *p.GitHubDescription
 		}
@@ -173,4 +148,9 @@ func (s *Service) Search(ctx context.Context, query string) (Response, error) {
 		result.Projects = append(result.Projects, Hit{p, r.score, kind})
 	}
 	return result, nil
+}
+
+func (s *Service) Inspirations(ctx context.Context) (InspirationsResponse, error) {
+	items, err := s.store.Inspirations(ctx)
+	return InspirationsResponse{Items: items}, err
 }

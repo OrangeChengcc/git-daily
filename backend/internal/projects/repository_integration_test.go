@@ -14,6 +14,7 @@ import (
 
 	"gitdaily/api/internal/github"
 	redisplatform "gitdaily/api/internal/platform/redis"
+
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/jackc/pgx/v5/stdlib"
@@ -24,7 +25,7 @@ func TestPostgresRedisIntegration(t *testing.T) {
 	databaseURL := os.Getenv("TEST_DATABASE_URL")
 	redisAddr := os.Getenv("TEST_REDIS_ADDR")
 	if databaseURL == "" || redisAddr == "" {
-		t.Skip("set TEST_DATABASE_URL and TEST_REDIS_ADDR to isolated test instances")
+		t.Skip("set TEST_DATABASE_URL and TEST_REDIS_ADDR; uses an isolated schema and Redis prefix")
 	}
 	ctx := context.Background()
 	admin, err := pgxpool.New(ctx, databaseURL)
@@ -151,9 +152,21 @@ func TestPostgresRedisIntegration(t *testing.T) {
 		t.Fatal("repeat latest migration:", err)
 	}
 
-	redis := redisplatform.NewClient(redisAddr, "")
+	redis := redisplatform.NewClient(redisAddr, os.Getenv("TEST_REDIS_PASSWORD"))
 	defer redis.Close()
 	cache := NewCache(redis, time.Minute)
+	cache.prefix = "gitdaily:test:projects:" + schema + ":"
+	defer func() {
+		iter := redis.Scan(ctx, 0, cache.prefix+"*", 100).Iterator()
+		for iter.Next(ctx) {
+			if err := redis.Del(ctx, iter.Val()).Err(); err != nil {
+				t.Error(err)
+			}
+		}
+		if err := iter.Err(); err != nil {
+			t.Error(err)
+		}
+	}()
 	if err := cache.Invalidate(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -200,7 +213,7 @@ func TestPostgresRedisIntegration(t *testing.T) {
 	if first.Owner == nil || first.Owner.Login != "restored-owner" || first.Owner.AvatarURL != "https://avatars.githubusercontent.com/u/42" || first.License == nil || *first.License != "MIT" {
 		t.Fatalf("requested metadata did not round-trip: %+v", first)
 	}
-	persisted, err := store.ListProjects(ctx)
+	persisted, err := store.queries.ListProjects(ctx)
 	if err != nil || persisted[0].OwnerLogin.String != "restored-owner" || persisted[0].OwnerAvatarUrl.String != "https://avatars.githubusercontent.com/u/42" || persisted[0].License.String != "MIT" {
 		t.Fatal("owner/license were not persisted", err)
 	}
@@ -256,7 +269,7 @@ func TestPostgresRedisIntegration(t *testing.T) {
 	if _, err := pool.Exec(ctx, string(seeds)); err != nil {
 		t.Fatal(err)
 	}
-	rows, err := store.ListProjects(ctx)
+	rows, err := store.queries.ListProjects(ctx)
 	if err != nil || len(rows) != 2 || rows[0].Stars.Int64 != 1234 {
 		t.Fatal("seeds must preserve synchronized data", err)
 	}
@@ -277,7 +290,7 @@ func TestPostgresRedisIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := redis.Set(ctx, cachePrefix+oldRevision, "null", time.Minute).Err(); err != nil {
+	if err := redis.Set(ctx, cache.prefix+oldRevision, "null", time.Minute).Err(); err != nil {
 		t.Fatal(err)
 	}
 	recovered, err := failureService.List(ctx)
@@ -312,7 +325,7 @@ func TestPostgresRedisIntegration(t *testing.T) {
 	if err := store.Save(ctx, first.ID, payload); err != nil {
 		t.Fatal(err)
 	}
-	cleared, err := store.ListProjects(ctx)
+	cleared, err := store.queries.ListProjects(ctx)
 	if err != nil || cleared[0].OwnerLogin.Valid || cleared[0].OwnerAvatarUrl.Valid || cleared[0].License.Valid {
 		t.Fatal("null metadata must clear persisted values", err)
 	}
@@ -324,7 +337,7 @@ func TestPostgresRedisIntegration(t *testing.T) {
 	if err := store.Save(ctx, first.ID, payload); err != nil {
 		t.Fatal(err)
 	}
-	restored, err := store.ListProjects(ctx)
+	restored, err := store.queries.ListProjects(ctx)
 	if err != nil || restored[0].License.String != "Custom License" {
 		t.Fatal("license name fallback must persist", err)
 	}
@@ -334,7 +347,7 @@ func TestPostgresRedisIntegration(t *testing.T) {
 		('aa-test/unsynced', NULL, NULL)`); err != nil {
 		t.Fatal(err)
 	}
-	ordered, err := store.ListProjects(ctx)
+	ordered, err := store.queries.ListProjects(ctx)
 	if err != nil || len(ordered) != 4 || ordered[0].ID != "test/high" || ordered[1].ID != "shadcn-ui/ui" || ordered[2].ID != "zz-test/second" || ordered[3].ID != "aa-test/unsynced" {
 		t.Fatal("sort must use descending stars, stable id ties and nulls last", err)
 	}

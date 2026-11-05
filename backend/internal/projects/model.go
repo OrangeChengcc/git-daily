@@ -49,3 +49,22 @@ type ListResponse struct {
 	Categories  []string `json:"categories"`
 	Unavailable bool     `json:"unavailable"`
 }
+
+// ProjectRecord carries availability metadata alongside the public project model.
+type ProjectRecord struct {
+	Project    Project
+	SyncFailed bool
+}
+
+type SyncCandidate struct {
+	ID           string
+	GitHubID     int64
+	Repository   string
+	FailureCount int32
+}
+
+type StarSyncCandidate struct {
+	ID         string
+	Repository string
+	CreatedAt  time.Time
+}

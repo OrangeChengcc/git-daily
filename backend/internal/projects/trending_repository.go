@@ -8,14 +8,19 @@ import (
 	db "gitdaily/api/internal/platform/postgres/sqlc"
 )
 
-func (r *Repository) ListStarSyncCandidates(ctx context.Context, dueBefore time.Time) ([]db.ProjectCatalog, error) {
+func (r *Repository) ListStarSyncCandidates(ctx context.Context, dueBefore time.Time) ([]StarSyncCandidate, error) {
 	rows, err := r.queries.ListStarSyncCandidates(ctx, timestamp(dueBefore))
 	if err != nil {
 		return nil, err
 	}
-	projects := make([]db.ProjectCatalog, 0, len(rows))
+	projects := make([]StarSyncCandidate, 0, len(rows))
 	for _, row := range rows {
-		projects = append(projects, row.ProjectCatalog)
+		project := row.ProjectCatalog
+		path := project.ID
+		if project.GithubFullName.Valid && project.GithubFullName.String != "" {
+			path = project.GithubFullName.String
+		}
+		projects = append(projects, StarSyncCandidate{ID: project.ID, Repository: path, CreatedAt: project.GithubCreatedAt.Time})
 	}
 	return projects, nil
 }
@@ -62,4 +67,13 @@ func (r *Repository) CountTrendingCandidates(ctx context.Context) (int64, error)
 
 func (r *Repository) TryStarSyncLock(ctx context.Context) (func(), bool, error) {
 	return r.trySyncLock(ctx, 714203502)
+}
+
+func (r *Repository) TryTrendingSyncLock(ctx context.Context) (func(), bool, error) {
+	return r.trySyncLock(ctx, 714203503)
+}
+
+func (r *Repository) TrendingProject(ctx context.Context, id int64) (Project, error) {
+	row, err := r.queries.GetTrendingProjectByGitHubID(ctx, number(id))
+	return projectFromRow(row), err
 }

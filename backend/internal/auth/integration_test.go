@@ -139,7 +139,7 @@ func TestPostgresRedisOAuthIntegration(t *testing.T) {
 		t.Fatal(err)
 	}
 	oauth.tokenURL, oauth.userURL = github.URL+"/token", github.URL+"/user"
-	h := NewHandler(repo, store, oauth, Options{AppBaseURL: "http://127.0.0.1:8766", SessionTTL: time.Hour, Enabled: true})
+	h := NewHandler(NewService(repo, store, oauth, nil, time.Hour), Options{AppBaseURL: "http://127.0.0.1:8766", SessionTTL: time.Hour, Enabled: true})
 	start := request(h.Routes(), "GET", "/github?return_to=%2Ftrending")
 	authorize, err := url.Parse(start.Header().Get("Location"))
 	if err != nil {

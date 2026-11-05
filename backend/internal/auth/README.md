@@ -38,3 +38,9 @@ Next.js rewrites 本身保留客户端提供的 X-Forwarded-For，不能仅将 N
 真实依赖集成测试：设置 TEST_DATABASE_URL、TEST_REDIS_ADDR，可选 TEST_REDIS_PASSWORD，执行 go test -race ./internal/auth -run TestPostgresRedisOAuthIntegration -v。测试创建并清理独立 schema 和 Redis 键前缀，GitHub 使用本地模拟服务，不访问真实账号。
 
 限流 Redis 集成测试只需 TEST_REDIS_ADDR（及可选 TEST_REDIS_PASSWORD），执行 go test -race ./internal/auth -run TestRedisLoginRateLimitIntegration -v；覆盖独立预算、TTL、到期恢复、全站上限和多实例并发，不清空其他 Redis 数据。
+
+## 分层阅读入口
+
+`handler.go` 解析 HTTP、Cookie、重定向与状态码；`service.go` 组织登录、会话替换、当前用户和退出流程。`model.go`、`errors.go` 与 `interfaces.go` 定义业务数据、错误和依赖契约。`repository.go`、`token_repository.go`、`store.go` 和 `github.go` 实现存储及 OAuth 协议；`rate_limit.go` 实现 Redis 原子限流，`rate_limit_handler.go` 解析请求来源并映射限流响应。依赖在 `internal/app/app.go` 组装。
+
+统一格式见 [后端架构规范](../../../docs/backend-architecture.md)。

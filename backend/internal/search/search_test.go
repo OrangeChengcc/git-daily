@@ -3,7 +3,6 @@ package search
 import (
 	"context"
 	"encoding/json"
-	db "gitdaily/api/internal/platform/postgres/sqlc"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -36,6 +35,7 @@ func TestEmbeddingProtocol(t *testing.T) {
 		t.Fatal("batch order was not respected", err)
 	}
 }
+
 func TestEmbeddingFailuresDoNotExposeProviderBody(t *testing.T) {
 	for _, body := range []string{`{"data":[]}`, `{"data":[{"index":0,"embedding":[1,2]}]}`, `{"data":[{"index":0,"embedding":null}]}`} {
 		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte(body)) }))
@@ -55,9 +55,10 @@ func TestEmbeddingFailuresDoNotExposeProviderBody(t *testing.T) {
 		t.Fatal("provider error was leaked", err)
 	}
 }
+
 func TestFusionPreservesExactNamesAndCombinesSignals(t *testing.T) {
-	ks := []db.SearchKeywordCandidatesRow{{ProjectID: "exact/repo", KeywordScore: 100}, {ProjectID: "both/repo", KeywordScore: 10}, {ProjectID: "keyword/repo", KeywordScore: 1}}
-	vs := []db.SearchVectorCandidatesRow{{ProjectID: "semantic/repo", Similarity: .9}, {ProjectID: "both/repo", Similarity: .8}, {ProjectID: "exact/repo", Similarity: .6}}
+	ks := []KeywordCandidate{{ProjectID: "exact/repo", KeywordScore: 100}, {ProjectID: "both/repo", KeywordScore: 10}, {ProjectID: "keyword/repo", KeywordScore: 1}}
+	vs := []VectorCandidate{{ProjectID: "semantic/repo", Similarity: .9}, {ProjectID: "both/repo", Similarity: .8}, {ProjectID: "exact/repo", Similarity: .6}}
 	got := fuse(ks, vs)
 	if len(got) != 4 || got[0].id != "exact/repo" || got[1].id != "both/repo" {
 		t.Fatal("exact or combined relevance was lost", got)
@@ -68,8 +69,9 @@ func TestFusionPreservesExactNamesAndCombinesSignals(t *testing.T) {
 		}
 	}
 }
+
 func TestDocumentTracksContentButNotPopularity(t *testing.T) {
-	src := db.ListSearchSourcesRow{FullName: "browser/test", GithubDescription: "Browser automation", Readme: "# Browser\n[Tasks](https://example.com)\n```sh\ninstall something\n```"}
+	src := Source{FullName: "browser/test", GithubDescription: "Browser automation", Readme: "# Browser\n[Tasks](https://example.com)\n```sh\ninstall something\n```"}
 	text, hash := document(src)
 	if strings.Contains(text, "https://") || strings.Contains(text, "install something") {
 		t.Fatal("README noise retained", text)

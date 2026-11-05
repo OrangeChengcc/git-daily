@@ -1,0 +1,31 @@
+package __MODULE__
+
+import (
+	"context"
+	"errors"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+type Repository struct {
+	pool *pgxpool.Pool
+}
+
+var _ Store = (*Repository)(nil)
+
+func NewRepository(pool *pgxpool.Pool) *Repository {
+	return &Repository{pool: pool}
+}
+
+func (r *Repository) Get(ctx context.Context, id string) (Record, error) {
+	var record Record
+	// Replace this example with the module's migration and generated sqlc query.
+	// Keep query parameters, row conversion and driver errors inside this adapter.
+	err := r.pool.QueryRow(ctx, "SELECT id, name FROM example_records WHERE id = $1", id).
+		Scan(&record.ID, &record.Name)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Record{}, ErrNotFound
+	}
+	return record, err
+}

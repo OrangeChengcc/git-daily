@@ -16,6 +16,7 @@ import (
 	"gitdaily/api/internal/github"
 	db "gitdaily/api/internal/platform/postgres/sqlc"
 	"gitdaily/api/internal/projects"
+
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -157,7 +158,7 @@ func TestReadmeSyncHTTPIntegration(t *testing.T) {
 	}))
 	defer upstream.Close()
 	store := NewRepository(pool)
-	service := NewService(store, github.NewClient(upstream.URL, ""))
+	service := NewService(store, github.NewClient(upstream.URL, ""), nil)
 	service.Configure(2, 7*24*time.Hour)
 	now := time.Now().UTC().Add(time.Second)
 	service.now = func() time.Time { return now }
@@ -272,7 +273,7 @@ func TestReadmeSyncHTTPIntegration(t *testing.T) {
 	if err != nil || !pause.Valid || !pause.Time.After(now) {
 		t.Fatal(pause, err)
 	}
-	other := NewService(store, github.NewClient(upstream.URL, ""))
+	other := NewService(store, github.NewClient(upstream.URL, ""), nil)
 	other.now = service.now
 	beforeCalls = calls.Load()
 	if err := other.SyncReadmes(ctx); err != nil || calls.Load() != beforeCalls {
@@ -288,7 +289,7 @@ func TestReadmeSyncHTTPIntegration(t *testing.T) {
 		t.Fatal("successful retry must clear failure count", got)
 	}
 	// Public detail endpoint exposes absence separately from pending/error.
-	handler := NewHandler(store, projects.NewRepository(pool))
+	handler := NewHandler(NewService(store, nil, projects.NewRepository(pool)))
 	router := chi.NewRouter()
 	router.Get("/projects/{owner}/{repo}", handler.Detail)
 	rec := httptest.NewRecorder()
@@ -310,9 +311,9 @@ func TestReadmeSyncLockAndInitializationIntegration(t *testing.T) {
 	}
 	store := NewRepository(pool)
 	reader := &readmeReader{readme: github.README{Content: "# Initial", CommitSHA: strings.Repeat("a", 40), Path: "README.md"}}
-	service := NewService(store, reader)
+	service := NewService(store, reader, nil)
 	service.Configure(1, 7*24*time.Hour)
-	release, acquired, err := store.tryLock(ctx, 714203504)
+	release, acquired, err := store.TryLock(ctx, 714203504)
 	if err != nil || !acquired {
 		t.Fatal(err)
 	}

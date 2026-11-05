@@ -33,6 +33,7 @@ func (s *memoryStore) SaveFlow(_ context.Context, state, browser string, flow Fl
 	s.flows[state+browser] = flow
 	return nil
 }
+
 func (s *memoryStore) ConsumeFlow(_ context.Context, state, browser string) (Flow, error) {
 	if s.fail {
 		return Flow{}, errors.New("unavailable")
@@ -44,6 +45,7 @@ func (s *memoryStore) ConsumeFlow(_ context.Context, state, browser string) (Flo
 	delete(s.flows, state+browser)
 	return flow, nil
 }
+
 func (s *memoryStore) SaveSession(_ context.Context, token string, session Session, _ time.Duration) error {
 	if s.fail {
 		return errors.New("unavailable")
@@ -51,6 +53,7 @@ func (s *memoryStore) SaveSession(_ context.Context, token string, session Sessi
 	s.sessions[token] = session
 	return nil
 }
+
 func (s *memoryStore) GetSession(_ context.Context, token string) (Session, error) {
 	if s.fail {
 		return Session{}, errors.New("unavailable")
@@ -61,6 +64,7 @@ func (s *memoryStore) GetSession(_ context.Context, token string) (Session, erro
 	}
 	return session, nil
 }
+
 func (s *memoryStore) DeleteSession(_ context.Context, token string) error {
 	if s.fail {
 		return errors.New("unavailable")
@@ -84,6 +88,7 @@ func (u *fakeUsers) Upsert(_ context.Context, p Profile) (User, error) {
 	u.user.GitHubID, u.user.GitHubLogin = p.ID, p.Login
 	return u.user, nil
 }
+
 func (u *fakeUsers) Get(_ context.Context, _ string) (User, error) {
 	if u.fail {
 		return User{}, errors.New("unavailable")
@@ -104,6 +109,7 @@ type fakeOAuth struct {
 func (o *fakeOAuth) AuthorizationURL(state, challenge string) string {
 	return "https://github.com/login/oauth/authorize?" + url.Values{"state": {state}, "code_challenge": {challenge}}.Encode()
 }
+
 func (o *fakeOAuth) Authenticate(_ context.Context, code, verifier string) (Profile, error) {
 	o.calls++
 	o.verifier = verifier
@@ -120,7 +126,7 @@ func testHandler() (*Handler, *memoryStore, *fakeUsers, *fakeOAuth) {
 	s := &memoryStore{flows: map[string]Flow{}, sessions: map[string]Session{}}
 	u := &fakeUsers{user: User{ID: "eef10808-a52f-4826-bac0-d8552c58da50", RegistrationNumber: 1}}
 	o := &fakeOAuth{}
-	return NewHandler(u, s, o, Options{AppBaseURL: "http://127.0.0.1:8766", SessionTTL: 7 * 24 * time.Hour, Enabled: true}), s, u, o
+	return NewHandler(NewService(u, s, o, nil, 7*24*time.Hour), Options{AppBaseURL: "http://127.0.0.1:8766", SessionTTL: 7 * 24 * time.Hour, Enabled: true}), s, u, o
 }
 
 func request(h http.Handler, method, path string, cookies ...*http.Cookie) *httptest.ResponseRecorder {
@@ -326,7 +332,7 @@ func TestLogoutRejectsCrossSiteAndPreservesFailedSession(t *testing.T) {
 
 func TestSecureCookiesAndDisabledLogin(t *testing.T) {
 	h, _, _, _ := testHandler()
-	h = NewHandler(h.users, h.store, h.oauth, Options{AppBaseURL: "https://gitdaily.example", SessionTTL: time.Hour, Enabled: true})
+	h = NewHandler(NewService(h.service.users, h.service.store, h.service.oauth, nil, time.Hour), Options{AppBaseURL: "https://gitdaily.example", SessionTTL: time.Hour, Enabled: true})
 	_, cookie := begin(t, h, "/")
 	if !cookie.Secure || !strings.HasPrefix(cookie.Name, "__Host-") || cookie.Domain != "" || cookie.Path != "/" {
 		t.Fatal("HTTPS cookies must be host bound", cookie)

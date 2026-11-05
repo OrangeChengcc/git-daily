@@ -1,5 +1,12 @@
 # 未发布
 
+## 统一后端分层架构（2026-11-05）
+
+- 认证、项目、Trending、Top100、收藏、README、搜索、站点仓库、Star 与统计统一按 Handler、Service、业务接口和存储/外部适配器划分职责，Service 不依赖 HTTP、数据库驱动或 Redis。
+- API 启动组装迁至 internal/app；后台任务从业务用例中拆出 Scheduler，集中列出启动顺序与取消等待，单次命令复用 Service。
+- 保持现有 HTTP 契约、Cookie、缓存回退、原子发布与同步计划；补充业务边界测试和自动架构检查。
+- 增加后端阅读导航、分层规范、协作约定和可复制模块模板，统一后续功能开发格式。
+
 ## 项目混合搜索（2026-11-04）
 
 - 新增 00022 迁移，将搜索向量改为 1024 维 pgvector，并接入 SiliconFlow Qwen3-Embedding-4B。

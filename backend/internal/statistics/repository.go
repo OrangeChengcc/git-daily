@@ -8,21 +8,12 @@ import (
 	"time"
 
 	db "gitdaily/api/internal/platform/postgres/sqlc"
+
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/redis/go-redis/v9"
 )
-
-type Totals struct {
-	TotalVisits          int64 `json:"totalVisits"`
-	TotalRegisteredUsers int64 `json:"totalRegisteredUsers"`
-}
-
-type Store interface {
-	Get(context.Context) (Totals, error)
-	RecordVisit(context.Context, string) (Totals, error)
-}
 
 const (
 	visitDedupTTL          = 24 * time.Hour

@@ -1,19 +1,21 @@
 # 项目业务
 
+统一分层规则见 [后端架构规范](../../../docs/backend-architecture.md)。Handler 只调用 Service，Service 通过业务接口访问存储、缓存与 GitHub。
+
 - handler.go：项目列表 JSON 与 503 错误响应。
-- service.go：查询缓存、GitHub 同步和启动/定时调度。
+- service.go：项目查询、缓存降级与 GitHub 同步业务；scheduler.go：启动与周期调度。
 - repository.go：sqlc 数据访问、DTO 转换和同步互斥锁。
 - import.go：完整仓库详情的事务导入、GitHub ID 去重和已有业务字段保留。
 - cache.go：Redis 版本化缓存与失效。
 - model.go：公开接口模型，不包含图标、颜色等前端展示配置。
 
 已有 GitHub 数字 ID 的项目按 ID 同步元数据，避免仓库改名、转移或旧路径被其他仓库复用时同步失败或覆盖身份；缺少 ID 才按当前路径获取。成功后更新 github_full_name、链接及同步状态，保留稳定应用 id、收藏、标签和中文简介，失效列表缓存。后续 README 同步从保存的最新路径获取内容。
-- official_trending.go：官网各周期前 15 项同步、官方 API 资料补齐、快照缓存与 Trending 查询接口；保留官网顺序，不分页。
-- trending.go：独立的 Star 历史日窗口计算和共享接口模型。
+- trending_handler.go / trending_service.go：Trending HTTP 入口与官网各周期前 15 项查询、同步；trending_scheduler.go：调度；trending_cache.go：Redis 快照。保留官网顺序，不分页。
+- star_history_service.go / star_history_model.go：独立的 Star 历史日窗口计算与业务模型。
 - trending_repository.go：周历史与统计的事务写入、同步失败保留数据及独立同步锁。
-- trending_sync.go：手动官方 Star 历史同步、限速并发与限流处理；当前不作为页面后台任务启动。
+- star_history_sync_service.go：手动官方 Star 历史同步、限速并发与限流处理；当前不作为页面后台任务启动。
 
-- top100.go：GitHub 全站 Star Top100 周榜采集、跨实例互斥、每七天更新及独立分页接口。
+- top100_handler.go / top100_service.go：Top100 分页 HTTP 入口与周榜业务；top100_scheduler.go：每七天刷新检查；top100_model.go / top100_interfaces.go：数据和依赖契约。
 - top100_repository.go：榜单事务发布、GitHub ID 到稳定项目 ID 的关联及实时项目资料读取。详见 [Top100](../../../docs/top100.md)。
 
 
@@ -49,4 +51,4 @@ cd backend
 TEST_DATABASE_URL=postgres://... TEST_REDIS_ADDR=127.0.0.1:16380 go test -race ./internal/projects ./internal/favorites ./internal/readme
 ```
 
-数据库测试使用独立临时 schema；Redis 地址应使用专用测试实例，避免项目列表缓存与运行中的服务互相影响。覆盖 3000 项错峰、迁移回退/重升、批次上限、时间推进、原始行 xmin 不变、内容/失败变化才清缓存、跨实例暂停、互斥、仓库转移及 Trending/收藏协作。
+数据库测试使用独立临时 schema，项目列表 Redis 测试使用独立 Key 前缀并清理，不访问运行服务的缓存。覆盖 3000 项错峰、迁移回退/重升、批次上限、时间推进、原始行 xmin 不变、内容/失败变化才清缓存、跨实例暂停、互斥、仓库转移及 Trending/收藏协作。

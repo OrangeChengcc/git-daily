@@ -1,13 +1,8 @@
 package auth
 
 import (
-	"context"
-	"errors"
 	"time"
 )
-
-var ErrNotFound = errors.New("authentication record not found")
-var ErrGitHubReauthorizationRequired = errors.New("GitHub refresh authorization is no longer valid")
 
 type User struct {
 	ID                 string    `json:"id"`
@@ -56,36 +51,26 @@ type Session struct {
 	ExpiresAt time.Time `json:"expiresAt"`
 }
 
-type Users interface {
-	Upsert(context.Context, Profile) (User, error)
-	Get(context.Context, string) (User, error)
+type LoginStart struct {
+	BrowserToken     string
+	AuthorizationURL string
 }
 
-type Store interface {
-	AllowLogin(context.Context, string, string) (time.Duration, error)
-	SaveFlow(context.Context, string, string, Flow) error
-	ConsumeFlow(context.Context, string, string) (Flow, error)
-	SaveSession(context.Context, string, Session, time.Duration) error
-	GetSession(context.Context, string) (Session, error)
-	DeleteSession(context.Context, string) error
+type CompleteLoginInput struct {
+	State           string
+	BrowserToken    string
+	Code            string
+	Denied          bool
+	PreviousSession string
 }
 
-type OAuth interface {
-	AuthorizationURL(state, challenge string) string
-	Authenticate(context.Context, string, string) (Profile, error)
+type LoginResult struct {
+	FlowConsumed bool
+	SessionToken string
+	ReturnTo     string
 }
 
-type TokenOAuth interface {
-	AuthenticateWithToken(context.Context, string, string) (Profile, GitHubToken, error)
-}
-
-type TokenRefresher interface {
-	RefreshToken(context.Context, string) (GitHubToken, error)
-}
-
-type TokenStore interface {
-	SaveGitHubToken(context.Context, string, GitHubToken) error
-	GetGitHubToken(context.Context, string) (GitHubToken, error)
-	RevokeGitHubToken(context.Context, string) error
-	ListGitHubTokenUserIDs(context.Context) ([]string, error)
+type AuthResponse struct {
+	User         *User `json:"user"`
+	LoginEnabled bool  `json:"loginEnabled"`
 }

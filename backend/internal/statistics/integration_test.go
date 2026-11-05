@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"gitdaily/api/internal/auth"
+
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/jackc/pgx/v5/stdlib"

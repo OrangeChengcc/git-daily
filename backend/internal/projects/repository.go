@@ -2,10 +2,13 @@ package projects
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"gitdaily/api/internal/github"
 	db "gitdaily/api/internal/platform/postgres/sqlc"
+
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -19,12 +22,20 @@ type Repository struct {
 func NewRepository(pool *pgxpool.Pool) *Repository {
 	return &Repository{pool: pool, queries: db.New(pool), checkInterval: 24 * time.Hour}
 }
-func (r *Repository) ListProjects(ctx context.Context) ([]db.ProjectCatalog, error) {
-	return r.queries.ListProjects(ctx)
+
+func (r *Repository) ListProjects(ctx context.Context) ([]ProjectRecord, error) {
+	rows, err := r.queries.ListProjects(ctx)
+	items := make([]ProjectRecord, 0, len(rows))
+	for _, v := range rows {
+		items = append(items, ProjectRecord{Project: projectFromRow(v), SyncFailed: v.SyncFailed})
+	}
+	return items, err
 }
+
 func (r *Repository) ListTags(ctx context.Context) ([]string, error) {
 	return r.queries.ListTags(ctx)
 }
+
 func (r *Repository) MarkSyncFailed(ctx context.Context, id string) error {
 	_, err := r.RecordSyncFailure(ctx, id, time.Now(), time.Now().Add(time.Hour))
 	return err
@@ -130,27 +141,32 @@ func optionalNumber(n *int64) pgtype.Int8 {
 	}
 	return number(*n)
 }
+
 func text(s *string) pgtype.Text {
 	if s == nil {
 		return pgtype.Text{}
 	}
 	return pgtype.Text{String: *s, Valid: true}
 }
+
 func timestamp(t time.Time) pgtype.Timestamptz {
 	return pgtype.Timestamptz{Time: t, Valid: !t.IsZero()}
 }
+
 func timePointer(t pgtype.Timestamptz) *time.Time {
 	if !t.Valid {
 		return nil
 	}
 	return &t.Time
 }
+
 func intPointer(n pgtype.Int8) *int64 {
 	if !n.Valid {
 		return nil
 	}
 	return &n.Int64
 }
+
 func textPointer(s pgtype.Text) *string {
 	if !s.Valid {
 		return nil
@@ -195,6 +211,9 @@ func projectFromRow(row db.ProjectCatalog) Project {
 // GetProject resolves both the stable application ID and the current GitHub path.
 func (r *Repository) GetProject(ctx context.Context, path string) (Project, error) {
 	row, err := r.queries.GetProjectByPath(ctx, path)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Project{}, ErrNotFound
+	}
 	if err != nil {
 		return Project{}, err
 	}

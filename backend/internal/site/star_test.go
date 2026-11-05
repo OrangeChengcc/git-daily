@@ -14,6 +14,7 @@ import (
 	"gitdaily/api/internal/auth"
 	"gitdaily/api/internal/github"
 	"gitdaily/api/internal/stars"
+
 	"github.com/go-chi/chi/v5"
 )
 
@@ -44,6 +45,7 @@ func (s *starTestTokens) GetGitHubToken(_ context.Context, id string) (auth.GitH
 	}
 	return s.token, nil
 }
+
 func (s *starTestTokens) RevokeGitHubToken(context.Context, string) error {
 	s.revoked = true
 	return nil
@@ -95,9 +97,9 @@ func TestStarHandlerSessionToGitHub(t *testing.T) {
 	}
 	tokens := &starTestTokens{token: auth.GitHubToken{AccessToken: "user-token", Scopes: []string{"public_repo"}}}
 	sessions := &starTestSessions{}
-	login := auth.NewHandler(starTestUsers{}, sessions, nil, auth.Options{AppBaseURL: "http://localhost:8766"})
+	login := auth.NewHandler(auth.NewService(starTestUsers{}, sessions, nil, nil, time.Hour), auth.Options{AppBaseURL: "http://localhost:8766"})
 	invalidator := &starTestInvalidator{}
-	h := NewStarHandler(login, stars.NewService(tokens, nil, client), invalidator, "http://localhost:8766")
+	h := NewStarHandler(login, NewStarService(stars.NewService(tokens, nil, client), invalidator), "http://localhost:8766")
 	router := chi.NewRouter()
 	router.Get("/api/v1/site/repository/star", h.Get)
 	router.Put("/api/v1/site/repository/star", h.Put)

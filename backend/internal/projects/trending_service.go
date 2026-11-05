@@ -2,28 +2,20 @@ package projects
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
-	"net/http"
 	"sync"
 	"time"
 
 	"gitdaily/api/internal/github"
-	"github.com/jackc/pgx/v5"
-	"github.com/redis/go-redis/v9"
 )
 
-type OfficialTrendingClient interface {
-	GetTrending(context.Context, string) ([]github.TrendingEntry, error)
-}
-
 type OfficialTrendingService struct {
-	repository   *Repository
-	github       *github.Client
+	repository   OfficialTrendingStore
+	github       GitHubClient
 	source       OfficialTrendingClient
-	cache        *redis.Client
+	cache        TrendingCache
 	projectCache ProjectCache
 	interval     time.Duration
 	mutex        sync.RWMutex
@@ -31,11 +23,9 @@ type OfficialTrendingService struct {
 	failed       map[string]bool
 }
 
-func NewOfficialTrendingService(repository *Repository, client *github.Client, source OfficialTrendingClient, cache *redis.Client, projectCache ProjectCache, interval time.Duration) *OfficialTrendingService {
+func NewOfficialTrendingService(repository OfficialTrendingStore, client GitHubClient, source OfficialTrendingClient, cache TrendingCache, projectCache ProjectCache, interval time.Duration) *OfficialTrendingService {
 	return &OfficialTrendingService{repository: repository, github: client, source: source, cache: cache, projectCache: projectCache, interval: interval, boards: map[string]TrendingResponse{}, failed: map[string]bool{}}
 }
-
-const officialTrendingPrefix = "gitdaily:trending:official:v2:"
 
 func (s *OfficialTrendingService) List(ctx context.Context, period string) (TrendingResponse, error) {
 	if !validPeriod(period) {
@@ -46,10 +36,9 @@ func (s *OfficialTrendingService) List(ctx context.Context, period string) (Tren
 	failed := s.failed[period]
 	s.mutex.RUnlock()
 	if !found && s.cache != nil {
-		readCtx, cancel := context.WithTimeout(ctx, 500*time.Millisecond)
-		payload, err := s.cache.Get(readCtx, officialTrendingPrefix+period).Bytes()
-		cancel()
-		if err == nil && json.Unmarshal(payload, &result) == nil && result.Period == period && len(result.Projects) > 0 && len(result.Projects) <= 15 && result.UpdatedAt != nil {
+		var err error
+		result, err = s.cache.Load(ctx, period)
+		if err == nil && result.Period == period && len(result.Projects) > 0 && len(result.Projects) <= 15 && result.UpdatedAt != nil {
 			found = true
 			s.mutex.Lock()
 			if _, exists := s.boards[period]; !exists {
@@ -65,32 +54,11 @@ func (s *OfficialTrendingService) List(ctx context.Context, period string) (Tren
 	return result, nil
 }
 
-func (s *OfficialTrendingService) Handler(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Content-Type", "application/json")
-	w.Header().Set("Cache-Control", "no-store")
-	period := r.URL.Query().Get("period")
-	if period == "" {
-		period = "daily"
-	}
-	if !validPeriod(period) {
-		w.WriteHeader(http.StatusBadRequest)
-		_ = json.NewEncoder(w).Encode(map[string]string{"error": "无效的趋势查询参数"})
-		return
-	}
-	result, err := s.List(r.Context(), period)
-	if err != nil {
-		w.WriteHeader(http.StatusServiceUnavailable)
-		_ = json.NewEncoder(w).Encode(map[string]string{"error": "趋势数据暂时不可用"})
-		return
-	}
-	_ = json.NewEncoder(w).Encode(result)
-}
-
 // Each board is published atomically, with the website order and a hard cap of fifteen.
 func (s *OfficialTrendingService) Sync(ctx context.Context) error {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
 	defer cancel()
-	release, acquired, err := s.repository.trySyncLock(ctx, 714203503)
+	release, acquired, err := s.repository.TryTrendingSyncLock(ctx)
 	if err != nil {
 		return err
 	}
@@ -131,7 +99,7 @@ func (s *OfficialTrendingService) Sync(ctx context.Context) error {
 					if err == nil {
 						found = true
 						refreshed[entry.Repository] = project
-					} else if !errors.Is(err, pgx.ErrNoRows) {
+					} else if !errors.Is(err, ErrNotFound) {
 						break
 					}
 					err = nil
@@ -153,14 +121,10 @@ func (s *OfficialTrendingService) Sync(ctx context.Context) error {
 					if err != nil {
 						break
 					}
-					var rowProject Project
-					row, readErr := s.repository.queries.GetTrendingProjectByGitHubID(ctx, number(repo.ID))
-					err = readErr
+					project, err = s.repository.TrendingProject(ctx, repo.ID)
 					if err != nil {
 						break
 					}
-					rowProject = projectFromRow(row)
-					project = rowProject
 					refreshed[entry.Repository] = project
 				}
 				board.Projects = append(board.Projects, TrendingProject{Project: project, Growth: entry.Growth, CalculatedAt: fetchedAt})
@@ -171,14 +135,8 @@ func (s *OfficialTrendingService) Sync(ctx context.Context) error {
 				s.failed[period] = false
 				s.mutex.Unlock()
 				if s.cache != nil {
-					payload, marshalErr := json.Marshal(board)
-					if marshalErr == nil {
-						writeCtx, writeCancel := context.WithTimeout(ctx, time.Second)
-						cacheErr := s.cache.Set(writeCtx, officialTrendingPrefix+period, payload, 0).Err()
-						writeCancel()
-						if cacheErr != nil {
-							slog.Warn("official trending cache write failed")
-						}
+					if err := s.cache.Save(ctx, period, board); err != nil {
+						slog.Warn("official trending cache write failed")
 					}
 				}
 				slog.Info("official GitHub Trending refreshed", "period", period, "projects", len(board.Projects))
@@ -207,33 +165,4 @@ func (s *OfficialTrendingService) Sync(ctx context.Context) error {
 		}
 	}
 	return errors.Join(failures...)
-}
-
-func (s *OfficialTrendingService) RunScheduler(ctx context.Context, initialDone chan<- struct{}) {
-	for {
-		err := s.Sync(ctx)
-		if initialDone != nil {
-			close(initialDone)
-			initialDone = nil
-		}
-		if ctx.Err() != nil {
-			return
-		}
-		delay := s.interval
-		if err != nil {
-			slog.Warn("official trending sync incomplete", "error", err)
-			delay = min(delay, 5*time.Minute)
-			var limited *github.RateLimitError
-			if errors.As(err, &limited) {
-				delay = max(time.Second, time.Until(limited.RetryAt))
-			}
-		}
-		timer := time.NewTimer(delay)
-		select {
-		case <-ctx.Done():
-			timer.Stop()
-			return
-		case <-timer.C:
-		}
-	}
 }

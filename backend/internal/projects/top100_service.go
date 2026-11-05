@@ -2,18 +2,13 @@ package projects
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
-	"net/http"
-	"strconv"
 	"strings"
 	"time"
 
 	"gitdaily/api/internal/github"
-	db "gitdaily/api/internal/platform/postgres/sqlc"
-	"github.com/jackc/pgx/v5"
 )
 
 const (
@@ -24,38 +19,6 @@ const (
 	top100Query  = "stars:>0 is:public fork:true"
 	top100Source = "github_search_stars_global_v1"
 )
-
-type Top100Project struct {
-	Project
-	Rank int `json:"rank"`
-}
-
-type Top100Response struct {
-	Projects    []Top100Project `json:"projects"`
-	SnapshotID  *int64          `json:"snapshotId"`
-	Page        int             `json:"page"`
-	PageSize    int             `json:"pageSize"`
-	Total       int             `json:"total"`
-	Unavailable bool            `json:"unavailable"`
-	UpdatedAt   *time.Time      `json:"updatedAt"`
-}
-
-type Top100Store interface {
-	LatestTop100Snapshot(context.Context) (db.Top100Snapshot, error)
-	ExistingTop100GitHubIDs(context.Context, []int64) (map[int64]bool, error)
-	ListTop100Entries(context.Context, int64, int) ([]Top100Project, bool, error)
-	PublishTop100(context.Context, []int64, time.Time) error
-	ImportRepository(context.Context, github.Repository) (bool, error)
-	TryTop100SyncLock(context.Context) (func(), bool, error)
-	TrySyncLock(context.Context) (func(), bool, error)
-	SyncPausedUntil(context.Context) (time.Time, error)
-	PauseSync(context.Context, time.Time) error
-}
-
-type Top100Client interface {
-	SearchRepositories(context.Context, string, int) (github.SearchResult, error)
-	GetRepository(context.Context, string) (github.Repository, error)
-}
 
 type Top100Service struct {
 	store           Top100Store
@@ -76,7 +39,7 @@ func (s *Top100Service) List(ctx context.Context, page int) (Top100Response, err
 	}
 	result := Top100Response{Projects: []Top100Project{}, Page: page, PageSize: top100PageSize}
 	snapshot, err := s.store.LatestTop100Snapshot(ctx)
-	if errors.Is(err, pgx.ErrNoRows) {
+	if errors.Is(err, ErrNotFound) {
 		result.Page = 1
 		result.Unavailable = true
 		return result, nil
@@ -85,39 +48,12 @@ func (s *Top100Service) List(ctx context.Context, page int) (Top100Response, err
 		return result, err
 	}
 	result.SnapshotID = &snapshot.ID
-	result.UpdatedAt = timePointer(snapshot.FetchedAt)
+	result.UpdatedAt = &snapshot.FetchedAt
 	result.Total = int(snapshot.ProjectCount)
 	result.Page = min(page, max(1, (result.Total+top100PageSize-1)/top100PageSize))
 	result.Projects, result.Unavailable, err = s.store.ListTop100Entries(ctx, snapshot.ID, result.Page)
-	result.Unavailable = result.Unavailable || s.now().Sub(snapshot.FetchedAt.Time) >= top100Interval
+	result.Unavailable = result.Unavailable || s.now().Sub(snapshot.FetchedAt) >= top100Interval
 	return result, err
-}
-
-func (s *Top100Service) Handler(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Content-Type", "application/json")
-	w.Header().Set("Cache-Control", "no-store")
-	page := 1
-	values, exists := r.URL.Query()["page"]
-	if exists {
-		if len(values) != 1 || values[0] == "" || strings.IndexFunc(values[0], func(r rune) bool { return r < '0' || r > '9' }) >= 0 {
-			page = 0
-		} else {
-			page, _ = strconv.Atoi(values[0])
-		}
-	}
-	if page < 1 || page > top100Limit/top100PageSize {
-		w.WriteHeader(http.StatusBadRequest)
-		_ = json.NewEncoder(w).Encode(map[string]string{"error": "无效的 Top100 页码"})
-		return
-	}
-	result, err := s.List(r.Context(), page)
-	if err != nil {
-		slog.Error("read Top100 failed", "error", err)
-		w.WriteHeader(http.StatusServiceUnavailable)
-		_ = json.NewEncoder(w).Encode(map[string]string{"error": "Top100 数据暂时不可用"})
-		return
-	}
-	_ = json.NewEncoder(w).Encode(result)
 }
 
 // Sync checks the persisted acquisition time under a shared database lock, so
@@ -142,10 +78,10 @@ func (s *Top100Service) Sync(ctx context.Context, force bool) (syncErr error) {
 	}
 	defer release()
 	previous, err := s.store.LatestTop100Snapshot(ctx)
-	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+	if err != nil && !errors.Is(err, ErrNotFound) {
 		return err
 	}
-	if !force && err == nil && s.now().Sub(previous.FetchedAt.Time) < top100Interval {
+	if !force && err == nil && s.now().Sub(previous.FetchedAt) < top100Interval {
 		return nil
 	}
 	paused, err := s.store.SyncPausedUntil(ctx)
@@ -243,26 +179,4 @@ func validateTop100(result github.SearchResult) error {
 		ids[repo.ID], paths[path] = true, true
 	}
 	return nil
-}
-
-func (s *Top100Service) RunScheduler(ctx context.Context) {
-	for ctx.Err() == nil {
-		err := s.Sync(ctx, false)
-		delay := time.Hour
-		if err != nil {
-			slog.Warn("Top100 synchronization incomplete", "error", err)
-			delay = 5 * time.Minute
-			var limited *github.RateLimitError
-			if errors.As(err, &limited) {
-				delay = max(delay, time.Until(limited.RetryAt))
-			}
-		}
-		timer := time.NewTimer(delay)
-		select {
-		case <-ctx.Done():
-			timer.Stop()
-			return
-		case <-timer.C:
-		}
-	}
 }

@@ -2,14 +2,21 @@ package projects
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
 	db "gitdaily/api/internal/platform/postgres/sqlc"
+
+	"github.com/jackc/pgx/v5"
 )
 
-func (r *Repository) LatestTop100Snapshot(ctx context.Context) (db.Top100Snapshot, error) {
-	return r.queries.LatestTop100Snapshot(ctx)
+func (r *Repository) LatestTop100Snapshot(ctx context.Context) (Top100Snapshot, error) {
+	v, err := r.queries.LatestTop100Snapshot(ctx)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Top100Snapshot{}, ErrNotFound
+	}
+	return Top100Snapshot{ID: v.ID, ProjectCount: int(v.ProjectCount), FetchedAt: v.FetchedAt.Time}, err
 }
 
 func (r *Repository) ExistingTop100GitHubIDs(ctx context.Context, ids []int64) (map[int64]bool, error) {

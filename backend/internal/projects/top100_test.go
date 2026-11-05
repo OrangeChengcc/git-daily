@@ -12,6 +12,7 @@ import (
 
 	"gitdaily/api/internal/github"
 	db "gitdaily/api/internal/platform/postgres/sqlc"
+
 	"github.com/jackc/pgx/v5"
 )
 
@@ -31,16 +32,23 @@ type fakeTop100Store struct {
 	existing               map[int64]bool
 }
 
-func (f *fakeTop100Store) LatestTop100Snapshot(context.Context) (db.Top100Snapshot, error) {
-	return f.snapshot, f.latestErr
+func (f *fakeTop100Store) LatestTop100Snapshot(context.Context) (Top100Snapshot, error) {
+	err := f.latestErr
+	if errors.Is(err, pgx.ErrNoRows) {
+		err = ErrNotFound
+	}
+	return Top100Snapshot{ID: f.snapshot.ID, ProjectCount: int(f.snapshot.ProjectCount), FetchedAt: f.snapshot.FetchedAt.Time}, err
 }
+
 func (f *fakeTop100Store) ExistingTop100GitHubIDs(context.Context, []int64) (map[int64]bool, error) {
 	return f.existing, nil
 }
+
 func (f *fakeTop100Store) ListTop100Entries(_ context.Context, _ int64, page int) ([]Top100Project, bool, error) {
 	f.page = page
 	return f.rows, f.rowFailed, f.rowErr
 }
+
 func (f *fakeTop100Store) PublishTop100(_ context.Context, ids []int64, at time.Time) error {
 	f.publishCalls++
 	f.published = append([]int64{}, ids...)
@@ -48,13 +56,16 @@ func (f *fakeTop100Store) PublishTop100(_ context.Context, ids []int64, at time.
 	f.latestErr = nil
 	return nil
 }
+
 func (f *fakeTop100Store) ImportRepository(context.Context, github.Repository) (bool, error) {
 	f.imports++
 	return true, nil
 }
+
 func (f *fakeTop100Store) TryTop100SyncLock(context.Context) (func(), bool, error) {
 	return func() { f.unlocks++ }, !f.locked, nil
 }
+
 func (f *fakeTop100Store) TrySyncLock(context.Context) (func(), bool, error) {
 	f.metadataAttempts++
 	return func() { f.unlocks++ }, !f.metadataLocked, nil
@@ -83,6 +94,7 @@ func (f *fakeTop100Client) SearchRepositories(_ context.Context, query string, p
 	}
 	return f.result, f.searchErr
 }
+
 func (f *fakeTop100Client) GetRepository(_ context.Context, path string) (github.Repository, error) {
 	f.detailCalls++
 	if f.failAt == f.detailCalls {
@@ -247,7 +259,7 @@ func TestTop100HTTPReadDoesNotFetchGitHub(t *testing.T) {
 	service := NewTop100Service(store, client, nil)
 	request := func(path string) *httptest.ResponseRecorder {
 		recorder := httptest.NewRecorder()
-		service.Handler(recorder, httptest.NewRequest(http.MethodGet, path, nil))
+		NewTop100Handler(service).List(recorder, httptest.NewRequest(http.MethodGet, path, nil))
 		return recorder
 	}
 	recorder := request("/api/v1/top100?page=5")

@@ -3,16 +3,16 @@ package search
 import (
 	"context"
 	"fmt"
-	db "gitdaily/api/internal/platform/postgres/sqlc"
-	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/jackc/pgx/v5/stdlib"
-	"github.com/pressly/goose/v3"
 	"net/http/httptest"
 	"os"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/jackc/pgx/v5/stdlib"
+	"github.com/pressly/goose/v3"
 )
 
 type fakeEmbedder struct{ fail bool }
@@ -32,6 +32,7 @@ func (f *fakeEmbedder) Embed(_ context.Context, texts []string) ([][]float32, er
 	}
 	return out, nil
 }
+
 func TestHybridSearchPostgres(t *testing.T) {
 	databaseURL := os.Getenv("TEST_DATABASE_URL")
 	if databaseURL == "" {
@@ -77,7 +78,7 @@ func TestHybridSearchPostgres(t *testing.T) {
 		t.Fatal(err)
 	}
 	embed := &fakeEmbedder{}
-	s := NewService(pool, embed, nil)
+	s := NewService(NewRepository(pool), embed, nil)
 	must := func(err error) {
 		t.Helper()
 		if err != nil {
@@ -91,7 +92,7 @@ func TestHybridSearchPostgres(t *testing.T) {
 	if count != 2 {
 		t.Fatal("duplicate tasks", count)
 	}
-	jobs, err := s.q.ClaimProjectSearchIndexJobs(ctx, db.ClaimProjectSearchIndexJobsParams{Model: embed.Model(), Pipeline: Pipeline, BatchSize: 2})
+	jobs, err := s.store.Claim(ctx, embed.Model(), Pipeline, 2)
 	must(err)
 	if len(jobs) != 2 {
 		t.Fatal("jobs not claimed")
@@ -130,7 +131,7 @@ func TestHybridSearchPostgres(t *testing.T) {
 	mustExec := func(query string, args ...any) { t.Helper(); _, err := pool.Exec(ctx, query, args...); must(err) }
 	mustExec("UPDATE projects SET github_description='Browser new features' WHERE id='microsoft/playwright'")
 	must(s.Refresh(ctx))
-	jobs, err = s.q.ClaimProjectSearchIndexJobs(ctx, db.ClaimProjectSearchIndexJobsParams{Model: embed.Model(), Pipeline: Pipeline, BatchSize: 2})
+	jobs, err = s.store.Claim(ctx, embed.Model(), Pipeline, 2)
 	must(err)
 	if len(jobs) != 1 {
 		t.Fatal("missing updated job")
@@ -144,14 +145,14 @@ func TestHybridSearchPostgres(t *testing.T) {
 		t.Fatal("obsolete embedding replaced good index")
 	}
 	must(s.Refresh(ctx))
-	jobs, err = s.q.ClaimProjectSearchIndexJobs(ctx, db.ClaimProjectSearchIndexJobsParams{Model: embed.Model(), Pipeline: Pipeline, BatchSize: 2})
+	jobs, err = s.store.Claim(ctx, embed.Model(), Pipeline, 2)
 	must(err)
 	if len(jobs) != 1 {
 		t.Fatal("missing latest job")
 	}
 	old := jobs[0]
 	mustExec("UPDATE project_search_index_jobs SET locked_at=now()-interval '6 minutes' WHERE id=$1", old.ID)
-	jobs, err = s.q.ClaimProjectSearchIndexJobs(ctx, db.ClaimProjectSearchIndexJobsParams{Model: embed.Model(), Pipeline: Pipeline, BatchSize: 2})
+	jobs, err = s.store.Claim(ctx, embed.Model(), Pipeline, 2)
 	must(err)
 	if len(jobs) != 1 || jobs[0].Attempts != old.Attempts+1 {
 		t.Fatal("stale lease not recovered")
@@ -176,13 +177,13 @@ func TestHybridSearchPostgres(t *testing.T) {
 		args := req.URL.Query()
 		args.Set("q", query)
 		req.URL.RawQuery = args.Encode()
-		s.Handler(rec, req)
+		NewHandler(s).Search(rec, req)
 		if rec.Code != 400 {
 			t.Fatal("invalid query accepted", rec.Code)
 		}
 	}
 	rec := httptest.NewRecorder()
-	s.Inspirations(rec, httptest.NewRequest("GET", "/api/v1/search/inspirations", nil))
+	NewHandler(s).Inspirations(rec, httptest.NewRequest("GET", "/api/v1/search/inspirations", nil))
 	if rec.Code != 200 || !strings.Contains(rec.Body.String(), `"items":[]`) {
 		t.Fatal("invalid empty inspirations", rec.Body.String())
 	}

@@ -70,3 +70,9 @@ API_BASE_URL=http://127.0.0.1:18080 ../node_modules/.bin/next start --hostname 1
 ```
 
 打开 `/projects/demo/ready` 检查 Logo、Support、Contributing、视频控件与赞助/头像墙过滤，打开 `missing / failed / pending` 检查三种空状态。视频为示例外链，只检查控件和不预加载，不验证视频播放。结束后 `curl -X POST http://127.0.0.1:18080/__e2e/stop` 自动清理临时 schema；夹具最长运行 15 分钟。
+
+## 分层阅读入口
+
+`handler.go` 适配详情与媒体 HTTP；`service.go` 组织查询，`sync_service.go` 处理同步、初始化和重渲染用例，`scheduler.go` 决定启动及周期执行时机。`interfaces.go` 定义存储、项目读取与 GitHub 能力，`model.go` 与 `errors.go` 定义业务结果和错误。`repository.go` 负责 sqlc、事务、存储锁和行转换，Service 不接触生成查询或连接池。
+
+统一格式见 [后端架构规范](../../../docs/backend-architecture.md)。

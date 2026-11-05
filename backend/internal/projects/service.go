@@ -8,28 +8,8 @@ import (
 	"time"
 
 	"gitdaily/api/internal/github"
-	db "gitdaily/api/internal/platform/postgres/sqlc"
 )
 
-type Store interface {
-	ListProjects(context.Context) ([]db.ProjectCatalog, error)
-	ListTags(context.Context) ([]string, error)
-	ListSyncCandidates(context.Context, time.Time, int32) ([]db.ListProjectSyncCandidatesRow, error)
-	SaveChecked(context.Context, string, github.Repository, time.Time, time.Time) (bool, error)
-	RecordSyncFailure(context.Context, string, time.Time, time.Time) (bool, error)
-	SyncPausedUntil(context.Context) (time.Time, error)
-	PauseSync(context.Context, time.Time) error
-	TrySyncLock(context.Context) (func(), bool, error)
-}
-type GitHubClient interface {
-	GetRepository(context.Context, string) (github.Repository, error)
-	GetRepositoryByID(context.Context, int64) (github.Repository, error)
-}
-type ProjectCache interface {
-	Get(context.Context) (ListResponse, string, error)
-	Set(context.Context, ListResponse, string) error
-	Invalidate(context.Context) error
-}
 type Service struct {
 	store           Store
 	github          GitHubClient
@@ -63,7 +43,7 @@ func (s *Service) List(ctx context.Context) (ListResponse, error) {
 	}
 	result := ListResponse{Projects: make([]Project, 0, len(rows)), Tags: append([]string{}, tags...), Categories: append([]string{}, tags...)}
 	for _, row := range rows {
-		p := projectFromRow(row)
+		p := row.Project
 		result.Projects = append(result.Projects, p)
 		result.Unavailable = result.Unavailable || !p.DataAvailable || row.SyncFailed
 	}
@@ -127,8 +107,8 @@ func (s *Service) Sync(ctx context.Context) error {
 			}
 		}
 		var repo github.Repository
-		if row.GithubID.Valid && row.GithubID.Int64 > 0 {
-			repo, err = s.github.GetRepositoryByID(ctx, row.GithubID.Int64)
+		if row.GitHubID > 0 {
+			repo, err = s.github.GetRepositoryByID(ctx, row.GitHubID)
 		} else {
 			repo, err = s.github.GetRepository(ctx, row.Repository)
 		}
@@ -166,24 +146,4 @@ func (s *Service) Sync(ctx context.Context) error {
 		slog.Info("GitHub metadata sync batch finished", "projects", len(rows), "failures", len(failures))
 	}
 	return errors.Join(failures...)
-}
-
-func (s *Service) RunScheduler(ctx context.Context, interval time.Duration) {
-	// Run on startup too: first access does not have to trigger a GitHub request.
-	s.runSync(ctx)
-	ticker := time.NewTicker(interval)
-	defer ticker.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-ticker.C:
-			s.runSync(ctx)
-		}
-	}
-}
-func (s *Service) runSync(ctx context.Context) {
-	if err := s.Sync(ctx); err != nil && ctx.Err() == nil {
-		slog.Warn("GitHub sync incomplete", "error", err)
-	}
 }

@@ -6,6 +6,7 @@ import (
 	"time"
 
 	db "gitdaily/api/internal/platform/postgres/sqlc"
+
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -111,7 +112,7 @@ func (r *Repository) SaveChecked(ctx context.Context, projectID, sourceURL, comm
 // A dedicated, schema-scoped session lock serializes README workers across
 // instances without blocking repository metadata sync or holding a transaction
 // open during GitHub requests.
-func (r *Repository) tryLock(ctx context.Context, lockID int32) (func(), bool, error) {
+func (r *Repository) TryLock(ctx context.Context, lockID int32) (func(), bool, error) {
 	conn, err := r.pool.Acquire(ctx)
 	if err != nil {
 		return nil, false, err
@@ -138,7 +139,7 @@ func dateTime(value time.Time) pgtype.Timestamptz {
 
 // SaveRender locks the README snapshot before publishing a background render.
 // A concurrent sync may have changed its text or commit while it was rendered.
-func (r *Repository) SaveRender(ctx context.Context, candidate db.ListReadmeRenderCandidatesRow, rendered string) error {
+func (r *Repository) SaveRender(ctx context.Context, candidate RenderCandidate, rendered string) error {
 	tx, err := r.pool.Begin(ctx)
 	if err != nil {
 		return err
@@ -152,11 +153,11 @@ func (r *Repository) SaveRender(ctx context.Context, candidate db.ListReadmeRend
 	if err != nil {
 		return err
 	}
-	if current.ContentHash != candidate.ContentHash || current.SourceUrl != candidate.SourceUrl {
+	if current.ContentHash != candidate.ContentHash || current.SourceUrl != candidate.SourceURL {
 		return nil
 	}
 	if err := queries.UpsertProjectReadmeRender(ctx, db.UpsertProjectReadmeRenderParams{
-		ProjectID: candidate.ProjectID, ReadmeHash: candidate.ContentHash, SourceUrl: candidate.SourceUrl,
+		ProjectID: candidate.ProjectID, ReadmeHash: candidate.ContentHash, SourceUrl: candidate.SourceURL,
 		RendererVersion: rendererVersion, Html: rendered,
 	}); err != nil {
 		return err
@@ -181,4 +182,87 @@ func text(value string) pgtype.Text {
 		return pgtype.Text{}
 	}
 	return pgtype.Text{String: value, Valid: true}
+}
+
+func (r *Repository) ReadDetail(ctx context.Context, id string) (*ReadmeDetail, string, error) {
+	status := "pending"
+	state, err := r.queries.GetReadmeSyncState(ctx, id)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return nil, status, err
+	}
+	if err == nil {
+		status = state.Status
+	}
+	snapshot, err := r.queries.GetProjectReadmeDetail(ctx, db.GetProjectReadmeDetailParams{ProjectID: id, RendererVersion: rendererVersion})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, status, nil
+	}
+	if err != nil {
+		return nil, status, err
+	}
+	if status == "pending" {
+		status = "ready"
+	}
+	detail := &ReadmeDetail{Content: snapshot.Content, SourceURL: snapshot.SourceUrl, CommitSHA: optional(snapshot.CommitSha), ContentHash: snapshot.ContentHash, FetchedAt: snapshot.FetchedAt.Time}
+	if snapshot.Html.Valid {
+		detail.HTML = &snapshot.Html.String
+	}
+	return detail, status, nil
+}
+
+func (r *Repository) ReadMedia(ctx context.Context, id string) ([]MediaItem, error) {
+	items, err := r.ListMedia(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	media := make([]MediaItem, 0, len(items))
+	for _, item := range items {
+		media = append(media, MediaItem{Position: item.Position, Kind: item.Kind, URL: item.Url, AltText: optional(item.AltText), Title: optional(item.Title), Recommended: item.Recommended})
+	}
+	return media, nil
+}
+
+func optional(value pgtype.Text) string {
+	if !value.Valid {
+		return ""
+	}
+	return value.String
+}
+
+func (r *Repository) RenderCandidates(ctx context.Context) ([]RenderCandidate, error) {
+	rows, err := r.queries.ListReadmeRenderCandidates(ctx, rendererVersion)
+	items := make([]RenderCandidate, 0, len(rows))
+	for _, v := range rows {
+		items = append(items, RenderCandidate{v.ProjectID, v.SourceUrl, v.ContentHash, v.Content})
+	}
+	return items, err
+}
+
+func (r *Repository) SyncPausedUntil(ctx context.Context) (time.Time, error) {
+	v, err := r.queries.GetReadmeSyncPause(ctx)
+	if !v.Valid {
+		return time.Time{}, err
+	}
+	return v.Time, err
+}
+
+func (r *Repository) Candidates(ctx context.Context, due time.Time, size int32, initial bool) ([]SyncCandidate, error) {
+	rows, err := r.queries.ListReadmeCandidates(ctx, db.ListReadmeCandidatesParams{DueAt: dateTime(due), BatchSize: size, InitialOnly: initial})
+	items := make([]SyncCandidate, 0, len(rows))
+	for _, v := range rows {
+		items = append(items, SyncCandidate(v))
+	}
+	return items, err
+}
+
+func (r *Repository) CompleteCheck(ctx context.Context, id, status string, checked, next time.Time) error {
+	return r.queries.CompleteReadmeCheck(ctx, db.CompleteReadmeCheckParams{ProjectID: id, Status: status, CheckedAt: dateTime(checked), NextCheckAt: dateTime(next)})
+}
+
+func (r *Repository) PauseSync(ctx context.Context, until time.Time) error {
+	return r.queries.PauseReadmeSync(ctx, dateTime(until))
+}
+
+func (r *Repository) FailCheck(ctx context.Context, id string, next time.Time) error {
+	return r.queries.FailReadmeCheck(ctx, db.FailReadmeCheckParams{ProjectID: id, NextCheckAt: dateTime(next)})
 }

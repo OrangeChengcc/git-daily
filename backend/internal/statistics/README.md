@@ -17,3 +17,9 @@ Redis 不可用时访问上报返回 503，不直接写库绕过去重。明确 
 前端所有页面继续通过 SiteFooter 展示累计访问次数和注册人数，异常显示暂不可用并可重试。同一文档复用进行中的上报 Promise，Strict Mode effect 重挂载及重复点击重试不会并发创建相同请求；真正卸载后忽略迟到响应，网络失败仍复用原 visitId 重试。Next.js 同源代理 /api/stats/*；API 响应形状和前端访问口径保持不变。
 
 测试：设置 TEST_DATABASE_URL、TEST_REDIS_ADDR，可选 TEST_REDIS_PASSWORD，在 backend 执行 go test -race ./internal/statistics ./internal/auth -run 'Statistics|Registration' -v。集成测试使用独立临时 schema 与 Redis 键前缀，覆盖缓存命中免查库、3 秒 TTL、过期回源、写入刷新、无效缓存与 Redis 故障回退，以及历史汇总与回退、北京时间午夜、并发去重、UUID 大小写规范化、TTL、数据库明确失败后重试、Redis 故障不写库，以及注册序号的并发、回滚与删除。
+
+## 分层阅读入口
+
+`handler.go` 解析 JSON、校验来源并映射状态码；`service.go` 校验访问 ID，调用 `interfaces.go` 定义的 Store。`model.go` 保存累计结果，`errors.go` 保存参数错误。`repository.go` 将 Redis 去重与 PostgreSQL 写入作为同一存储操作封装，保留失败释放、提交不明时保留去重键和短期缓存语义。
+
+统一格式见 [后端架构规范](../../../docs/backend-architecture.md)。

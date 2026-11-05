@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"gitdaily/api/internal/projects"
+
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -78,7 +79,7 @@ func TestProjectDetailPostgresIntegration(t *testing.T) {
 		t.Fatal(err)
 	}
 	store := NewRepository(pool)
-	handler := NewHandler(store, projects.NewRepository(pool))
+	handler := NewHandler(NewService(store, nil, projects.NewRepository(pool)))
 	router := chi.NewRouter()
 	router.Get("/projects/{owner}/{repo}", handler.Detail)
 	request := func(path string, status int) DetailResponse {

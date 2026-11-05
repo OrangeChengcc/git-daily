@@ -2,22 +2,23 @@ package statistics
 
 import (
 	"encoding/json"
+	"errors"
 	"io"
 	"mime"
 	"net/http"
-
-	"github.com/jackc/pgx/v5/pgtype"
 )
 
 type Handler struct {
-	store  Store
-	origin string
+	service *Service
+	origin  string
 }
 
-func NewHandler(store Store, origin string) *Handler { return &Handler{store: store, origin: origin} }
+func NewHandler(service *Service, origin string) *Handler {
+	return &Handler{service: service, origin: origin}
+}
 
 func (h *Handler) Get(w http.ResponseWriter, r *http.Request) {
-	totals, err := h.store.Get(r.Context())
+	totals, err := h.service.Get(r.Context())
 	if err != nil {
 		h.respond(w, http.StatusServiceUnavailable, map[string]string{"error": "统计暂时不可用"})
 		return
@@ -44,12 +45,15 @@ func (h *Handler) RecordVisit(w http.ResponseWriter, r *http.Request) {
 		h.respond(w, http.StatusBadRequest, map[string]string{"error": "无效的访问编号"})
 		return
 	}
-	var id pgtype.UUID
-	if len(body.VisitID) != 36 || id.Scan(body.VisitID) != nil || !id.Valid || decoder.Decode(new(any)) != io.EOF {
+	if decoder.Decode(new(any)) != io.EOF {
 		h.respond(w, http.StatusBadRequest, map[string]string{"error": "无效的访问编号"})
 		return
 	}
-	totals, err := h.store.RecordVisit(r.Context(), body.VisitID)
+	totals, err := h.service.RecordVisit(r.Context(), body.VisitID)
+	if errors.Is(err, ErrInvalidVisitID) {
+		h.respond(w, http.StatusBadRequest, map[string]string{"error": "无效的访问编号"})
+		return
+	}
 	if err != nil {
 		h.respond(w, http.StatusServiceUnavailable, map[string]string{"error": "统计暂时不可用"})
 		return

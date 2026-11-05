@@ -10,20 +10,19 @@ import (
 
 	"gitdaily/api/internal/auth"
 	"gitdaily/api/internal/github"
+
 	"golang.org/x/sync/singleflight"
 )
-
-var ErrNotConnected = errors.New("GitHub account is not connected")
 
 type Service struct {
 	tokens    auth.TokenStore
 	refresher auth.TokenRefresher
-	client    *github.StarClient
+	client    Client
 	mu        sync.Mutex
 	refreshes singleflight.Group
 }
 
-func NewService(tokens auth.TokenStore, refresher auth.TokenRefresher, client *github.StarClient) *Service {
+func NewService(tokens auth.TokenStore, refresher auth.TokenRefresher, client Client) *Service {
 	return &Service{tokens: tokens, refresher: refresher, client: client}
 }
 

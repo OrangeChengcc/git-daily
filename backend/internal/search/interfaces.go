@@ -1,0 +1,32 @@
+package search
+
+import (
+	"context"
+	"time"
+
+	"gitdaily/api/internal/projects"
+)
+
+type Store interface {
+	Keywords(context.Context, string) ([]KeywordCandidate, error)
+	CountDocuments(context.Context, string, string) (int64, error)
+	Vectors(context.Context, []float32, string, string) ([]VectorCandidate, error)
+	Projects(context.Context, []string) ([]projects.Project, error)
+	Inspirations(context.Context) ([]Inspiration, error)
+	Sources(context.Context) ([]Source, error)
+	Versions(context.Context) ([]DocumentVersion, error)
+	Enqueue(context.Context, IndexJob) error
+	Claim(context.Context, string, string, int32) ([]IndexJob, error)
+	Fail(context.Context, IndexJob, time.Duration, string) error
+	Publish(context.Context, IndexJob, []float32) error
+}
+
+type QueryCache interface {
+	Get(context.Context, string) ([]float32, bool)
+	Set(context.Context, string, []float32)
+}
+
+type Embedder interface {
+	Embed(context.Context, []string) ([][]float32, error)
+	Model() string
+}

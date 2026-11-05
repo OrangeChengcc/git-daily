@@ -20,6 +20,7 @@ func (s *fakeStore) Get(context.Context) (Totals, error) {
 	}
 	return Totals{TotalVisits: 10, TotalRegisteredUsers: 3}, nil
 }
+
 func (s *fakeStore) RecordVisit(ctx context.Context, id string) (Totals, error) {
 	s.recorded = append(s.recorded, id)
 	return s.Get(ctx)
@@ -27,7 +28,7 @@ func (s *fakeStore) RecordVisit(ctx context.Context, id string) (Totals, error) 
 
 func TestStatisticsHTTP(t *testing.T) {
 	store := &fakeStore{}
-	h := NewHandler(store, "https://gitdaily.example")
+	h := NewHandler(NewService(store), "https://gitdaily.example")
 	w := httptest.NewRecorder()
 	h.Get(w, httptest.NewRequest("GET", "/api/stats", nil))
 	if w.Code != 200 || !strings.Contains(w.Body.String(), `"totalRegisteredUsers":3`) || w.Header().Get("Cache-Control") != "no-store" || len(store.recorded) != 0 {

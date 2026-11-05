@@ -35,6 +35,7 @@ func (s *concurrentTokens) GetGitHubToken(context.Context, string) (auth.GitHubT
 	}
 	return token, nil
 }
+
 func (s *concurrentTokens) SaveGitHubToken(_ context.Context, _ string, token auth.GitHubToken) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()

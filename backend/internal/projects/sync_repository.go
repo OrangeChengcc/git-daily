@@ -2,14 +2,22 @@ package projects
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"gitdaily/api/internal/github"
 	db "gitdaily/api/internal/platform/postgres/sqlc"
+
+	"github.com/jackc/pgx/v5"
 )
 
-func (r *Repository) ListSyncCandidates(ctx context.Context, dueAt time.Time, batchSize int32) ([]db.ListProjectSyncCandidatesRow, error) {
-	return r.queries.ListProjectSyncCandidates(ctx, db.ListProjectSyncCandidatesParams{DueAt: timestamp(dueAt), BatchSize: batchSize})
+func (r *Repository) ListSyncCandidates(ctx context.Context, due time.Time, size int32) ([]SyncCandidate, error) {
+	rows, err := r.queries.ListProjectSyncCandidates(ctx, db.ListProjectSyncCandidatesParams{DueAt: timestamp(due), BatchSize: size})
+	items := make([]SyncCandidate, 0, len(rows))
+	for _, v := range rows {
+		items = append(items, SyncCandidate{ID: v.ID, GitHubID: v.GithubID.Int64, Repository: v.Repository, FailureCount: v.FailureCount})
+	}
+	return items, err
 }
 
 func (r *Repository) SaveChecked(ctx context.Context, id string, repo github.Repository, checkedAt, nextCheckAt time.Time) (bool, error) {
@@ -55,6 +63,7 @@ func (r *Repository) SyncPausedUntil(ctx context.Context) (time.Time, error) {
 	paused, err := r.queries.GetProjectSyncPause(ctx)
 	return paused.Time, err
 }
+
 func (r *Repository) PauseSync(ctx context.Context, until time.Time) error {
 	return r.queries.PauseProjectSync(ctx, timestamp(until))
 }
@@ -62,5 +71,8 @@ func (r *Repository) PauseSync(ctx context.Context, until time.Time) error {
 // Only resolve the current GitHub path, never a reused historical stable ID.
 func (r *Repository) ReusableProject(ctx context.Context, path string) (Project, error) {
 	row, err := r.queries.GetReusableProjectByPath(ctx, db.GetReusableProjectByPathParams{Repository: path, DueAt: timestamp(time.Now())})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Project{}, ErrNotFound
+	}
 	return projectFromRow(row), err
 }

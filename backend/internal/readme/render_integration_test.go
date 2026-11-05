@@ -12,6 +12,7 @@ import (
 
 	"gitdaily/api/internal/github"
 	db "gitdaily/api/internal/platform/postgres/sqlc"
+
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/jackc/pgx/v5/stdlib"
@@ -98,7 +99,7 @@ func TestReadmeRenderPostgresIntegration(t *testing.T) {
 	if row := detail(); row.Html.Valid || row.Content != content {
 		t.Fatal("migration must preserve raw content and leave render pending", row)
 	}
-	service := NewService(store, nil)
+	service := NewService(store, nil, nil)
 	if err := service.RenderReadmes(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -134,7 +135,7 @@ func TestReadmeRenderPostgresIntegration(t *testing.T) {
 
 	// Unchanged Markdown on a new commit must update media URLs and fetched_at.
 	reader := &readmeReader{readme: github.README{Content: content, CommitSHA: strings.Repeat("b", 40), Path: "docs/README.md"}}
-	sync := NewService(store, reader)
+	sync := NewService(store, reader, nil)
 	if _, err := pool.Exec(ctx, `UPDATE project_readme_sync_state SET next_check_at=now()-interval '1 hour'`); err != nil {
 		t.Fatal(err)
 	}
@@ -145,7 +146,7 @@ func TestReadmeRenderPostgresIntegration(t *testing.T) {
 	if reader.calls != 1 || !strings.Contains(updated.Html.String, strings.Repeat("b", 40)+"/docs/demo.png") || !updated.FetchedAt.Time.After(first.FetchedAt.Time) {
 		t.Fatal("commit-only update was skipped", updated)
 	}
-	if err := store.SaveRender(ctx, stale, "stale output"); err != nil {
+	if err := store.SaveRender(ctx, RenderCandidate{ProjectID: stale.ProjectID, SourceURL: stale.SourceUrl, ContentHash: stale.ContentHash, Content: stale.Content}, "stale output"); err != nil {
 		t.Fatal(err)
 	}
 	if detail().Html.String != updated.Html.String {

@@ -15,11 +15,6 @@ import (
 const Dimensions = 1024
 const Pipeline = "qwen3-search-v1"
 
-type Embedder interface {
-	Embed(context.Context, []string) ([][]float32, error)
-	Model() string
-}
-
 type Client struct {
 	endpoint, key, model string
 	http                 *http.Client
@@ -28,6 +23,7 @@ type Client struct {
 func NewClient(endpoint, key, model string) *Client {
 	return &Client{strings.TrimRight(endpoint, "/") + "/embeddings", key, model, &http.Client{Timeout: 45 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
 }
+
 func (c *Client) Model() string { return c.model }
 func validVector(v []float32) bool {
 	if len(v) != Dimensions {
@@ -42,6 +38,7 @@ func validVector(v []float32) bool {
 	}
 	return norm > 0
 }
+
 func (c *Client) Embed(ctx context.Context, inputs []string) ([][]float32, error) {
 	if c.key == "" {
 		return nil, fmt.Errorf("embedding credentials are not configured")
@@ -83,4 +80,5 @@ func (c *Client) Embed(ctx context.Context, inputs []string) ([][]float32, error
 	}
 	return out, nil
 }
+
 func vectorText(v []float32) string { b, _ := json.Marshal(v); return string(b) }

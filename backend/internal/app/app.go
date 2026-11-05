@@ -1,0 +1,172 @@
+package app
+
+import (
+	"context"
+	"fmt"
+	"log/slog"
+	"time"
+
+	"gitdaily/api/internal/auth"
+	"gitdaily/api/internal/config"
+	"gitdaily/api/internal/favorites"
+	"gitdaily/api/internal/github"
+	"gitdaily/api/internal/platform/postgres"
+	redisplatform "gitdaily/api/internal/platform/redis"
+	"gitdaily/api/internal/projects"
+	"gitdaily/api/internal/readme"
+	"gitdaily/api/internal/search"
+	"gitdaily/api/internal/server"
+	"gitdaily/api/internal/site"
+	"gitdaily/api/internal/stars"
+	"gitdaily/api/internal/statistics"
+)
+
+// Mode selects a one-shot use case; the zero value starts HTTP and background jobs.
+type Mode struct {
+	SyncProjects      bool
+	SyncStars         bool
+	SyncTrending      bool
+	RenderReadmes     bool
+	SyncTop100        bool
+	SyncReadmes       bool
+	InitializeReadmes bool
+}
+
+func Run(ctx context.Context, cfg config.Config, mode Mode) error {
+	pool, err := postgres.Open(ctx, cfg.DatabaseURL)
+	if err != nil {
+		return err
+	}
+	defer pool.Close()
+	schemaCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	_, err = pool.Exec(schemaCtx, "SELECT 1 FROM project_catalog p LEFT JOIN project_enrichments e ON e.project_id = p.id LEFT JOIN project_tags pt ON pt.project_id = p.id LEFT JOIN tags t ON t.id = pt.tag_id LEFT JOIN project_trending_stats s ON s.project_id = p.id LEFT JOIN project_star_history h ON h.project_id = p.id LEFT JOIN user_favorites f ON f.project_id = p.id LEFT JOIN project_readmes r ON r.project_id = p.id LEFT JOIN project_readme_media rm ON rm.project_id = p.id LEFT JOIN project_search_documents sd ON sd.project_id = p.id LEFT JOIN project_search_index_jobs sj ON sj.project_id = p.id LIMIT 0")
+	cancel()
+	if err != nil {
+		return fmt.Errorf("database schema unavailable; run make db-init")
+	}
+	if _, err := pool.Exec(ctx, "SELECT 1 FROM project_readme_renders LIMIT 0"); err != nil {
+		return fmt.Errorf("README rendering schema unavailable; run make db-migrate")
+	}
+	if _, err := pool.Exec(ctx, "SELECT s.next_check_at,c.paused_until FROM project_sync_state s CROSS JOIN github_api_sync_control c LIMIT 0"); err != nil {
+		return fmt.Errorf("project sync schema unavailable; run make db-migrate")
+	}
+	if _, err := pool.Exec(ctx, "SELECT s.status,c.paused_until FROM project_readme_sync_state s CROSS JOIN readme_sync_control c LIMIT 0"); err != nil {
+		return fmt.Errorf("README scheduling schema unavailable; run make db-migrate")
+	}
+	if _, err := pool.Exec(ctx, "SELECT 1 FROM top100_snapshots s LEFT JOIN top100_entries e ON e.snapshot_id = s.id LIMIT 0"); err != nil {
+		return fmt.Errorf("Top100 schema unavailable; run make db-migrate")
+	}
+	redis := redisplatform.NewClient(cfg.RedisAddr, cfg.RedisPassword)
+	defer redis.Close()
+	pingCtx, pingCancel := context.WithTimeout(ctx, time.Second)
+	if err := redis.Ping(pingCtx).Err(); err != nil {
+		slog.Warn("Redis unavailable; project reads will use PostgreSQL")
+	}
+	pingCancel()
+	repository := projects.NewRepository(pool)
+	repository.ConfigureCheckInterval(cfg.ProjectCheckInterval)
+	client := github.NewClient(cfg.GitHubAPIURL, cfg.GitHubToken)
+	projectCache := projects.NewCache(redis, cfg.CacheTTL)
+	service := projects.NewService(repository, client, projectCache)
+	service.Configure(cfg.ProjectBatchSize, cfg.ProjectCheckInterval)
+	top100 := projects.NewTop100Service(repository, client, projectCache)
+	siteRepository := site.NewService(client, site.NewCache(redis))
+	trending := projects.NewTrendingService(repository, client, cfg.SyncInterval)
+	webClient, err := github.NewTrendingClient("https://github.com", cfg.GitHubWebProxy)
+	if err != nil {
+		return err
+	}
+	official := projects.NewOfficialTrendingService(repository, client, webClient, projects.NewTrendingCache(redis), projectCache, cfg.SyncInterval)
+	readmeRepository := readme.NewRepository(pool)
+	readmeService := readme.NewService(readmeRepository, client, repository)
+	readmeService.Configure(cfg.ReadmeBatchSize, cfg.ReadmeCheckInterval)
+	readmeHandler := readme.NewHandler(readmeService)
+	if mode.RenderReadmes {
+		return readmeService.RenderReadmes(ctx)
+	}
+	if mode.SyncReadmes {
+		return readmeService.SyncReadmes(ctx)
+	}
+	if mode.InitializeReadmes {
+		return readmeService.InitializeReadmes(ctx)
+	}
+	if mode.SyncProjects {
+		return service.Sync(ctx)
+	}
+	if mode.SyncStars {
+		return trending.Sync(ctx)
+	}
+	if mode.SyncTrending {
+		return official.Sync(ctx)
+	}
+	if mode.SyncTop100 {
+		return top100.Sync(ctx, true)
+	}
+	userRepository := auth.NewRepository(pool)
+	statsRepository := statistics.NewRepository(pool, redis)
+	checkStatsCtx, checkStatsCancel := context.WithTimeout(ctx, 5*time.Second)
+	// Validate PostgreSQL directly: a cached snapshot must not hide a missing migration.
+	_, err = pool.Exec(checkStatsCtx, "SELECT statistic_date, new_visits, new_registrations FROM site_daily_statistics LIMIT 0")
+	checkStatsCancel()
+	if err != nil {
+		return fmt.Errorf("site statistics schema unavailable; run make db-migrate")
+	}
+	stats := statistics.NewHandler(statistics.NewService(statsRepository), cfg.AppBaseURL)
+	if cfg.GitHubOAuthClientID != "" {
+		checkCtx, checkCancel := context.WithTimeout(ctx, 5*time.Second)
+		_, err := pool.Exec(checkCtx, "SELECT u.id FROM users u LEFT JOIN user_github_tokens t ON t.user_id = u.id LIMIT 0")
+		checkCancel()
+		if err != nil {
+			return fmt.Errorf("user schema unavailable; run make db-migrate")
+		}
+	}
+	oauth, err := auth.NewGitHubOAuth(cfg.GitHubOAuthClientID, cfg.GitHubOAuthClientSecret, cfg.GitHubOAuthCallbackURL, cfg.GitHubOAuthProxy)
+	if err != nil {
+		return err
+	}
+	var tokenRepository auth.TokenStore
+	if cfg.GitHubOAuthClientID != "" {
+		if len(cfg.GitHubTokenEncryptionKey) != 32 {
+			return fmt.Errorf("GITHUB_TOKEN_ENCRYPTION_KEY is required when GitHub OAuth login is enabled")
+		}
+		tokenRepository, err = auth.NewTokenRepository(pool, cfg.GitHubTokenEncryptionKey)
+		if err != nil {
+			return err
+		}
+	}
+	loginService := auth.NewService(userRepository, auth.NewRedisStore(redis), oauth, tokenRepository, cfg.AuthSessionTTL)
+	login := auth.NewHandler(loginService,
+		auth.Options{AppBaseURL: cfg.AppBaseURL, SessionTTL: cfg.AuthSessionTTL, Enabled: cfg.GitHubOAuthClientID != "", TrustedProxies: cfg.AuthTrustedProxies})
+	favoriteRepository := favorites.NewRepository(pool)
+	starClient, err := github.NewStarClient(cfg.GitHubAPIURL, cfg.GitHubOAuthProxy)
+	if err != nil {
+		return err
+	}
+	starService := stars.NewService(tokenRepository, oauth, starClient)
+	repositoryStar := site.NewStarHandler(login, site.NewStarService(starService, siteRepository), cfg.AppBaseURL)
+	favoriteSync := favorites.NewSyncService(favoriteRepository, starService, repository, projectCache)
+	favoriteHandler := favorites.NewHandler(favorites.NewService(favoriteRepository, favoriteSync), login, cfg.AppBaseURL)
+
+	searchService := search.NewService(search.NewRepository(pool), search.NewClient(cfg.EmbeddingAPIURL, cfg.EmbeddingAPIKey, cfg.EmbeddingModel), search.NewCache(redis))
+	stopJobs := startJobs(ctx, cfg, service, official, favoriteSync, readmeService, top100, searchService)
+	defer stopJobs()
+	handlers := server.Handlers{
+		Projects:       projects.NewHandler(service),
+		Trending:       projects.NewTrendingHandler(official),
+		Top100:         projects.NewTop100Handler(top100),
+		Repository:     site.NewHandler(siteRepository),
+		RepositoryStar: repositoryStar,
+		Auth:           login,
+		Favorites:      favoriteHandler,
+		Readme:         readmeHandler,
+		Statistics:     stats,
+		Search:         search.NewHandler(searchService),
+	}
+	router := server.NewRouter(handlers, func(ctx context.Context) error {
+		if err := pool.Ping(ctx); err != nil {
+			return err
+		}
+		return redis.Ping(ctx).Err()
+	})
+	return serve(ctx, cfg.HTTPAddr, router)
+}
