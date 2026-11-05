@@ -1,12 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import { BrandMark } from "@/components/ui/brand-mark";
+import { SiteHeader } from "@/components/layout/site-header";
 import { useEffect, useRef, useState } from "react";
 import { Icon } from "@/components/ui/icon";
-import { HeaderUtilities } from "@/components/ui/header-utilities";
 import { SiteFooter } from "@/components/ui/site-footer";
-import { AuthMenu } from "@/features/auth/components/auth-menu";
 import { useFavorites } from "@/features/favorites/favorites-provider";
 import type { Project } from "@/features/projects/types";
 import { DailyProjectCard } from "./daily-project-card";
@@ -65,15 +63,7 @@ export function DailyRecommendations({ projects, date, today, backendUnavailable
   }
 
   return <>
-    <header className="header-wrap"><div className="header shell">
-      <Link className="brand" href="/daily" prefetch={false} aria-label="GitDaily 首页"><BrandMark /></Link>
-      <div className="header-right"><nav className="nav" aria-label="主导航">
-        <Link className="nav-button active" href="/daily" aria-current="page">每日推荐</Link>
-        <Link className="nav-button" href="/search">搜索</Link>
-        <Link className="nav-button" href="/trending">Trending</Link>
-        <Link className="nav-button" href="/saved" prefetch={false}>收藏 <span className="saved-count" hidden={!saved.size}>{saved.size}</span></Link>
-      </nav><AuthMenu /><HeaderUtilities /></div>
-    </div></header>
+    <SiteHeader active="daily" />
     <main className="shell daily-page">
       <section className="hero daily-hero fade-in">
         <h1>{recommendationTitle}</h1>

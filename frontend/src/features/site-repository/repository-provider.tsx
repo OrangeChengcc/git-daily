@@ -1,9 +1,7 @@
 "use client";
 
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
-import type { components } from "@/lib/api/generated";
-
-type SiteRepository = components["schemas"]["SiteRepository"];
+import { getSiteRepository } from "./api";
 
 type RepositoryState = {
   stars: number | null;
@@ -27,16 +25,7 @@ export function RepositoryProvider({ children }: { children: ReactNode }) {
       const request = ++revision;
       let delay = 10 * 60_000;
       try {
-        const response = await fetch("/api/v1/site/repository", {
-          cache: "no-store",
-          signal: AbortSignal.any([controller.signal, AbortSignal.timeout(8000)]),
-        });
-        if (!response.ok) throw new Error("Repository unavailable");
-        const payload: SiteRepository = await response.json();
-        if (!payload || payload.repository !== "OrangeChengcc/git-daily" ||
-            !Number.isSafeInteger(payload.stars) || payload.stars < 0 || typeof payload.unavailable !== "boolean") {
-          throw new Error("Invalid repository response");
-        }
+        const payload = await getSiteRepository(controller.signal);
         if (!controller.signal.aborted && request === revision) setState({ stars: payload.stars, unavailable: payload.unavailable });
         if (payload.unavailable) delay = 60_000;
       } catch {

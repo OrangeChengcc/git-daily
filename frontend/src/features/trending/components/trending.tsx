@@ -1,13 +1,11 @@
 "use client";
 
 import Link from "next/link";
-import { BrandMark } from "@/components/ui/brand-mark";
+import { SiteHeader } from "@/components/layout/site-header";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { Icon } from "@/components/ui/icon";
-import { HeaderUtilities } from "@/components/ui/header-utilities";
 import { SiteFooter } from "@/components/ui/site-footer";
-import { AuthMenu } from "@/features/auth/components/auth-menu";
 import { useFavorites } from "@/features/favorites/favorites-provider";
 import { ProjectCard } from "@/features/projects/components/project-card";
 import type { Top100Data, TrendingData } from "../api";
@@ -75,15 +73,7 @@ export function Trending(props: TrendingProps) {
   }
 
   return <>
-    <header className="header-wrap"><div className="header shell">
-      <Link className="brand" href="/daily" prefetch={false} aria-label="GitDaily 首页"><BrandMark /></Link>
-      <div className="header-right"><nav className="nav" aria-label="主导航">
-        <Link className="nav-button" href="/daily">每日推荐</Link>
-        <Link className="nav-button" href="/search">搜索</Link>
-        <Link className="nav-button active" href="/trending" aria-current="page">Trending</Link>
-        <Link className="nav-button" href="/saved" prefetch={false}>收藏 <span className="saved-count" hidden={!saved.size}>{saved.size}</span></Link>
-      </nav><AuthMenu /><HeaderUtilities /></div>
-    </div></header>
+    <SiteHeader active="trending" />
     <main className="shell trending-page">
       <section className="hero trending-hero fade-in">
         <h1>{top100 ? "GitHub Top100" : "Github Trending"}</h1>

@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -33,23 +34,28 @@ type summary struct {
 	Discovered int       `json:"discovered"`
 	Inserted   int       `json:"inserted"`
 	Updated    int       `json:"updated"`
+	Skipped    int       `json:"skipped"`
 	Failed     []string  `json:"failed"`
 	FinishedAt time.Time `json:"finished_at"`
 }
 
 func run() error {
-	limit := flag.Int("limit", 1000, "maximum repositories, up to GitHub's 1000-result search limit")
+	limit := flag.Int("limit", 1000, "maximum repositories (1-10000); larger selections split searches by stars")
 	query := flag.String("query", "stars:>=10000 fork:false is:public", "GitHub repository search, sorted by stars descending")
 	checkpoint := flag.String("checkpoint", ".local/import-high-stars", "resumable search and selected metadata directory")
+	skipExisting := flag.Bool("skip-existing", false, "reuse existing complete metadata without requesting repository details")
 	workers := flag.Int("workers", 2, "concurrent detail fetches (1-4)")
 	interval := flag.Duration("request-interval", 300*time.Millisecond, "minimum interval between GitHub requests")
 	flag.Parse()
-	if *limit < 1 || *limit > 1000 || *workers < 1 || *workers > 4 || *interval < 250*time.Millisecond {
+	if *limit < 1 || *limit > 10000 || *workers < 1 || *workers > 4 || *interval < 250*time.Millisecond {
 		return fmt.Errorf("invalid limit, workers or request interval")
+	}
+	if err := validateLargeSearchQuery(*query, *limit); err != nil {
+		return err
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	ctx, cancel := context.WithTimeout(ctx, 30*time.Minute)
+	ctx, cancel := context.WithTimeout(ctx, 90*time.Minute)
 	defer cancel()
 	cfg, err := config.Load()
 	if err != nil {
@@ -90,40 +96,69 @@ func run() error {
 	client := github.NewClient(cfg.GitHubAPIURL, cfg.GitHubToken)
 	pace := time.NewTicker(*interval)
 	defer pace.Stop()
+	searchPace := time.NewTicker(4 * time.Second)
+	defer searchPace.Stop()
 	var discovered []github.Repository
-	seen := make(map[int64]bool)
-	for page := 1; page <= 10 && len(discovered) < *limit; page++ {
-		path := filepath.Join(*checkpoint, fmt.Sprintf("search-page-%02d.json", page))
-		var result github.SearchResult
-		if err := readJSON(path, &result); err != nil {
-			if !os.IsNotExist(err) {
-				return err
+	selectionFile := filepath.Join(*checkpoint, fmt.Sprintf("selection-%d.json", *limit))
+	if err := readJSON(selectionFile, &discovered); os.IsNotExist(err) {
+		discovered, err = discoverRepositories(ctx, *query, *limit, func(ctx context.Context, q string, page int) (github.SearchResult, error) {
+			key := fmt.Sprintf("%x", sha256.Sum256([]byte(fmt.Sprintf("%s/page/%d", q, page))))
+			path := filepath.Join(*checkpoint, "search-"+key+".json")
+			var response github.SearchResult
+			if err := readJSON(path, &response); err == nil {
+				return response, nil
+			} else if !os.IsNotExist(err) {
+				return response, err
 			}
-			result, err = retry(ctx, pace.C, func() (github.SearchResult, error) { return client.SearchRepositories(ctx, *query, page) })
+			slog.Info("fetch repository search page", "query", q, "page", page)
+			response, err := retry(ctx, searchPace.C, func() (github.SearchResult, error) { return client.SearchRepositories(ctx, q, page) })
 			if err != nil {
+				return response, err
+			}
+			return response, writeJSON(path, response)
+		})
+		if err != nil {
+			return err
+		}
+		if len(discovered) != *limit {
+			return fmt.Errorf("expected %d repositories, discovered %d", *limit, len(discovered))
+		}
+		if err := writeJSON(selectionFile, discovered); err != nil {
+			return err
+		}
+	} else if err != nil {
+		return err
+	}
+	if len(discovered) != *limit {
+		return fmt.Errorf("cached selection has %d entries, expected %d", len(discovered), *limit)
+	}
+	selectionIDs := map[int64]bool{}
+	for _, repo := range discovered {
+		if repo.ID <= 0 || selectionIDs[repo.ID] || repo.Stars == nil {
+			return fmt.Errorf("invalid or duplicate repository in selection")
+		}
+		selectionIDs[repo.ID] = true
+	}
+	existing := map[int64]bool{}
+	if *skipExisting {
+		rows, err := pool.Query(ctx, "SELECT github_id FROM projects WHERE github_id IS NOT NULL AND synced_at IS NOT NULL AND stars IS NOT NULL AND subscribers_count IS NOT NULL AND NOT sync_failed")
+		if err != nil {
+			return err
+		}
+		for rows.Next() {
+			var id int64
+			if err := rows.Scan(&id); err != nil {
+				rows.Close()
 				return err
 			}
-			if err := writeJSON(path, result); err != nil {
-				return err
-			}
+			existing[id] = true
 		}
-		if result.Incomplete {
-			return fmt.Errorf("incomplete cached search page %d", page)
-		}
-		for _, repo := range result.Items {
-			if repo.ID <= 0 || repo.FullName == "" {
-				return fmt.Errorf("invalid cached search repository")
-			}
-			if !seen[repo.ID] && len(discovered) < *limit {
-				seen[repo.ID] = true
-				discovered = append(discovered, repo)
-			}
-		}
-		slog.Info("repository search page ready", "page", page, "unique_repositories", len(discovered))
-		if len(result.Items) < 100 {
-			break
+		rows.Close()
+		if err := rows.Err(); err != nil {
+			return err
 		}
 	}
+
 	redis := redisplatform.NewClient(cfg.RedisAddr, cfg.RedisPassword)
 	defer redis.Close()
 	cache := projects.NewCache(redis, cfg.CacheTTL)
@@ -138,6 +173,7 @@ func run() error {
 	type result struct {
 		path     string
 		inserted bool
+		skipped  bool
 		err      error
 	}
 	jobs := make(chan github.Repository)
@@ -146,11 +182,15 @@ func run() error {
 	for range *workers {
 		group.Go(func() {
 			for candidate := range jobs {
+				if existing[candidate.ID] {
+					results <- result{path: candidate.FullName, skipped: true}
+					continue
+				}
 				file := filepath.Join(*checkpoint, "details", fmt.Sprintf("%d.json", candidate.ID))
 				var repo github.Repository
 				err := readJSON(file, &repo)
 				if os.IsNotExist(err) {
-					repo, err = retry(ctx, pace.C, func() (github.Repository, error) { return client.GetRepository(ctx, candidate.FullName) })
+					repo, err = retry(ctx, pace.C, func() (github.Repository, error) { return client.GetRepositoryByID(ctx, candidate.ID) })
 					if err == nil {
 						err = writeJSON(file, repo)
 					}
@@ -184,13 +224,15 @@ func run() error {
 		if result.err != nil {
 			report.Failed = append(report.Failed, result.path)
 			slog.Warn("repository import failed", "repository", result.path, "error", result.err)
+		} else if result.skipped {
+			report.Skipped++
 		} else if result.inserted {
 			report.Inserted++
 		} else {
 			report.Updated++
 		}
 		if completed%25 == 0 || completed == len(discovered) {
-			slog.Info("repository import progress", "completed", completed, "total", len(discovered), "inserted", report.Inserted, "updated", report.Updated, "failed", len(report.Failed))
+			slog.Info("repository import progress", "completed", completed, "total", len(discovered), "inserted", report.Inserted, "updated", report.Updated, "skipped", report.Skipped, "failed", len(report.Failed))
 			if err := cache.Invalidate(ctx); err != nil && ctx.Err() == nil {
 				slog.Warn("project cache invalidation failed")
 			}
@@ -206,7 +248,7 @@ func run() error {
 	if len(report.Failed) > 0 {
 		return fmt.Errorf("%d repositories failed; rerun with the same checkpoint to retry", len(report.Failed))
 	}
-	slog.Info("repository import finished", "discovered", report.Discovered, "inserted", report.Inserted, "updated", report.Updated)
+	slog.Info("repository import finished", "discovered", report.Discovered, "inserted", report.Inserted, "updated", report.Updated, "skipped", report.Skipped)
 	return nil
 }
 
@@ -228,7 +270,7 @@ func retry[T any](ctx context.Context, pace <-chan time.Time, call func() (T, er
 		delay := time.Duration(1<<attempt) * time.Second
 		var limited *github.RateLimitError
 		if errors.As(err, &limited) {
-			delay = max(delay, time.Until(limited.RetryAt))
+			delay = max(delay, time.Until(limited.RetryAt), time.Duration(1<<attempt)*time.Minute)
 			slog.Warn("GitHub rate limit; waiting before retry", "delay", delay.Round(time.Second))
 		}
 		timer := time.NewTimer(delay)

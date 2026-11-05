@@ -2,7 +2,7 @@ import { useState, type CSSProperties } from "react";
 import Link from "next/link";
 import { Icon } from "@/components/ui/icon";
 import type { Project } from "@/features/projects/types";
-import { projectDetailHref } from "@/features/projects/links";
+import { projectDetailHref, safeHttps } from "@/features/projects/links";
 
 const compactNumber = new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 });
 
@@ -14,6 +14,8 @@ export function DailyProjectCard({ project, className, inactive = false, onAnima
 }) {
   const [avatarFailed, setAvatarFailed] = useState(false);
   const path = project.fullName || project.id;
+  const repositoryURL = safeHttps(project.htmlUrl, "github.com") || `https://github.com/${path}`;
+  const homepage = safeHttps(project.homepage);
   const summary = project.description.trim();
   const githubDescription = project.githubDescription?.trim();
   let avatar: string | undefined;
@@ -35,7 +37,7 @@ export function DailyProjectCard({ project, className, inactive = false, onAnima
         {avatar && !avatarFailed && <img src={avatar} alt="" width="42" height="42" referrerPolicy="no-referrer" draggable={false} onError={() => setAvatarFailed(true)} />}
       </Link>
     </div>
-    <h2 className="daily-card-title"><Link href={projectDetailHref(path)} prefetch={false}>{project.displayName}</Link></h2>
+    <h2 className="daily-card-title"><a href={repositoryURL} target="_blank" rel="noopener noreferrer" aria-label={`在 GitHub 打开 ${project.displayName}`}>{project.displayName}</a></h2>
     <p className="daily-summary" title={summary || undefined}>{summary || "暂无项目简介"}</p>
     {githubDescription && githubDescription !== summary && <p className="daily-description">{githubDescription}</p>}
     <div className="daily-topics" aria-label="项目标签">
@@ -46,7 +48,7 @@ export function DailyProjectCard({ project, className, inactive = false, onAnima
         <span>{project.language}</span>
         <span aria-label={project.stars === null ? "Star 数据不可用" : `${project.stars.toLocaleString()} Star`}><Icon name="star" />{project.stars === null ? "—" : compactNumber.format(project.stars)}</span>
       </div>
-      <a href={`https://github.com/${path}`} target="_blank" rel="noopener noreferrer" aria-label={`在 GitHub 打开 ${project.displayName}`}>GitHub<Icon name="arrow" /></a>
+      {homepage && <a href={homepage} target="_blank" rel="noopener noreferrer" aria-label={`访问 ${project.displayName} 官网`}>官网<Icon name="arrow" /></a>}
     </div>
   </article>;
 }

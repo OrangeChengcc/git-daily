@@ -3,6 +3,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { Icon } from "@/components/ui/icon";
 import { useAuth } from "@/features/auth/auth-provider";
+import { githubLoginUrl } from "@/features/auth/api";
 import { useRepositoryStar } from "./star-provider";
 
 export function RepositoryStar({ count, label }: { count: number | null; label: string }) {
@@ -56,8 +57,8 @@ export function RepositoryStar({ count, label }: { count: number | null; label: 
   }, [open]);
 
   function login(reauthorize = false) {
-    const returnTo = encodeURIComponent(window.location.pathname + window.location.search);
-    window.location.assign(reauthorize ? `/api/auth/github?return_to=${returnTo}` : `/login?return_to=${returnTo}`);
+    const returnTo = window.location.pathname + window.location.search;
+    window.location.assign(reauthorize ? githubLoginUrl(returnTo) : `/login?return_to=${encodeURIComponent(returnTo)}`);
   }
 
   async function star() {

@@ -2,7 +2,7 @@ import { useId, useState, type CSSProperties } from "react";
 import Link from "next/link";
 import { Icon } from "@/components/ui/icon";
 import type { Project } from "@/features/projects/types";
-import { projectDetailHref } from "@/features/projects/links";
+import { projectDetailHref, safeHttps } from "@/features/projects/links";
 
 interface ProjectCardProps {
   project: Project;
@@ -38,12 +38,6 @@ function pushAge(value: string | undefined, now: number) {
   if (elapsed < year) return { label: `${Math.floor(elapsed / month)}mo`, tone: "stale" as const };
   return { label: `${Math.floor(elapsed / year)}y`, tone: "stale" as const };
 }
-function safeHttps(value?: string | null, hostname?: string) {
-  try {
-    const url = new URL(value || "");
-    return url.protocol === "https:" && (!hostname || url.hostname === hostname) ? url.href : undefined;
-  } catch { return undefined; }
-}
 
 export function ProjectCard({ project, now, saved, onToggleSaved, growth, rank }: ProjectCardProps) {
   const [expanded, setExpanded] = useState(false);
@@ -66,9 +60,9 @@ export function ProjectCard({ project, now, saved, onToggleSaved, growth, rank }
           {avatar && !avatarFailed && <img src={avatar} alt="" width="42" height="42" loading="lazy" referrerPolicy="no-referrer" onError={() => setAvatarFailed(true)} />}
         </Link>
         <div className="project-main">
-          <Link className="project-name" href={projectDetailHref(repositoryPath)} prefetch={false} aria-label={`查看 ${project.displayName} 项目详情`}>
+          <a className="project-name" href={repositoryURL} target="_blank" rel="noopener noreferrer" aria-label={`在 GitHub 打开 ${project.displayName}`}>
             {project.displayName}<Icon name="arrow" />
-          </Link>
+          </a>
           <p className="project-description">{project.description}</p>
         </div>
         <div className="project-stats">
@@ -99,7 +93,7 @@ export function ProjectCard({ project, now, saved, onToggleSaved, growth, rank }
             <div><dt>未关闭 Issue / PR</dt><dd>{project.openIssues?.toLocaleString("en-US") ?? "—"}</dd></div>
           </dl>
           {!!project.topics?.length && <div className="detail-topics">{project.topics.map(topic => <span className="topic" key={topic}>{topic}</span>)}</div>}
-          <div className="detail-links"><a href={repositoryURL} target="_blank" rel="noopener noreferrer">GitHub</a>{homepage && <a href={homepage} target="_blank" rel="noopener noreferrer">官网</a>}{project.archived && <span>已归档</span>}<span className="detail-updated">更新于 {dateLabel(project.updatedAt)}</span></div>
+          <div className="detail-links">{homepage && <a href={homepage} target="_blank" rel="noopener noreferrer">官网</a>}{project.archived && <span>已归档</span>}<span className="detail-updated">更新于 {dateLabel(project.updatedAt)}</span></div>
         </> : <p className="detail-description">GitHub 数据暂时无法获取，请稍后刷新。</p>}
       </section>
     </article>

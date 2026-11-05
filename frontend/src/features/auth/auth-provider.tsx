@@ -1,9 +1,8 @@
 "use client";
 
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
-import type { components } from "@/lib/api/generated";
+import { getAuth, logoutSession, type AuthResponse } from "./api";
 
-type AuthResponse = components["schemas"]["AuthResponse"];
 type AuthState = AuthResponse & {
   loading: boolean;
   busy: boolean;
@@ -24,14 +23,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const refresh = useCallback(async () => {
     const request = ++revision.current;
     try {
-      const response = await fetch("/api/auth/me", { cache: "no-store", signal: AbortSignal.timeout(8000) });
-      if (!response.ok) throw new Error("Authentication unavailable");
-      const data: AuthResponse = await response.json();
-      if (typeof data.loginEnabled !== "boolean" || (data.user !== null &&
-          (!data.user || typeof data.user.id !== "string" || typeof data.user.githubLogin !== "string" ||
-            !Number.isSafeInteger(data.user.registrationNumber) || data.user.registrationNumber < 1))) {
-        throw new Error("Invalid authentication response");
-      }
+      const data = await getAuth();
       if (request === revision.current) {
         setAuth(data);
         setError("");
@@ -58,8 +50,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setBusy(true);
     setError("");
     try {
-      const response = await fetch("/api/auth/logout", { method: "POST", signal: AbortSignal.timeout(8000) });
-      if (!response.ok) throw new Error("Logout failed");
+      await logoutSession();
       setAuth((current) => ({ ...current, user: null }));
     } catch {
       setError("退出失败，请重试。");

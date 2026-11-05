@@ -292,3 +292,31 @@ func TestStructuredRateLimit(t *testing.T) {
 		t.Fatal("must expose a retry time to bulk import and sync", err)
 	}
 }
+
+func TestHeaderlessSecondaryRateLimit(t *testing.T) {
+	for _, tc := range []struct {
+		message string
+		limited bool
+	}{
+		{"You have exceeded a secondary rate limit. Please wait a few minutes.", true},
+		{"API rate limit exceeded for user", true},
+		{"Resource not accessible by personal access token", false},
+	} {
+		t.Run(tc.message, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("X-RateLimit-Remaining", "29")
+				w.WriteHeader(http.StatusForbidden)
+				_ = json.NewEncoder(w).Encode(map[string]string{"message": tc.message})
+			}))
+			defer server.Close()
+			_, err := NewClient(server.URL, "").GetRepository(context.Background(), "owner/repo")
+			var limited *RateLimitError
+			if errors.As(err, &limited) != tc.limited {
+				t.Fatal("wrong 403 classification", err)
+			}
+			if tc.limited && time.Until(limited.RetryAt) < 2*time.Minute {
+				t.Fatal("secondary limits need a cooling period")
+			}
+		})
+	}
+}

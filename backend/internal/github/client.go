@@ -271,6 +271,18 @@ func (c *Client) getJSONVersion(ctx context.Context, path string, result any, ma
 		}
 		return &RateLimitError{RetryAt: retryAt}
 	}
+	// GitHub secondary limits can return 403 without Retry-After and with
+	// primary quota still available. A permissions 403 remains a normal error.
+	if response.StatusCode == http.StatusForbidden {
+		var payload struct {
+			Message string `json:"message"`
+		}
+		_ = json.NewDecoder(io.LimitReader(response.Body, 64<<10)).Decode(&payload)
+		message := strings.ToLower(payload.Message)
+		if strings.Contains(message, "secondary rate limit") || strings.Contains(message, "abuse detection") || strings.Contains(message, "api rate limit exceeded") {
+			return &RateLimitError{RetryAt: time.Now().Add(3 * time.Minute)}
+		}
+	}
 	if response.StatusCode != http.StatusOK {
 		return &httpStatusError{code: response.StatusCode, location: response.Header.Get("Location")}
 	}

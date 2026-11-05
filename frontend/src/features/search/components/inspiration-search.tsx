@@ -1,46 +1,47 @@
 "use client";
 
 import Link from "next/link";
-import { BrandMark } from "@/components/ui/brand-mark";
+import { SiteHeader } from "@/components/layout/site-header";
 import { useSearchParams } from "next/navigation";
-import { useEffect, useRef, useState, type CSSProperties, type FormEvent } from "react";
+import { Suspense, useEffect, useRef, useState, type CSSProperties, type FormEvent } from "react";
 import { Icon } from "@/components/ui/icon";
-import { HeaderUtilities } from "@/components/ui/header-utilities";
 import { SiteFooter } from "@/components/ui/site-footer";
-import { AuthMenu } from "@/features/auth/components/auth-menu";
 import { useFavorites } from "@/features/favorites/favorites-provider";
-import { useRecommendations } from "@/features/recommendations/recommendations-provider";
+import { ProjectCard } from "@/features/projects/components/project-card";
 import { projectPresentation } from "@/features/projects/presentation";
-import { projectDetailHref } from "@/features/projects/links";
+import type { Project } from "@/features/projects/types";
 import { inspirationPositions } from "../data";
-import { searchProjects, type SearchResponse, type SearchInspiration } from "../api";
+import { useProjectSearch, useSearchInspirations } from "../use-project-search";
 
-export function InspirationSearch({ inspirations = [] }: { inspirations?: SearchInspiration[] }) {
+// Only URL synchronization waits for router state; the search form renders immediately.
+function SearchQuerySync({ onChange }: { onChange: (query: string) => void }) {
   const params = useSearchParams();
   const submitted = (params.get("q") ?? "").trim().slice(0, 120);
+  useEffect(() => { onChange(submitted); }, [submitted, onChange]);
+  return null;
+}
+
+export function InspirationSearch() {
+  const [submitted, setSubmitted] = useState("");
+  const inspirations = useSearchInspirations();
   const [query, setQuery] = useState(submitted);
   const inputRef = useRef<HTMLInputElement>(null);
-  const { saved } = useFavorites();
-  const { counts: recommendationCounts } = useRecommendations();
-  const savedCount = saved.size;
-  const [attempt, setAttempt] = useState(0);
-  const [state, setState] = useState<{ query: string; loading: boolean; data?: SearchResponse; error?: string }>({ query: "", loading: false });
-  const loading = !!submitted && (state.query !== submitted || state.loading);
-  const results = state.query === submitted && !loading ? state.data?.projects ?? [] : [];
-  const error = state.query === submitted ? state.error : undefined;
-
+  const { saved, toggle } = useFavorites();
+  const [now, setNow] = useState(() => Date.now());
+  const { loading, data, error, retry } = useProjectSearch(submitted);
+  const results = data?.projects ?? [];
+  const projectCards = results.map((project): Project => ({
+    ...project,
+    ...projectPresentation(project.id, project.githubName, project.fullName),
+  }));
   useEffect(() => {
-    if (!submitted) { setState({ query: "", loading: false }); return; }
-    const controller = new AbortController();
-    let cancelled = false;
-    const timer = window.setTimeout(() => controller.abort(), 12000);
-    setState({ query: submitted, loading: true });
-    searchProjects(submitted, controller.signal)
-      .then(data => { if (!cancelled) setState({ query: submitted, loading: false, data }); })
-      .catch(() => { if (!cancelled) setState({ query: submitted, loading: false, error: "搜索暂时不可用，请稍后重试。" }); })
-      .finally(() => window.clearTimeout(timer));
-    return () => { cancelled = true; controller.abort(); window.clearTimeout(timer); };
-  }, [submitted, attempt]);
+    const timer = window.setInterval(() => setNow(Date.now()), 60_000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  async function toggleSaved(id: string) {
+    await toggle(id);
+  }
 
   useEffect(() => { setQuery(submitted); }, [submitted]);
 
@@ -63,7 +64,7 @@ export function InspirationSearch({ inspirations = [] }: { inspirations?: Search
   function search(value: string) {
     const next = value.trim().slice(0, 120);
     setQuery(next);
-    if (next === submitted && next) setAttempt(value => value + 1);
+    if (next === submitted && next) retry();
     const url = new URL(window.location.href);
     if (next) url.searchParams.set("q", next); else url.searchParams.delete("q");
     if (url.href !== window.location.href) window.history.pushState(null, "", url.href);
@@ -80,15 +81,8 @@ export function InspirationSearch({ inspirations = [] }: { inspirations?: Search
   }
 
   return <>
-    <header className="header-wrap"><div className="header shell">
-      <Link className="brand" href="/daily" prefetch={false} aria-label="GitDaily 首页"><BrandMark /></Link>
-      <div className="header-right"><nav className="nav" aria-label="主导航">
-        <Link className="nav-button" href="/daily" prefetch={false}>每日推荐</Link>
-        <Link className="nav-button active" href="/search" aria-current="page">搜索</Link>
-        <Link className="nav-button" href="/trending" prefetch={false}>Trending</Link>
-        <Link className="nav-button" href="/saved" prefetch={false}>收藏 <span className="saved-count" hidden={!savedCount}>{savedCount}</span></Link>
-      </nav><AuthMenu /><HeaderUtilities /></div>
-    </div></header>
+    <Suspense fallback={null}><SearchQuerySync onChange={setSubmitted} /></Suspense>
+    <SiteHeader active="search" prefetch={false} />
     <main className={`inspiration-page${submitted ? " has-results" : ""}`}>
       <section className="search-stage" aria-label="搜索与灵感">
         <div className="inspiration-center fade-in">
@@ -120,15 +114,9 @@ export function InspirationSearch({ inspirations = [] }: { inspirations?: Search
       </section>
       {submitted && <section className="shell inspiration-results" aria-label="搜索结果" aria-busy={loading}>
         <div className="inspiration-results-heading"><h2>关于「{submitted}」</h2><span role="status">{loading ? "正在搜索…" : error ? "搜索失败" : `${results.length} 个相关项目`}</span></div>
-        {!loading && !error && state.data?.degraded && <p className="inspiration-demo-note" role="status">语义搜索暂时不可用，当前展示关键词匹配结果。</p>}
-        {loading ? <p role="status">正在寻找相关的开源项目…</p> : error ? <div className="empty inspiration-empty"><p role="alert">{error}</p><button type="button" onClick={() => setAttempt(value => value + 1)}>重新搜索</button></div> : <>
-        {results.length ? <div className="project-list">{results.map(project => {
-          const presentation = projectPresentation(project.id, project.githubName, project.fullName);
-          return <article className="project inspiration-result" key={project.id} style={{ "--repo-bg": presentation.background, "--repo-fg": presentation.foreground } as CSSProperties}>
-            <Link className="repo-icon" href={projectDetailHref(project.id)} prefetch={false} aria-label={`查看 ${presentation.displayName} 项目详情`}>{presentation.letter}</Link>
-            <div className="project-main"><Link className="project-name" href={projectDetailHref(project.id)} prefetch={false}>{presentation.displayName}<Icon name="arrow" /></Link><p className="inspiration-result-owner">{project.id}</p><p className="inspiration-result-description">{project.description}</p><div className="project-meta"><span>{project.language}</span>{project.topics.map(topic => <span key={topic}>{topic}</span>)}{recommendationCounts[project.id] ? <span className="inspiration-result-recommendations">推荐 {recommendationCounts[project.id]}</span> : null}</div></div>
-          </article>;
-        })}</div> : <div className="empty inspiration-empty"><div className="empty-icon"><Icon name="search" /></div><h2>还没有找到相关项目</h2><p>换个关键词，或更具体地描述你想完成的事情。</p><button type="button" onClick={() => useInspiration("AI")}>探索 AI 项目</button></div>}
+        {!loading && !error && data?.degraded && <p className="inspiration-demo-note" role="status">语义搜索暂时不可用，当前展示关键词匹配结果。</p>}
+        {loading ? <p role="status">正在寻找相关的开源项目…</p> : error ? <div className="empty inspiration-empty"><p role="alert">{error}</p><button type="button" onClick={() => retry()}>重新搜索</button></div> : <>
+        {projectCards.length ? <div className="project-list search-project-list">{projectCards.map(project => <ProjectCard key={project.id} project={project} now={now} saved={saved.has(project.id)} onToggleSaved={toggleSaved} />)}</div> : <div className="empty inspiration-empty"><div className="empty-icon"><Icon name="search" /></div><h2>还没有找到相关项目</h2><p>换个关键词，或更具体地描述你想完成的事情。</p><button type="button" onClick={() => useInspiration("AI")}>探索 AI 项目</button></div>}
         </>}
       </section>}
     </main>

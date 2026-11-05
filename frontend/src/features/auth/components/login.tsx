@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Icon } from "@/components/ui/icon";
 import { useAuth } from "../auth-provider";
+import { githubLoginUrl } from "../api";
 
 const messages: Record<string, string> = {
   unavailable: "登录服务暂时不可用，请稍后重试。",
@@ -30,7 +31,7 @@ export function Login() {
       {loading ? <p className="login-hint" role="status">正在获取登录状态…</p> : user ?
         <Link className="login-primary" href="/daily">返回首页</Link> : error ?
         <button className="login-primary" type="button" onClick={() => void refresh()}>重试</button> : loginEnabled ?
-        <a className="login-primary" href={`/api/auth/github?return_to=${encodeURIComponent(returnTo)}`}><Icon name="github" />使用 GitHub 登录</a> :
+        <a className="login-primary" href={githubLoginUrl(returnTo)}><Icon name="github" />使用 GitHub 登录</a> :
         <p className="login-hint" role="status">登录暂未开放，请稍后再来。</p>}
       {!user && <div className="login-consent" role="note">
         <strong>GitHub 授权说明</strong>

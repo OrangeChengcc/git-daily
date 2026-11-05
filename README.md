@@ -161,7 +161,7 @@ go run ./cmd/import-projects -limit 1000 -checkpoint .local/import-high-stars-ne
 
 同步失败时只更新失败状态与尝试时间，保留上次成功的元数据。Redis 故障时查询回退 PostgreSQL。项目缓存使用版本化 key 避免并发请求回填已失效的数据，失效失败时由 TTL 限制旧数据存活时间。多实例同步通过 PostgreSQL advisory lock 互斥。
 
-资料同步批次上限为 10 分钟，优先首次获取，再按到期时间处理；失败自动退避。明确 GitHub 限流时持久化恢复时间并暂停后台 API 同步，不批量标记其他项目失败；已知仓库按 GitHub 数字 ID 获取，改名后保留应用 id。批量导入命令的运行上限仍为 30 分钟。
+资料同步批次上限为 10 分钟，优先首次获取，再按到期时间处理；失败自动退避。明确 GitHub 限流时持久化恢复时间并暂停后台 API 同步，不批量标记其他项目失败；已知仓库按 GitHub 数字 ID 获取，改名后保留应用 id。批量导入命令的运行上限为 90 分钟。
 
 项目查询与 GitHub 元数据同步分开执行，收藏同步单独读取用户授权的 GitHub Star 列表。前端保留本地搜索、标签筛选、图标、配色和主题；收藏使用稳定项目标识，按 GitHub starred_at 排序，写回由独立 Star 服务处理。
 
@@ -218,3 +218,6 @@ docker build -f deploy/backend.Dockerfile -t gitdaily-api backend
 ## 混合搜索
 
 搜索页已接入真实项目的关键词与语义混合检索。使用 PostgreSQL pgvector 和 SiliconFlow `Qwen/Qwen3-Embedding-4B`（1024 维），配置后运行 `make db-migrate`、`make index-search` 并启动后端；后续内容变化每分钟自动增量索引。模型密钥仅配置在后端，详见 [混合搜索开发与部署](docs/hybrid-search.md)。
+
+
+全站 Star 前 3000 项可执行 `cd backend && go run ./cmd/import-projects -limit 3000 -query 'is:public fork:true' -skip-existing -checkpoint .local/import-top3000`。程序自动按 Star 区间拆分 GitHub 搜索上限，使用数字 ID 去重，已有完整项目跳过，保留原有业务数据；详见 [导入说明](backend/internal/projects/README.md)。

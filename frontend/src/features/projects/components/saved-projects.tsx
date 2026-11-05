@@ -2,11 +2,9 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { BrandMark } from "@/components/ui/brand-mark";
+import { SiteHeader } from "@/components/layout/site-header";
 import { Icon } from "@/components/ui/icon";
-import { HeaderUtilities } from "@/components/ui/header-utilities";
 import { SiteFooter } from "@/components/ui/site-footer";
-import { AuthMenu } from "@/features/auth/components/auth-menu";
 import { useAuth } from "@/features/auth/auth-provider";
 import { useFavorites } from "@/features/favorites/favorites-provider";
 import { ProjectCard } from "@/features/projects/components/project-card";
@@ -98,22 +96,7 @@ export function SavedProjects({ projects, backendUnavailable, renderedAt }: {
 
   return (
     <>
-      <header className="header-wrap">
-        <div className="header shell">
-          <Link className="brand" id="home-link" href="/daily" aria-label="GitDaily 首页"><BrandMark /></Link>
-          <div className="header-right">
-            <nav className="nav" aria-label="主导航">
-              <Link className="nav-button" href="/daily">每日推荐</Link>
-              <Link className="nav-button" href="/search">搜索</Link>
-              <Link className="nav-button" href="/trending">Trending</Link>
-              <button type="button" className="nav-button active" aria-current="page" onClick={resetFilters}>
-                收藏 <span className="saved-count" id="saved-count" hidden={!saved.size}>{saved.size}</span>
-              </button>
-            </nav>
-            <AuthMenu /><HeaderUtilities />
-          </div>
-        </div>
-      </header>
+      <SiteHeader active="saved" onResetSaved={resetFilters} />
       <main className="shell">
         <h1 className="sr-only">GitDaily · 我的收藏</h1>
         <section className="hero fade-in" aria-label="搜索收藏项目"><SearchBox query={query} onQueryChange={(value) => { setQuery(value); setPage(1); }} /></section>

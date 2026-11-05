@@ -1,6 +1,6 @@
 # GitDaily 仓库 Star 前端
 
-`repository-provider.tsx` 读取公开仓库 Star 总数。`repository-star.tsx` 提供导航栏悬浮操作，复用 AuthProvider 登录状态；鼠标、键盘聚焦与触屏均可展开，Escape、外部点击和移出后关闭。浮层与上方仓库按钮等宽，昵称和快乐值在窄宽度下分行。
+`repository-provider.tsx` 通过 `api.ts` 的 `getSiteRepository` 读取公开仓库 Star 总数；API 模块负责响应校验，Provider 负责共享状态、刷新计划和取消请求。`repository-star.tsx` 提供导航栏悬浮操作，复用 AuthProvider 登录状态；鼠标、键盘聚焦与触屏均可展开，Escape、外部点击和移出后关闭。浮层与上方仓库按钮等宽，昵称和快乐值在窄宽度下分行。
 
 `star-provider.tsx` 位于根布局的 AuthProvider 内，按当前用户创建独立的内存状态；`star-store.ts` 保存真实响应、5 分钟有效期和进行中的请求。缓存同时保存 true/false，站内切页复用结果与请求；首次展开或缓存过期后再次展开才查询，不启动后台轮询。Star 成功后立即更新共享状态，并刷新公开总数。退出或切换用户时丢弃旧缓存并取消请求，迟到的响应不会覆盖新账号；失败保持未知而不缓存为 false，429 的重试期限也跨页面共享。刷新整个文档后缓存重新建立。
 
