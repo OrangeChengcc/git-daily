@@ -14,6 +14,7 @@ import (
 
 	"gitdaily/api/internal/github"
 	redisplatform "gitdaily/api/internal/platform/redis"
+	"gitdaily/api/internal/testutil"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -146,7 +147,7 @@ func TestPostgresRedisIntegration(t *testing.T) {
 	}
 
 	if _, err := provider.Up(ctx); err != nil {
-		t.Fatal("move enrichments and tags:", err)
+		t.Fatal("migrate project content:", err)
 	}
 	if _, err := provider.Up(ctx); err != nil {
 		t.Fatal("repeat latest migration:", err)
@@ -170,7 +171,7 @@ func TestPostgresRedisIntegration(t *testing.T) {
 	if err := cache.Invalidate(ctx); err != nil {
 		t.Fatal(err)
 	}
-	store := NewRepository(pool)
+	store := NewRepository(testutil.GORM(t, pool))
 	calls := 0
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls++
@@ -196,7 +197,7 @@ func TestPostgresRedisIntegration(t *testing.T) {
 	defer upstream.Close()
 	service := NewService(store, github.NewClient(upstream.URL, ""), cache)
 	initial, err := service.List(ctx)
-	if err != nil || len(initial.Projects) != 2 || len(initial.Categories) != 4 || !initial.Unavailable || initial.Projects[0].Stars != nil {
+	if err != nil || len(initial.Projects) != 2 || !initial.Unavailable || initial.Projects[0].Stars != nil {
 		t.Fatalf("unexpected initial response: %+v, %v", initial, err)
 	}
 	if err := service.Sync(ctx); err != nil {
@@ -225,14 +226,14 @@ func TestPostgresRedisIntegration(t *testing.T) {
 	if err := json.Unmarshal(encoded, &fields); err != nil {
 		t.Fatal(err)
 	}
-	for _, ignored := range []string{"name", "position", "fallbackLanguage", "organization", "custom_properties", "size", "temp_clone_token"} {
+	for _, ignored := range []string{"tags", "category", "categories", "name", "position", "fallbackLanguage", "organization", "custom_properties", "size", "temp_clone_token"} {
 		if _, exists := fields[ignored]; exists {
 			t.Fatalf("API leaked excluded field %s", ignored)
 		}
 	}
 
 	// A subsequent transfer must recover failed status without changing the
-	// application ID, curated content, tags or existing favorites.
+	// application ID, curated content or existing favorites.
 	if _, err := pool.Exec(ctx, `WITH u AS (
 		INSERT INTO users(github_id, github_login, registration_number)
 		VALUES (999999,'migration-test',1) RETURNING id
@@ -253,7 +254,7 @@ func TestPostgresRedisIntegration(t *testing.T) {
 		t.Fatal("transfer must clear failed status and invalidate cached warning", synced, calls, err)
 	}
 	moved, err := store.GetProject(ctx, "transferred/upstream-name")
-	if err != nil || moved.ID != first.ID || moved.GitHubID == nil || *moved.GitHubID != 1 || moved.Description != first.Description || len(moved.Tags) != len(first.Tags) {
+	if err != nil || moved.ID != first.ID || moved.GitHubID == nil || *moved.GitHubID != 1 || moved.Description != first.Description {
 		t.Fatal("transfer must retain identity and application content", moved, err)
 	}
 	stable, err := store.GetProject(ctx, first.ID)
@@ -392,8 +393,7 @@ func TestPostgresRedisIntegration(t *testing.T) {
 	if err != nil || !inserted {
 		t.Fatal("new import must atomically insert full metadata", err)
 	}
-	if _, err := pool.Exec(ctx, `INSERT INTO project_enrichments(project_id,description) VALUES ('test/imported','AI 中文总结');
- INSERT INTO project_tags(project_id,tag_id) SELECT 'test/imported',id FROM tags WHERE name='AI'`); err != nil {
+	if _, err := pool.Exec(ctx, `INSERT INTO project_enrichments(project_id,description) VALUES ('test/imported','AI 中文总结')`); err != nil {
 		t.Fatal(err)
 	}
 	imported.FullName, imported.Name = "renamed/imported", "renamed"
@@ -401,10 +401,10 @@ func TestPostgresRedisIntegration(t *testing.T) {
 	if err != nil || inserted {
 		t.Fatal("GitHub numeric ID must deduplicate renamed repositories", err)
 	}
-	var savedID, savedDescription, savedCategory, savedPath string
+	var savedID, savedDescription, savedPath string
 	var savedStars int64
-	if err := pool.QueryRow(ctx, "SELECT id, description, tags[1], github_full_name, stars FROM project_catalog WHERE github_id=10001").Scan(&savedID, &savedDescription, &savedCategory, &savedPath, &savedStars); err != nil || savedID != "test/imported" || savedDescription != "AI 中文总结" || savedCategory != "AI" || savedPath != "renamed/imported" || savedStars != 1234 {
-		t.Fatal("reimport must preserve stable ID, Chinese summary and category while refreshing metadata", err)
+	if err := pool.QueryRow(ctx, "SELECT id, description, github_full_name, stars FROM project_catalog WHERE github_id=10001").Scan(&savedID, &savedDescription, &savedPath, &savedStars); err != nil || savedID != "test/imported" || savedDescription != "AI 中文总结" || savedPath != "renamed/imported" || savedStars != 1234 {
+		t.Fatal("reimport must preserve stable ID, Chinese summary while refreshing metadata", err)
 	}
 	imported.ID, imported.FullName = 10002, "test/imported"
 	if _, err := store.ImportRepository(ctx, imported); err == nil {

@@ -8,7 +8,7 @@ import (
 	"github.com/redis/go-redis/v9"
 )
 
-const officialTrendingPrefix = "gitdaily:trending:official:v2:"
+const officialTrendingPrefix = "gitdaily:trending:official:v3:"
 
 type RedisTrendingCache struct{ client *redis.Client }
 

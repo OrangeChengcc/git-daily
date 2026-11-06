@@ -2,6 +2,7 @@ package readme
 
 import (
 	"context"
+	"database/sql"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
@@ -14,10 +15,10 @@ import (
 	"time"
 
 	"gitdaily/api/internal/github"
-	db "gitdaily/api/internal/platform/postgres/sqlc"
 	"gitdaily/api/internal/projects"
+	"gitdaily/api/internal/testutil"
 
-	"github.com/go-chi/chi/v5"
+	"github.com/gin-gonic/gin"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/jackc/pgx/v5/stdlib"
@@ -87,7 +88,7 @@ func TestReadmeScheduleMigrationIntegration(t *testing.T) {
  FROM project_readme_sync_state WHERE project_id LIKE 'old/%'`).Scan(&count, &distinctHours, &valid); err != nil || count != 3000 || distinctHours < 160 || !valid {
 		t.Fatal("existing snapshots must be spread across seven days", count, distinctHours, valid, err)
 	}
-	state, err := db.New(pool).GetReadmeSyncState(ctx, "new/project")
+	state, err := newQueries(testutil.GORM(t, pool)).GetReadmeSyncState(ctx, "new/project")
 	if err != nil || state.Status != "pending" || state.LastCheckedAt.Valid || state.NextCheckAt.Time.After(time.Now()) {
 		t.Fatal(state, err)
 	}
@@ -157,12 +158,12 @@ func TestReadmeSyncHTTPIntegration(t *testing.T) {
 		_ = json.NewEncoder(w).Encode(map[string]string{"name": "README.md", "path": "docs/README.md", "sha": "blob", "encoding": "base64", "content": base64.StdEncoding.EncodeToString([]byte(content))})
 	}))
 	defer upstream.Close()
-	store := NewRepository(pool)
+	store := NewRepository(testutil.GORM(t, pool))
 	service := NewService(store, github.NewClient(upstream.URL, ""), nil)
 	service.Configure(2, 7*24*time.Hour)
 	now := time.Now().UTC().Add(time.Second)
 	service.now = func() time.Time { return now }
-	state := func(id string) db.ProjectReadmeSyncState {
+	state := func(id string) projectReadmeSyncStateRow {
 		t.Helper()
 		row, err := store.queries.GetReadmeSyncState(ctx, id)
 		if err != nil {
@@ -185,11 +186,11 @@ func TestReadmeSyncHTTPIntegration(t *testing.T) {
 			t.Fatal(row)
 		}
 	}
-	row, err := store.queries.GetProjectReadmeDetail(ctx, db.GetProjectReadmeDetailParams{ProjectID: "a/good", RendererVersion: rendererVersion})
+	row, err := store.queries.GetProjectReadmeDetail(ctx, getProjectReadmeDetailParams{ProjectID: "a/good", RendererVersion: rendererVersion})
 	if err != nil || !row.Html.Valid || strings.Contains(row.Html.String, "sponsor.png") || row.Content != content {
 		t.Fatal("raw content and filtered HTML", row, err)
 	}
-	media, err := store.ListMedia(ctx, "a/good")
+	media, err := store.listMediaRows(ctx, "a/good")
 	if err != nil || len(media) != 1 || !strings.Contains(media[0].Url, "diagram.png") {
 		t.Fatal(media, err)
 	}
@@ -227,7 +228,7 @@ func TestReadmeSyncHTTPIntegration(t *testing.T) {
 	if err := service.SyncReadmes(ctx); err != nil {
 		t.Fatal(err)
 	}
-	changed, _ := store.queries.GetProjectReadmeDetail(ctx, db.GetProjectReadmeDetailParams{ProjectID: "a/good", RendererVersion: rendererVersion})
+	changed, _ := store.queries.GetProjectReadmeDetail(ctx, getProjectReadmeDetailParams{ProjectID: "a/good", RendererVersion: rendererVersion})
 	if !strings.Contains(changed.Html.String, strings.Repeat("b", 40)+"/docs/diagram.png") {
 		t.Fatal("commit changes must refresh media links", changed)
 	}
@@ -240,10 +241,10 @@ func TestReadmeSyncHTTPIntegration(t *testing.T) {
 	if state("a/good").Status != "missing" {
 		t.Fatal("expected missing state")
 	}
-	if _, err := store.queries.GetProjectReadmeDetail(ctx, db.GetProjectReadmeDetailParams{ProjectID: "a/good", RendererVersion: rendererVersion}); err != pgx.ErrNoRows {
+	if _, err := store.queries.GetProjectReadmeDetail(ctx, getProjectReadmeDetailParams{ProjectID: "a/good", RendererVersion: rendererVersion}); err != sql.ErrNoRows {
 		t.Fatal("old snapshot must be hidden", err)
 	}
-	if media, err := store.ListMedia(ctx, "a/good"); err != nil || len(media) != 0 {
+	if media, err := store.listMediaRows(ctx, "a/good"); err != nil || len(media) != 0 {
 		t.Fatal("absent README must hide old media", media, err)
 	}
 	goodStatus.Store(500)
@@ -289,9 +290,9 @@ func TestReadmeSyncHTTPIntegration(t *testing.T) {
 		t.Fatal("successful retry must clear failure count", got)
 	}
 	// Public detail endpoint exposes absence separately from pending/error.
-	handler := NewHandler(NewService(store, nil, projects.NewRepository(pool)))
-	router := chi.NewRouter()
-	router.Get("/projects/{owner}/{repo}", handler.Detail)
+	handler := NewHandler(NewService(store, nil, projects.NewRepository(testutil.GORM(t, pool))))
+	router := gin.New()
+	router.GET("/projects/:owner/:repo", handler.Detail)
 	rec := httptest.NewRecorder()
 	router.ServeHTTP(rec, httptest.NewRequest("GET", "/projects/b/missing", nil))
 	var detail DetailResponse
@@ -309,7 +310,7 @@ func TestReadmeSyncLockAndInitializationIntegration(t *testing.T) {
 	if _, err := pool.Exec(ctx, `INSERT INTO projects(id) VALUES('owner/one'),('owner/two')`); err != nil {
 		t.Fatal(err)
 	}
-	store := NewRepository(pool)
+	store := NewRepository(testutil.GORM(t, pool))
 	reader := &readmeReader{readme: github.README{Content: "# Initial", CommitSHA: strings.Repeat("a", 40), Path: "README.md"}}
 	service := NewService(store, reader, nil)
 	service.Configure(1, 7*24*time.Hour)

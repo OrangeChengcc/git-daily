@@ -9,7 +9,6 @@ import (
 
 type Store interface {
 	ListProjects(context.Context) ([]ProjectRecord, error)
-	ListTags(context.Context) ([]string, error)
 	ListSyncCandidates(context.Context, time.Time, int32) ([]SyncCandidate, error)
 	SaveChecked(context.Context, string, github.Repository, time.Time, time.Time) (bool, error)
 	RecordSyncFailure(context.Context, string, time.Time, time.Time) (bool, error)

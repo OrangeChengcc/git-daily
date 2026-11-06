@@ -73,6 +73,10 @@ API_BASE_URL=http://127.0.0.1:18080 ../node_modules/.bin/next start --hostname 1
 
 ## 分层阅读入口
 
-`handler.go` 适配详情与媒体 HTTP；`service.go` 组织查询，`sync_service.go` 处理同步、初始化和重渲染用例，`scheduler.go` 决定启动及周期执行时机。`interfaces.go` 定义存储、项目读取与 GitHub 能力，`model.go` 与 `errors.go` 定义业务结果和错误。`repository.go` 负责 sqlc、事务、存储锁和行转换，Service 不接触生成查询或连接池。
+`handler.go` 适配详情与媒体 HTTP；`service.go` 组织查询，`sync_service.go` 处理同步、初始化和重渲染用例，`scheduler.go` 决定启动及周期执行时机。`interfaces.go` 定义存储、项目读取与 GitHub 能力，`model.go` 与 `errors.go` 定义业务结果和错误。`repository.go` 负责 GORM、事务、存储锁和行转换，Service 不接触 GORM 或连接池。
 
 统一格式见 [后端架构规范](../../../docs/backend-architecture.md)。
+
+## 模块内的模型与查询
+
+README、媒体、渲染和同步状态的私有行类型位于 `persistence_model.go`，SQL/GORM 查询位于 `queries.go`，业务结果与 HTTP 响应分别位于 `model.go`、`response.go`。

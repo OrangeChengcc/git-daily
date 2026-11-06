@@ -9,7 +9,7 @@ GitHub OAuth App 请求 `public_repo offline_access`，实现公开仓库 Star �
 - GET /api/auth/me：返回 {user, loginEnabled}；未登录或会话过期返回 user:null。Redis/数据库故障返回 503，不将故障误报为退出。
 - POST /api/auth/logout：Origin 必须与 APP_BASE_URL 一致，拒绝 Sec-Fetch-Site: cross-site，删除当前会话并清除 Cookie；删除失败保留 Cookie 供重试。
 
-用户表通过 sqlc 查询，只保存 ID、GitHub ID/用户名、昵称、头像和本地时间。OAuth App Access Token 和 Refresh Token 使用 AES-GCM 加密后保存，明文只在后端调用 GitHub 时短暂存在；不保存密码、邮箱或原始 GitHub 响应，也不使用同步项目的 GITHUB_TOKEN 作为用户凭据。
+用户表通过 GORM 查询，只保存 ID、GitHub ID/用户名、昵称、头像和本地时间。OAuth App Access Token 和 Refresh Token 使用 AES-GCM 加密后保存，明文只在后端调用 GitHub 时短暂存在；不保存密码、邮箱或原始 GitHub 响应，也不使用同步项目的 GITHUB_TOKEN 作为用户凭据。
 
 00007 新增 registration_number，作为固定注册序号通过 /me 返回，在账号菜单展示。00008 将计数改为每日汇总；首次注册使用独立的事务 advisory lock，复查账号后以每日注册数之和加一分配序号，在同一事务内创建用户并增加当日注册数；已有用户只更新资料，不占号。注册失败回滚，删除账号不减少汇总，不重用序号。数据迁移及计数口径见 ../statistics/README.md。
 
@@ -44,3 +44,7 @@ Next.js rewrites 本身保留客户端提供的 X-Forwarded-For，不能仅将 N
 `handler.go` 解析 HTTP、Cookie、重定向与状态码；`service.go` 组织登录、会话替换、当前用户和退出流程。`model.go`、`errors.go` 与 `interfaces.go` 定义业务数据、错误和依赖契约。`repository.go`、`token_repository.go`、`store.go` 和 `github.go` 实现存储及 OAuth 协议；`rate_limit.go` 实现 Redis 原子限流，`rate_limit_handler.go` 解析请求来源并映射限流响应。依赖在 `internal/app/app.go` 组装。
 
 统一格式见 [后端架构规范](../../../docs/backend-architecture.md)。
+
+## 模块内的模型与查询
+
+用户、加密 Token 的 GORM 行类型位于 `persistence_model.go`，查询位于 `queries.go` 与 `token_queries.go`；业务 `User`、Token 和 HTTP 响应分别维护，存储类型不导出。

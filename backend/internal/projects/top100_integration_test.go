@@ -7,6 +7,8 @@ import (
 	"testing"
 	"time"
 
+	"gitdaily/api/internal/testutil"
+
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/jackc/pgx/v5/stdlib"
@@ -62,9 +64,7 @@ func TestTop100PostgresIntegration(t *testing.T) {
 	}
 	exec(`INSERT INTO projects(id,github_id,github_full_name,stars) VALUES ('stable/original',1,'old/path',3),('unlisted/popular',9999,'unlisted/popular',2000000)`)
 	exec(`INSERT INTO project_enrichments(project_id,description) VALUES ('stable/original','preserved introduction')`)
-	exec(`INSERT INTO tags(slug,name) VALUES ('test','preserved tag')`)
-	exec(`INSERT INTO project_tags(project_id,tag_id) SELECT 'stable/original',id FROM tags WHERE slug='test'`)
-	store := NewRepository(pool)
+	store := NewRepository(testutil.GORM(t, pool))
 	client := &fakeTop100Client{result: top100Fixture()}
 	service := NewTop100Service(store, client, nil)
 	service.requestInterval = 0
@@ -76,7 +76,7 @@ func TestTop100PostgresIntegration(t *testing.T) {
 		t.Fatal("must publish and page complete global board", board, err)
 	}
 	first := board.Projects[0]
-	if first.ID != "stable/original" || first.FullName == nil || *first.FullName != "source/repo1" || first.Description != "preserved introduction" || len(first.Tags) != 1 || !first.Fork || !board.Projects[1].Archived {
+	if first.ID != "stable/original" || first.FullName == nil || *first.FullName != "source/repo1" || first.Description != "preserved introduction" || !first.Fork || !board.Projects[1].Archived {
 		t.Fatal("must resolve stable IDs, preserve app content and include global archived/fork entries", first)
 	}
 	last, err := service.List(ctx, 5)

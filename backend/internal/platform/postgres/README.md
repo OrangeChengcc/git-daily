@@ -1,5 +1,7 @@
-# PostgreSQL
+# PostgreSQL 基础设施
 
-postgres.go 管理 pgx 连接池。sqlc/ 为生成的查询和表模型，输入来自 database/schema 与 backend/queries。
+`postgres.go` 负责 GORM 与 `database/sql` 连接池的创建、关闭、健康检查，以及固定连接的会话 advisory lock。底层使用 PostgreSQL 驱动，解锁失败时丢弃连接，避免持锁会话泄漏。
 
-迁移与种子数据由 Go cmd/db 单独执行，HTTP 服务不自动修改表结构。
+业务表映射和查询分别在各模块的 `persistence_model.go` 与 `queries.go` / `*_queries.go` 维护，不在本目录集中定义。基础设施不依赖业务模块。
+
+迁移与种子数据继续由 `cmd/db` 和 Goose 单独执行，HTTP 服务不调用 AutoMigrate。基础设施测试覆盖真实连接、取消和锁释放故障，业务存储测试位于对应模块。

@@ -9,14 +9,14 @@ import (
 	"time"
 
 	"gitdaily/api/internal/github"
-	db "gitdaily/api/internal/platform/postgres/sqlc"
+	"gitdaily/api/internal/testutil"
 
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
 type fakeStore struct {
-	rows       []db.ProjectCatalog
-	candidates []db.ListProjectSyncCandidatesRow
+	rows       []projectCatalogRow
+	candidates []listProjectSyncCandidatesRow
 	paused     time.Time
 	err        error
 	locked     bool
@@ -32,24 +32,23 @@ func (s *fakeStore) ListProjects(context.Context) ([]ProjectRecord, error) {
 	return items, s.err
 }
 
-func (s *fakeStore) ListTags(context.Context) ([]string, error)            { return []string{"AI"}, s.err }
 func (s *fakeStore) Save(context.Context, string, github.Repository) error { s.saves++; return nil }
 func (s *fakeStore) MarkSyncFailed(context.Context, string) error          { s.failures++; return nil }
 func (s *fakeStore) TrySyncLock(context.Context) (func(), bool, error) {
 	return func() {}, !s.locked, nil
 }
 
-func (s *fakeStore) rawCandidates(_ context.Context, _ time.Time, limit int32) ([]db.ListProjectSyncCandidatesRow, error) {
+func (s *fakeStore) rawCandidates(_ context.Context, _ time.Time, limit int32) ([]listProjectSyncCandidatesRow, error) {
 	if s.candidates != nil {
 		return s.candidates[:min(len(s.candidates), int(limit))], s.err
 	}
-	var rows []db.ListProjectSyncCandidatesRow
+	var rows []listProjectSyncCandidatesRow
 	for _, row := range s.rows {
 		path := row.ID
 		if row.GithubFullName.Valid {
 			path = row.GithubFullName.String
 		}
-		rows = append(rows, db.ListProjectSyncCandidatesRow{ID: row.ID, GithubID: row.GithubID, Repository: path})
+		rows = append(rows, listProjectSyncCandidatesRow{ID: row.ID, GithubID: row.GithubID, Repository: path})
 	}
 	return rows[:min(len(rows), int(limit))], s.err
 }
@@ -97,7 +96,7 @@ func (g *fakeGitHub) GetRepositoryByID(_ context.Context, id int64) (github.Repo
 
 func TestSyncUsesStableGitHubIDAfterTransfer(t *testing.T) {
 	for _, fetchErr := range []error{nil, errors.New("repository deleted")} {
-		store := &fakeStore{rows: []db.ProjectCatalog{{ID: "old/repo", GithubID: number(42)}}}
+		store := &fakeStore{rows: []projectCatalogRow{{ID: "old/repo", GithubID: number(42)}}}
 		upstream := &fakeGitHub{err: fetchErr}
 		cache := &fakeCache{}
 		err := NewService(store, upstream, cache).Sync(context.Background())
@@ -126,8 +125,8 @@ func (c *fakeCache) Set(context.Context, ListResponse, string) error   { c.write
 func (c *fakeCache) Invalidate(context.Context) error                  { c.invalidations++; return nil }
 
 func TestFailedSyncPreservesSuccessfulMetadata(t *testing.T) {
-	row := db.ProjectCatalog{ID: "owner/repo", Stars: number(123), SyncedAt: timestamp(time.Now())}
-	store := &fakeStore{rows: []db.ProjectCatalog{row}}
+	row := projectCatalogRow{ID: "owner/repo", Stars: number(123), SyncedAt: timestamp(time.Now())}
+	store := &fakeStore{rows: []projectCatalogRow{row}}
 	upstream := &fakeGitHub{err: errors.New("rate limited")}
 	cache := &fakeCache{}
 	err := NewService(store, upstream, cache).Sync(context.Background())
@@ -137,7 +136,7 @@ func TestFailedSyncPreservesSuccessfulMetadata(t *testing.T) {
 }
 
 func TestSyncLockPreventsDuplicateRequests(t *testing.T) {
-	store := &fakeStore{locked: true, rows: []db.ProjectCatalog{{ID: "owner/repo"}}}
+	store := &fakeStore{locked: true, rows: []projectCatalogRow{{ID: "owner/repo"}}}
 	upstream := &fakeGitHub{}
 	if err := NewService(store, upstream, nil).Sync(context.Background()); err != nil {
 		t.Fatal(err)
@@ -148,7 +147,7 @@ func TestSyncLockPreventsDuplicateRequests(t *testing.T) {
 }
 
 func TestRateLimitStopsRoundWithoutMarkingRepositoriesFailed(t *testing.T) {
-	store := &fakeStore{rows: []db.ProjectCatalog{{ID: "first/repo"}, {ID: "second/repo"}}}
+	store := &fakeStore{rows: []projectCatalogRow{{ID: "first/repo"}, {ID: "second/repo"}}}
 	upstream := &fakeGitHub{err: &github.RateLimitError{RetryAt: time.Now().Add(time.Hour)}}
 	if err := NewService(store, upstream, nil).Sync(context.Background()); err == nil || upstream.calls != 1 || store.failures != 0 {
 		t.Fatal("rate limit must stop the round without marking untouched data failed")
@@ -156,7 +155,7 @@ func TestRateLimitStopsRoundWithoutMarkingRepositoriesFailed(t *testing.T) {
 }
 
 func TestSyncUsesDatabaseCandidateOrderAndCurrentRepositoryPath(t *testing.T) {
-	store := &fakeStore{candidates: []db.ListProjectSyncCandidatesRow{
+	store := &fakeStore{candidates: []listProjectSyncCandidatesRow{
 		{ID: "stable/repo", Repository: "renamed/repo"},
 		{ID: "old/repo", Repository: "old/repo"},
 		{ID: "recent/repo", Repository: "recent/repo"},
@@ -175,7 +174,7 @@ func TestSyncUsesDatabaseCandidateOrderAndCurrentRepositoryPath(t *testing.T) {
 }
 
 func TestCacheOutageFallsBackToDatabase(t *testing.T) {
-	store := &fakeStore{rows: []db.ProjectCatalog{{ID: "owner/repo", Language: pgtype.Text{String: "Go", Valid: true}, Stars: number(0), SyncedAt: timestamp(time.Now()), SyncFailed: true}}}
+	store := &fakeStore{rows: []projectCatalogRow{{ID: "owner/repo", Language: pgtype.Text{String: "Go", Valid: true}, Stars: number(0), SyncedAt: timestamp(time.Now()), SyncFailed: true}}}
 	cache := &fakeCache{err: errors.New("redis offline")}
 	result, err := NewService(store, nil, cache).List(context.Background())
 	if err != nil {
@@ -188,7 +187,7 @@ func TestCacheOutageFallsBackToDatabase(t *testing.T) {
 
 func TestCacheHitDoesNotReadDatabase(t *testing.T) {
 	store := &fakeStore{err: errors.New("database unavailable")}
-	cache := &fakeCache{result: ListResponse{Projects: []Project{{ID: "cached/repo"}}, Categories: []string{}}}
+	cache := &fakeCache{result: ListResponse{Projects: []Project{{ID: "cached/repo"}}}}
 	result, err := NewService(store, nil, cache).List(context.Background())
 	if err != nil || result.Projects[0].ID != "cached/repo" {
 		t.Fatal("expected cached response")
@@ -196,13 +195,13 @@ func TestCacheHitDoesNotReadDatabase(t *testing.T) {
 }
 
 func TestMissingMetadataAndEmptyLists(t *testing.T) {
-	service := NewService(&fakeStore{rows: []db.ProjectCatalog{{ID: "owner/repo"}}}, nil, nil)
+	service := NewService(&fakeStore{rows: []projectCatalogRow{{ID: "owner/repo"}}}, nil, nil)
 	result, err := service.List(context.Background())
 	if err != nil || result.Projects[0].Stars != nil || result.Projects[0].DataAvailable || !result.Unavailable || result.Projects[0].Language != "未指定语言" {
 		t.Fatal("unsynced repository must report unavailable metadata")
 	}
 	empty, err := NewService(&fakeStore{}, nil, nil).List(context.Background())
-	if err != nil || empty.Projects == nil || empty.Categories == nil {
+	if err != nil || empty.Projects == nil {
 		t.Fatal("JSON lists must be arrays, not null")
 	}
 }
@@ -210,14 +209,14 @@ func TestMissingMetadataAndEmptyLists(t *testing.T) {
 func TestHandlerDatabaseFailure(t *testing.T) {
 	service := NewService(&fakeStore{err: errors.New("internal connection details")}, nil, nil)
 	response := httptest.NewRecorder()
-	NewHandler(service).List(response, httptest.NewRequest(http.MethodGet, "/api/v1/projects", nil))
+	testutil.HTTP(NewHandler(service).List)(response, httptest.NewRequest(http.MethodGet, "/api/v1/projects", nil))
 	if response.Code != http.StatusServiceUnavailable || response.Body.String() != "{\"error\":\"项目数据暂时不可用\"}\n" {
 		t.Fatal("must return safe 503 JSON")
 	}
 }
 
 func TestLanguageWithoutGitHubLanguage(t *testing.T) {
-	p := projectFromRow(db.ProjectCatalog{SyncedAt: timestamp(time.Now()), Language: pgtype.Text{}})
+	p := projectFromRow(projectCatalogRow{SyncedAt: timestamp(time.Now()), Language: pgtype.Text{}})
 	if p.Language != "未指定语言" {
 		t.Fatal("null upstream language should not retain guessed language")
 	}

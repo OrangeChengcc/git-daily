@@ -9,16 +9,6 @@ type Top100Project struct {
 	Rank int `json:"rank"`
 }
 
-type Top100Response struct {
-	Projects    []Top100Project `json:"projects"`
-	SnapshotID  *int64          `json:"snapshotId"`
-	Page        int             `json:"page"`
-	PageSize    int             `json:"pageSize"`
-	Total       int             `json:"total"`
-	Unavailable bool            `json:"unavailable"`
-	UpdatedAt   *time.Time      `json:"updatedAt"`
-}
-
 type Top100Snapshot struct {
 	ID           int64
 	ProjectCount int

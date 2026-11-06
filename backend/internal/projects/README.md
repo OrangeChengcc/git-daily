@@ -4,12 +4,12 @@
 
 - handler.go：项目列表 JSON 与 503 错误响应。
 - service.go：项目查询、缓存降级与 GitHub 同步业务；scheduler.go：启动与周期调度。
-- repository.go：sqlc 数据访问、DTO 转换和同步互斥锁。
+- repository.go：GORM 数据访问、DTO 转换和同步互斥锁。
 - import.go：完整仓库详情的事务导入、GitHub ID 去重和已有业务字段保留。
 - cache.go：Redis 版本化缓存与失效。
 - model.go：公开接口模型，不包含图标、颜色等前端展示配置。
 
-已有 GitHub 数字 ID 的项目按 ID 同步元数据，避免仓库改名、转移或旧路径被其他仓库复用时同步失败或覆盖身份；缺少 ID 才按当前路径获取。成功后更新 github_full_name、链接及同步状态，保留稳定应用 id、收藏、标签和中文简介，失效列表缓存。后续 README 同步从保存的最新路径获取内容。
+已有 GitHub 数字 ID 的项目按 ID 同步元数据，避免仓库改名、转移或旧路径被其他仓库复用时同步失败或覆盖身份；缺少 ID 才按当前路径获取。成功后更新 github_full_name、链接及同步状态，保留稳定应用 id、收藏和中文简介，失效列表缓存。后续 README 同步从保存的最新路径获取内容。
 - trending_handler.go / trending_service.go：Trending HTTP 入口与官网各周期前 15 项查询、同步；trending_scheduler.go：调度；trending_cache.go：Redis 快照。保留官网顺序，不分页。
 - star_history_service.go / star_history_model.go：独立的 Star 历史日窗口计算与业务模型。
 - trending_repository.go：周历史与统计的事务写入、同步失败保留数据及独立同步锁。
@@ -40,7 +40,7 @@
 - 手动完整导入、Trending 或 Top100 新项目完整获取，事务内保存资料并推进同一份每日计划。
 - Trending 每小时抓取榜单时，对尚未到检查时间的已有项目直接复用保存资料，包括失败退避期间的旧数据；过期/新增才获取完整仓库详情。榜单增长量和排名仍以网页为准。
 - 用户收藏同步对已有 GitHub ID 只维护关系，不覆盖项目资料；新项目可用 Star 列表内容填充一次预览，但不标记完整获取成功，仍立即到期。迟到的预览不会覆盖完整资料。
-- 已知数字 ID 的项目始终按 ID 获取，仓库改名/转移后保留应用 ID、收藏、中文简介和标签；同名但不同 GitHub ID 的仓库拒绝覆盖。
+- 已知数字 ID 的项目始终按 ID 获取，仓库改名/转移后保留应用 ID、收藏和中文简介；同名但不同 GitHub ID 的仓库拒绝覆盖。
 
 `make sync` 现在只处理一批到期项目，重启也不会全库重抓。3000 项稳定运行约每天 3000 次仓库请求，每天批次容量 4800 项，为新增与重试保留余量；实际完成时间受批次积压和限流影响。批量导入脚本支持最多 10000 项：超过 1000 项自动按 Star 区间递归拆分，每个查询不超过 GitHub 的 1000 条可分页上限。
 
@@ -65,6 +65,12 @@ go run ./cmd/import-projects -limit 3000 -query 'is:public fork:true' \
 
 包含公开 Fork 与已归档项目。超过 1000 项时查询不要手填 `stars:`，程序自动拆分互不重叠的区间，从高到低分页、按 GitHub ID 去重，再按 Star 降序选取；同分按数字 ID 排序。单个 Star 值命中超过 1000 项时停止并明确报错，避免静默漏取。搜索间隔 4 秒，详情请求共用限速；限流按恢复时间等待，整个导入上限 90 分钟。
 
-`-skip-existing` 对已有完整资料直接复用，不额外请求详情；未收录仓库按数字 ID 获取完整元数据后事务导入。跨实例元数据互斥与数据库 GitHub ID 唯一约束继续生效，已有项目不会重复插入，保留收藏、标签和简介，新增项目自动得到资料及 README 调度。数据库可能超过 3000 项，因为已有不在榜单中的收藏/Trending 项目保留。
+`-skip-existing` 对已有完整资料直接复用，不额外请求详情；未收录仓库按数字 ID 获取完整元数据后事务导入。跨实例元数据互斥与数据库 GitHub ID 唯一约束继续生效，已有项目不会重复插入，保留收藏和简介，新增项目自动得到资料及 README 调度。数据库可能超过 3000 项，因为已有不在榜单中的收藏/Trending 项目保留。
 
 搜索页、最终 `selection-3000.json`、完整详情与 `summary.json` 保存在 checkpoint，重跑复用；获取最新排名请换新目录。GitHub 搜索在多次请求之间会变化，记录代表采集期间的排名，不是一个原子时间点的全站快照。
+
+00024 删除应用标签表及相关模型、查询和接口字段。`project_catalog` 只关联 GitHub 项目与独立简介；GitHub 原生 Topics 保留。项目缓存使用 v6，官网榜单缓存使用 v3。
+
+## 模块内的模型与查询
+
+项目、项目视图、榜单和 Star 历史的私有存储类型位于 `persistence_model.go`，查询分别位于 `queries.go`、`top100_queries.go` 和 `trending_queries.go`。`ProjectsByIDs` 只返回业务 `Project`，供搜索通过接口读取。

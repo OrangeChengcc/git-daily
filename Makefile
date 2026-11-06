@@ -1,4 +1,4 @@
-.PHONY: dev dev-frontend dev-backend dev-web dev-api build build-frontend build-backend build-web build-api check deps-up deps-down deps-status docker-deps-up docker-deps-down db-init db-migrate db-seed sync sync-stars sync-trending sync-top100 render-readmes sync-readmes initialize-readmes import-projects generate generate-sql generate-api
+.PHONY: dev dev-frontend dev-backend dev-web dev-api build build-frontend build-backend build-web build-api check deps-up deps-down deps-status docker-deps-up docker-deps-down db-init db-migrate db-seed sync sync-stars sync-trending sync-top100 render-readmes sync-readmes initialize-readmes import-projects generate generate-api
 
 dev: dev-frontend
 
@@ -78,10 +78,7 @@ initialize-readmes:
 import-projects:
 	cd backend && go run ./cmd/import-projects -limit 1000
 
-generate: generate-sql generate-api
-
-generate-sql:
-	cd backend && go run github.com/sqlc-dev/sqlc/cmd/sqlc@v1.31.1 generate
+generate: generate-api
 
 generate-api:
 	npm run generate:api

@@ -7,6 +7,8 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"gitdaily/api/internal/testutil"
 )
 
 type fakeStore struct {
@@ -21,16 +23,16 @@ func (s *fakeStore) Get(context.Context) (Totals, error) {
 	return Totals{TotalVisits: 10, TotalRegisteredUsers: 3}, nil
 }
 
-func (s *fakeStore) RecordVisit(ctx context.Context, id string) (Totals, error) {
-	s.recorded = append(s.recorded, id)
-	return s.Get(ctx)
+func (s *fakeStore) IncrementVisit(context.Context) error {
+	s.recorded = append(s.recorded, "visit")
+	return nil
 }
 
 func TestStatisticsHTTP(t *testing.T) {
 	store := &fakeStore{}
-	h := NewHandler(NewService(store), "https://gitdaily.example")
+	h := NewHandler(NewService(store, acceptingDeduplicator{}, nil), "https://gitdaily.example")
 	w := httptest.NewRecorder()
-	h.Get(w, httptest.NewRequest("GET", "/api/stats", nil))
+	testutil.HTTP(h.Get)(w, httptest.NewRequest("GET", "/api/stats", nil))
 	if w.Code != 200 || !strings.Contains(w.Body.String(), `"totalRegisteredUsers":3`) || w.Header().Get("Cache-Control") != "no-store" || len(store.recorded) != 0 {
 		t.Fatal("reading stats must not count a visit", w.Body.String())
 	}
@@ -56,7 +58,7 @@ func TestStatisticsHTTP(t *testing.T) {
 			r.Header.Set("Sec-Fetch-Site", tc.site)
 			r.Header.Set("Content-Type", tc.contentType)
 			w := httptest.NewRecorder()
-			h.RecordVisit(w, r)
+			testutil.HTTP(h.RecordVisit)(w, r)
 			if w.Code != tc.status {
 				t.Fatal("unexpected status", w.Code, w.Body.String())
 			}
@@ -67,7 +69,7 @@ func TestStatisticsHTTP(t *testing.T) {
 	}
 	store.fail = true
 	w = httptest.NewRecorder()
-	h.Get(w, httptest.NewRequest(http.MethodGet, "/api/stats", nil))
+	testutil.HTTP(h.Get)(w, httptest.NewRequest(http.MethodGet, "/api/stats", nil))
 	if w.Code != 503 || strings.Contains(w.Body.String(), "private") {
 		t.Fatal("unsafe error response", w.Body.String())
 	}

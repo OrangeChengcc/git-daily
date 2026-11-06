@@ -22,7 +22,7 @@ func document(src Source) (string, string) {
 	if len(runes) > 4500 {
 		readme = string(runes[:4500])
 	}
-	text := fmt.Sprintf("Repository: %s\nDescription: %s\n介绍: %s\nLanguage: %s\nTopics: %s\nTags: %s\nAliases: %s\nREADME: %s", src.FullName, src.GithubDescription, src.Description, src.Language, strings.Join(src.Topics, ", "), strings.Join(src.Tags, ", "), src.Aliases, readme)
+	text := fmt.Sprintf("Repository: %s\nDescription: %s\n介绍: %s\nLanguage: %s\nTopics: %s\nREADME: %s", src.FullName, src.GithubDescription, src.Description, src.Language, strings.Join(src.Topics, ", "), readme)
 	if len([]rune(text)) > 6000 {
 		text = string([]rune(text)[:6000])
 	}

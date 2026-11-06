@@ -12,14 +12,15 @@ import (
 )
 
 type Service struct {
-	store Store
-	embed Embedder
-	cache QueryCache
-	slots chan struct{}
+	store    Store
+	projects ProjectReader
+	embed    Embedder
+	cache    QueryCache
+	slots    chan struct{}
 }
 
-func NewService(store Store, embed Embedder, cache QueryCache) *Service {
-	return &Service{store: store, embed: embed, cache: cache, slots: make(chan struct{}, 4)}
+func NewService(store Store, embed Embedder, cache QueryCache, projectReader ProjectReader) *Service {
+	return &Service{store: store, projects: projectReader, embed: embed, cache: cache, slots: make(chan struct{}, 4)}
 }
 
 func (s *Service) queryVector(ctx context.Context, query string) ([]float32, error) {
@@ -121,7 +122,7 @@ func (s *Service) Search(ctx context.Context, query string) (Response, error) {
 	for i, r := range ranked {
 		ids[i] = r.id
 	}
-	rows, err := s.store.Projects(ctx, ids)
+	rows, err := s.projects.ProjectsByIDs(ctx, ids)
 	if err != nil {
 		return result, err
 	}

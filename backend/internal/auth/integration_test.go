@@ -12,6 +12,8 @@ import (
 	"testing"
 	"time"
 
+	"gitdaily/api/internal/testutil"
+
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/jackc/pgx/v5/stdlib"
@@ -66,7 +68,7 @@ func TestPostgresRedisOAuthIntegration(t *testing.T) {
 	}
 	store := NewRedisStore(client)
 	store.prefix = "gitdaily:auth:test:" + schema + ":"
-	repo := NewRepository(pool)
+	repo := NewRepository(testutil.GORM(t, pool))
 	profile := Profile{ID: 123, Login: "octocat"}
 	user, err := repo.Upsert(ctx, profile)
 	if err != nil || user.ID == "" || user.DisplayName != nil || user.AvatarURL != nil {

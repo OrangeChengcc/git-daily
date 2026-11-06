@@ -1,0 +1,58 @@
+package statistics
+
+import (
+	"context"
+	"encoding/json"
+	"time"
+
+	"github.com/redis/go-redis/v9"
+)
+
+const (
+	statisticsCacheTTL     = 3 * time.Second
+	statisticsCacheTimeout = 150 * time.Millisecond
+)
+
+type RedisCache struct {
+	client redis.Cmdable
+	prefix string
+}
+
+func NewRedisCache(client redis.Cmdable) *RedisCache {
+	return &RedisCache{client: client, prefix: "gitdaily:stats:v1:"}
+}
+
+func (c *RedisCache) cacheKey() string { return c.prefix + "totals" }
+
+func (c *RedisCache) Get(ctx context.Context) (Totals, bool) {
+	if c.client == nil {
+		return Totals{}, false
+	}
+	cacheCtx, cancel := context.WithTimeout(ctx, statisticsCacheTimeout)
+	defer cancel()
+	value, err := c.client.Get(cacheCtx, c.cacheKey()).Result()
+	if err != nil {
+		return Totals{}, false
+	}
+	var cached struct {
+		TotalVisits          *int64 `json:"totalVisits"`
+		TotalRegisteredUsers *int64 `json:"totalRegisteredUsers"`
+	}
+	if err := json.Unmarshal([]byte(value), &cached); err != nil || cached.TotalVisits == nil || cached.TotalRegisteredUsers == nil || *cached.TotalVisits < 0 || *cached.TotalRegisteredUsers < 0 {
+		return Totals{}, false
+	}
+	return Totals{TotalVisits: *cached.TotalVisits, TotalRegisteredUsers: *cached.TotalRegisteredUsers}, true
+}
+
+func (c *RedisCache) Set(ctx context.Context, totals Totals) {
+	if c.client == nil {
+		return
+	}
+	value, err := json.Marshal(totals)
+	if err != nil {
+		return
+	}
+	cacheCtx, cancel := context.WithTimeout(ctx, statisticsCacheTimeout)
+	defer cancel()
+	_ = c.client.Set(cacheCtx, c.cacheKey(), value, statisticsCacheTTL).Err()
+}

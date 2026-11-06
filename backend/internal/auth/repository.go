@@ -2,53 +2,52 @@ package auth
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 
-	db "gitdaily/api/internal/platform/postgres/sqlc"
-
-	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
-	"github.com/jackc/pgx/v5/pgxpool"
+	"gorm.io/gorm"
 )
 
 type Repository struct {
-	pool    *pgxpool.Pool
-	queries *db.Queries
+	database *gorm.DB
+	queries  *queries
 }
 
-func NewRepository(pool *pgxpool.Pool) *Repository {
-	return &Repository{pool: pool, queries: db.New(pool)}
+func NewRepository(database *gorm.DB) *Repository {
+	return &Repository{database: database, queries: newQueries(database)}
 }
 
 func (r *Repository) Upsert(ctx context.Context, p Profile) (User, error) {
-	params := db.UpdateGitHubUserParams{
+	params := updateGitHubUserParams{
 		GithubID: p.ID, GithubLogin: p.Login, DisplayName: nullableText(p.Name), AvatarUrl: nullableText(p.AvatarURL),
 	}
 	row, err := r.queries.UpdateGitHubUser(ctx, params)
 	if err == nil {
 		return userFromRow(row), nil
 	}
-	if !errors.Is(err, pgx.ErrNoRows) {
+	if !errors.Is(err, sql.ErrNoRows) {
 		return User{}, err
 	}
 	// Serialize new registrations with a dedicated transaction lock. The second lookup handles
 	// simultaneous first logins for the same GitHub account without consuming an ordinal.
-	tx, err := r.pool.Begin(ctx)
+	tx := r.database.WithContext(ctx).Begin()
+	err = tx.Error
 	if err != nil {
 		return User{}, err
 	}
-	defer tx.Rollback(ctx)
+	defer tx.Rollback()
 	queries := r.queries.WithTx(tx)
 	if err := queries.LockRegistrations(ctx); err != nil {
 		return User{}, err
 	}
 	row, err = queries.UpdateGitHubUser(ctx, params)
-	if errors.Is(err, pgx.ErrNoRows) {
+	if errors.Is(err, sql.ErrNoRows) {
 		number, err := queries.NextRegistrationNumber(ctx)
 		if err != nil {
 			return User{}, err
 		}
-		row, err = queries.CreateGitHubUser(ctx, db.CreateGitHubUserParams{
+		row, err = queries.CreateGitHubUser(ctx, createGitHubUserParams{
 			GithubID: p.ID, GithubLogin: p.Login, DisplayName: nullableText(p.Name), AvatarUrl: nullableText(p.AvatarURL), RegistrationNumber: number,
 		})
 		if err != nil {
@@ -60,7 +59,7 @@ func (r *Repository) Upsert(ctx context.Context, p Profile) (User, error) {
 	} else if err != nil {
 		return User{}, err
 	}
-	if err := tx.Commit(ctx); err != nil {
+	if err := tx.Commit().Error; err != nil {
 		return User{}, err
 	}
 	return userFromRow(row), nil
@@ -72,7 +71,7 @@ func (r *Repository) Get(ctx context.Context, id string) (User, error) {
 		return User{}, ErrNotFound
 	}
 	row, err := r.queries.GetUser(ctx, uuid)
-	if errors.Is(err, pgx.ErrNoRows) {
+	if errors.Is(err, sql.ErrNoRows) {
 		return User{}, ErrNotFound
 	}
 	if err != nil {
@@ -81,7 +80,7 @@ func (r *Repository) Get(ctx context.Context, id string) (User, error) {
 	return userFromRow(row), nil
 }
 
-func userFromRow(row db.User) User {
+func userFromRow(row userRow) User {
 	return User{
 		ID: row.ID.String(), RegistrationNumber: row.RegistrationNumber,
 		GitHubID: row.GithubID, GitHubLogin: row.GithubLogin,

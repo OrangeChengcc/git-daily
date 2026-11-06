@@ -37,11 +37,7 @@ func (s *Service) List(ctx context.Context) (ListResponse, error) {
 	if err != nil {
 		return ListResponse{}, err
 	}
-	tags, err := s.store.ListTags(ctx)
-	if err != nil {
-		return ListResponse{}, err
-	}
-	result := ListResponse{Projects: make([]Project, 0, len(rows)), Tags: append([]string{}, tags...), Categories: append([]string{}, tags...)}
+	result := ListResponse{Projects: make([]Project, 0, len(rows))}
 	for _, row := range rows {
 		p := row.Project
 		result.Projects = append(result.Projects, p)

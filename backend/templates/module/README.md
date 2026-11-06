@@ -24,8 +24,8 @@ go test ./internal/bookmarks
 ## 落地顺序
 
 1. 按业务修改 `model.go`、`errors.go` 和 `interfaces.go`，在 `service.go` 定义用例。模板的 `Record` 需要改成实际业务名称。
-2. 添加版本化迁移和 `queries/` SQL，运行 `make generate-sql`。把 `repository.go` 的示例 SQL 替换为生成查询，并将存储类型转换为业务模型。多步骤原子操作在 Repository 内完成。
-3. 更新 OpenAPI，按契约修改 Handler 的参数和响应。写操作需要来源校验；身份在 HTTP 边界解析，再把用户 ID 传给 Service。
+2. 添加版本化 Goose 迁移，在本模块的 `persistence_model.go` 定义私有 GORM 存储模型，把 `repository.go` 的示例查询替换为实际实现，并将存储类型转换为业务模型。多步骤原子操作在 Repository 内完成。
+3. 更新 OpenAPI，按契约修改 Handler 的参数和 `response.go`。请求复杂时添加 `request.go`；复杂数据库查询添加本模块的 `queries.go`。写操作需要来源校验；身份在 HTTP 边界解析，再把用户 ID 传给 Service。
 4. 在 `server.Handlers` 增加 Handler，在 `server/router.go` 注册路由和超时。
 5. 在 `internal/app/app.go` 依次创建 Repository → Service → Handler，并注入 Router。
 6. 如果需要后台任务，添加 `scheduler.go`：只负责循环、等待与取消，调用 Service 的单次方法。在 `app/jobs.go` 注册，并纳入取消和等待退出。CLI 也调用相同单次方法。
@@ -35,3 +35,5 @@ go test ./internal/bookmarks
 Redis Key 和命令放入 `cache.go` / `store.go`，外部协议放入客户端；Service 通过业务接口调用。文件按需要增加，不要求每个模块都具备全部适配器。
 
 完整规则见 [后端架构规范](../../../docs/backend-architecture.md) 和 [后端协作约定](../../AGENTS.md)。
+
+跨模块协作通过业务接口注入，不导出 GORM 行类型。`platform` 只提供连接与基础设施，业务表、查询与存储测试放在所属模块。

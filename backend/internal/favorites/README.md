@@ -19,3 +19,7 @@ GitHub 已成功接受 Star 操作后再更新本地关系；完整同步成功�
 `internal/app/jobs.go` 启动周期同步，间隔为 `SYNC_INTERVAL`。同步使用 Star 服务锁协调站内操作，全量同步失败保留已有关系；上游限流、网络错误与授权失效保持区别。
 
 验证：`go test -race ./internal/favorites ./internal/stars`。设置 `TEST_DATABASE_URL` 启用独立 schema 集成测试。
+
+## 模块内的模型与查询
+
+收藏行与查询参数位于 `persistence_model.go`，幂等写入、排序和同步清理查询位于 `queries.go`；HTTP 请求与响应分别位于 `request.go`、`response.go`。

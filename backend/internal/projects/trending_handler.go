@@ -3,6 +3,8 @@ package projects
 import (
 	"encoding/json"
 	"net/http"
+
+	"github.com/gin-gonic/gin"
 )
 
 type TrendingHandler struct{ service *OfficialTrendingService }
@@ -11,7 +13,8 @@ func NewTrendingHandler(service *OfficialTrendingService) *TrendingHandler {
 	return &TrendingHandler{service: service}
 }
 
-func (h *TrendingHandler) List(w http.ResponseWriter, r *http.Request) {
+func (h *TrendingHandler) List(c *gin.Context) {
+	w, r := c.Writer, c.Request
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")
 	period := r.URL.Query().Get("period")

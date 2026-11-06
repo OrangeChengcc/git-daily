@@ -2,7 +2,7 @@
 
 `00001_projects.sql` 定义分类表和项目表，包含 goose Up/Down。后续变更新增版本化文件，不修改已执行迁移。
 
-在仓库根目录执行 `make db-migrate`，或 `make db-init` 同时应用迁移与必要初始数据。sqlc 读取同一目录生成查询代码。
+在仓库根目录执行 `make db-migrate`，或 `make db-init` 同时应用迁移与必要初始数据。GORM 存储模型与查询在各业务模块的 `persistence_model.go` 和 `queries.go` 维护，HTTP 服务不自动修改表结构。
 
 `00021_project_sync_schedule.sql` 新增项目资料每日同步状态、到期索引、新项目触发器及初版项目限流记录；成功项目回填到未来 24 小时，失败/未同步项目立即到期。Down 保留项目、README、用户及收藏。
 
@@ -48,7 +48,7 @@ PostgreSQL 无法直接调整实际列顺序，因此 00004 在事务中锁表�
 
 `00005_project_star_history_and_trending_stats.sql` 新增项目 Star 周历史表与增长统计表，关联现有 projects.id，不修改项目字段或已有记录。周历史保留 GitHub 官方 stargazers/history 接口的 week、total、days；增长统计保存今日、近 7 天、近 30 天三个窗口和独立同步状态。迁移仅创建空表，数据可由 make sync-stars 填充。当前 Trending 页面通过 Go API 读取官网各周期前 15 项的独立快照，不从这两张表进行全库排名。Down 删除两张新增表及其中的数据。
 
-`00015_project_enrichments_and_tags.sql` 将非空中文简介及可确认的生成来源迁到 `project_enrichments`，有效分类迁到 `tags` / `project_tags`，原“未分类”转换为空标签集合。删除 projects.description、projects.category 和 categories，保留项目主键、GitHub 元数据与全部既有关联。`project_catalog` 视图提供可选简介和多值标签的统一读取。已有多标签项目时 Down 主动失败，避免静默丢失标签；完整恢复使用升级前备份。详见 [项目补充内容与标签](../../docs/project-enrichments.md)。
+`00015_project_enrichments_and_tags.sql` 将非空中文简介及可确认的生成来源迁到 `project_enrichments`，有效分类迁到 `tags` / `project_tags`，原“未分类”转换为空标签集合。删除 projects.description、projects.category 和 categories，保留项目主键、GitHub 元数据与全部既有关联。`project_catalog` 视图提供可选简介和多值标签的统一读取。已有多标签项目时 Down 主动失败，避免静默丢失标签；完整恢复使用升级前备份。详见 [项目补充内容](../../docs/project-enrichments.md)。
 
 ## 00019 本机执行记录（2026-11-03）
 
@@ -63,3 +63,5 @@ PostgreSQL 无法直接调整实际列顺序，因此 00004 在事务中锁表�
 Go 测试、vet 和隔离 schema 的 race 集成测试通过，覆盖已有摘要数据删除、简介/README/HTML/媒体保留、重复升级、回滚空表及重新升级。历史迁移未修改。
 
 `00022_hybrid_search.sql` 启用 public.vector 扩展，将搜索文档的 JSON 向量转换为固定 1024 维 pgvector，新增关键词全文索引、索引任务输入快照及超时任务查询索引。Down 恢复 JSON 数组，保留共享扩展。部署前需要安装 pgvector，详见 [混合搜索](../../docs/hybrid-search.md)。
+
+`00024_drop_project_tags.sql` 删除 `tags`、`project_tags`，重建只关联项目与简介的 `project_catalog`。清理含旧标签的搜索文档、向量和任务，应用使用 v2 流水线重建。项目元数据、简介、GitHub Topics、收藏、README 和榜单保留。Down 仅恢复空标签表及旧视图，删除的数据需要升级前备份。

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"gitdaily/api/internal/github"
+	"gitdaily/api/internal/testutil"
 
 	"github.com/redis/go-redis/v9"
 )
@@ -38,7 +39,7 @@ func TestRepositoryConcurrentReadsShareRefresh(t *testing.T) {
 	for range 20 {
 		readers.Go(func() {
 			recorder := httptest.NewRecorder()
-			NewHandler(service).Get(recorder, httptest.NewRequest(http.MethodGet, "/api/v1/site/repository", nil))
+			testutil.HTTP(NewHandler(service).Get)(recorder, httptest.NewRequest(http.MethodGet, "/api/v1/site/repository", nil))
 			var result RepositoryResponse
 			if recorder.Code != http.StatusOK || json.Unmarshal(recorder.Body.Bytes(), &result) != nil || result.Repository != RepositoryID || result.HTMLURL != RepositoryURL || result.Stars != 0 || result.Unavailable || result.UpdatedAt.IsZero() {
 				t.Errorf("unexpected response: %d %s", recorder.Code, recorder.Body.String())
@@ -85,7 +86,7 @@ func TestRepositoryColdFailureAndRateLimit(t *testing.T) {
 	service.now = func() time.Time { return now }
 	for range 2 {
 		recorder := httptest.NewRecorder()
-		NewHandler(service).Get(recorder, httptest.NewRequest(http.MethodGet, "/", nil))
+		testutil.HTTP(NewHandler(service).Get)(recorder, httptest.NewRequest(http.MethodGet, "/", nil))
 		if recorder.Code != http.StatusServiceUnavailable || recorder.Header().Get("Cache-Control") != "no-store" {
 			t.Fatalf("unexpected failure response: %d", recorder.Code)
 		}

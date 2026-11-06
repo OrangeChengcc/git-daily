@@ -11,13 +11,13 @@ import (
 	"time"
 
 	"gitdaily/api/internal/github"
-	db "gitdaily/api/internal/platform/postgres/sqlc"
+	"gitdaily/api/internal/testutil"
 
 	"github.com/jackc/pgx/v5"
 )
 
 type fakeTop100Store struct {
-	snapshot               db.Top100Snapshot
+	snapshot               top100SnapshotRow
 	latestErr              error
 	rows                   []Top100Project
 	rowFailed              bool
@@ -52,7 +52,7 @@ func (f *fakeTop100Store) ListTop100Entries(_ context.Context, _ int64, page int
 func (f *fakeTop100Store) PublishTop100(_ context.Context, ids []int64, at time.Time) error {
 	f.publishCalls++
 	f.published = append([]int64{}, ids...)
-	f.snapshot = db.Top100Snapshot{ID: f.snapshot.ID + 1, ProjectCount: int16(len(ids)), FetchedAt: timestamp(at), PublishedAt: timestamp(at)}
+	f.snapshot = top100SnapshotRow{ID: f.snapshot.ID + 1, ProjectCount: int16(len(ids)), FetchedAt: timestamp(at), PublishedAt: timestamp(at)}
 	f.latestErr = nil
 	return nil
 }
@@ -196,7 +196,7 @@ func TestTop100RejectsBadRankingAndPreservesPrevious(t *testing.T) {
 	for _, name := range []string{"incomplete", "short", "duplicate", "duplicate path", "unsorted", "missing stars", "changed identity", "detail failure", "search failure"} {
 		t.Run(name, func(t *testing.T) {
 			at := time.Now()
-			store := &fakeTop100Store{snapshot: db.Top100Snapshot{ID: 42, ProjectCount: 100, FetchedAt: timestamp(at.Add(-8 * 24 * time.Hour))}}
+			store := &fakeTop100Store{snapshot: top100SnapshotRow{ID: 42, ProjectCount: 100, FetchedAt: timestamp(at.Add(-8 * 24 * time.Hour))}}
 			client := &fakeTop100Client{result: top100Fixture()}
 			switch name {
 			case "incomplete":
@@ -251,7 +251,7 @@ func TestTop100Locks(t *testing.T) {
 
 func TestTop100HTTPReadDoesNotFetchGitHub(t *testing.T) {
 	at := time.Now()
-	store := &fakeTop100Store{snapshot: db.Top100Snapshot{ID: 1, ProjectCount: 100, FetchedAt: timestamp(at)}}
+	store := &fakeTop100Store{snapshot: top100SnapshotRow{ID: 1, ProjectCount: 100, FetchedAt: timestamp(at)}}
 	for index := range 20 {
 		store.rows = append(store.rows, Top100Project{Project: Project{ID: fmt.Sprintf("repo/%d", index)}, Rank: 81 + index})
 	}
@@ -259,7 +259,7 @@ func TestTop100HTTPReadDoesNotFetchGitHub(t *testing.T) {
 	service := NewTop100Service(store, client, nil)
 	request := func(path string) *httptest.ResponseRecorder {
 		recorder := httptest.NewRecorder()
-		NewTop100Handler(service).List(recorder, httptest.NewRequest(http.MethodGet, path, nil))
+		testutil.HTTP(NewTop100Handler(service).List)(recorder, httptest.NewRequest(http.MethodGet, path, nil))
 		return recorder
 	}
 	recorder := request("/api/v1/top100?page=5")

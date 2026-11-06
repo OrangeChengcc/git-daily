@@ -1,5 +1,25 @@
 # 未发布
 
+## 存储模型与查询按业务模块归属（2026-11-06）
+
+- 移除集中式 PostgreSQL 业务查询目录，GORM 表映射、查询参数和结果行改为各模块私有类型；平台只维护连接、健康检查与通用锁。
+- 搜索通过 ProjectReader 读取业务项目，HTTP DTO 按需拆分到 request.go / response.go。
+- 统计 Service 编排访问去重、计数与缓存，PostgreSQL Repository、Redis 去重和缓存分别实现业务接口。
+- 同步更新模块模板、文档与架构检查，保留接口、事务、锁、缓存与调度行为。
+- 验证前端 56 项测试、类型检查与生产构建，后端测试、静态检查及启用隔离 PostgreSQL/Redis 集成测试的全量竞态检查均通过。
+
+## 后端迁移到 Gin + GORM（2026-11-06）
+
+- HTTP 路由与 Handler 改用 Gin，保留 Handler → Service → Repository 分层以及现有接口、Cookie、来源校验与超时规则。
+- Repository 改用 GORM 连接和事务，常规读写使用 ORM；复杂 PostgreSQL、pgvector、任务领取与条件发布通过 GORM 参数化 SQL 执行。保留同步会话锁和失败回滚语义。
+- 移除 Chi、sqlc 生成代码、配置和 SQL 生成命令，更新存储模型、模块模板与架构约束；表结构仍由 Goose 管理。
+
+## 移除应用标签（2026-11-05）
+
+- 新增 00024 删除 tags、project_tags，读取视图只保留项目与独立简介，GitHub 原生 topics 保留。
+- 清理项目模型、列表接口、收藏匹配和搜索中的标签、别名及 category/categories 兼容字段，同步更新查询与 API 类型。
+- 清理旧搜索索引及任务，使用 qwen3-search-v2 自动重建；项目和 Trending 缓存升级版本，避免返回旧字段。
+
 ## 统一后端分层架构（2026-11-05）
 
 - 认证、项目、Trending、Top100、收藏、README、搜索、站点仓库、Star 与统计统一按 Handler、Service、业务接口和存储/外部适配器划分职责，Service 不依赖 HTTP、数据库驱动或 Redis。

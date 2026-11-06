@@ -11,6 +11,8 @@ import (
 	"gitdaily/api/internal/auth"
 	"gitdaily/api/internal/github"
 	"gitdaily/api/internal/stars"
+
+	"github.com/gin-gonic/gin"
 )
 
 type StarHandler struct {
@@ -23,7 +25,8 @@ func NewStarHandler(login CurrentUserResolver, service *StarService, origin stri
 	return &StarHandler{login: login, service: service, origin: origin}
 }
 
-func (h *StarHandler) Get(w http.ResponseWriter, r *http.Request) {
+func (h *StarHandler) Get(c *gin.Context) {
+	w, r := c.Writer, c.Request
 	user, ok := h.currentUser(w, r)
 	if !ok {
 		return
@@ -36,7 +39,8 @@ func (h *StarHandler) Get(w http.ResponseWriter, r *http.Request) {
 	h.respond(w, http.StatusOK, StarResponse{Starred: starred})
 }
 
-func (h *StarHandler) Put(w http.ResponseWriter, r *http.Request) {
+func (h *StarHandler) Put(c *gin.Context) {
+	w, r := c.Writer, c.Request
 	if r.Header.Get("Origin") != h.origin || r.Header.Get("Sec-Fetch-Site") == "cross-site" {
 		h.respond(w, http.StatusForbidden, StarError{Code: "origin_rejected", Error: "请求来源无效"})
 		return

@@ -1,31 +1,25 @@
 package __MODULE__
 
 import (
-	"context"
-	"errors"
+ "context"
+ "errors"
 
-	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgxpool"
+ "gorm.io/gorm"
 )
 
-type Repository struct {
-	pool *pgxpool.Pool
-}
+type Repository struct { database *gorm.DB }
 
 var _ Store = (*Repository)(nil)
 
-func NewRepository(pool *pgxpool.Pool) *Repository {
-	return &Repository{pool: pool}
+func NewRepository(database *gorm.DB) *Repository {
+ return &Repository{database: database}
 }
 
 func (r *Repository) Get(ctx context.Context, id string) (Record, error) {
-	var record Record
-	// Replace this example with the module's migration and generated sqlc query.
-	// Keep query parameters, row conversion and driver errors inside this adapter.
-	err := r.pool.QueryRow(ctx, "SELECT id, name FROM example_records WHERE id = $1", id).
-		Scan(&record.ID, &record.Name)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return Record{}, ErrNotFound
-	}
-	return record, err
+ var row recordRow
+ // Add the real table with a Goose migration. Multi-step atomic writes belong
+ // in a GORM transaction inside this repository.
+ err := r.database.WithContext(ctx).Where("id = ?", id).Take(&row).Error
+ if errors.Is(err, gorm.ErrRecordNotFound) { return Record{}, ErrNotFound }
+ return Record{ID: row.ID, Name: row.Name}, err
 }

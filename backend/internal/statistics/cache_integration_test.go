@@ -7,6 +7,8 @@ import (
 	"testing"
 	"time"
 
+	"gitdaily/api/internal/testutil"
+
 	"github.com/redis/go-redis/v9"
 )
 
@@ -20,14 +22,19 @@ func TestStatisticsCacheIntegration(t *testing.T) {
 	}
 	client := redis.NewClient(&redis.Options{Addr: os.Getenv("TEST_REDIS_ADDR"), Password: os.Getenv("TEST_REDIS_PASSWORD")})
 	t.Cleanup(func() { _ = client.Close() })
-	repo := NewRepository(pool, client)
-	repo.prefix = fmt.Sprintf("gitdaily:test:statistics:cache:%d:", time.Now().UnixNano())
+	repo := NewRepository(testutil.GORM(t, pool))
+	prefix := fmt.Sprintf("gitdaily:test:statistics:cache:%d:", time.Now().UnixNano())
+	deduplicator := NewRedisDeduplicator(client)
+	deduplicator.prefix = prefix + "visit:"
+	cache := NewRedisCache(client)
+	cache.prefix = prefix
+	service := NewService(repo, deduplicator, cache)
 	const visitID = "00000000-0000-4000-8000-000000000001"
-	t.Cleanup(func() { _ = client.Del(ctx, repo.cacheKey(), repo.prefix+visitID).Err() })
-	if _, err := repo.Get(ctx); err != nil {
+	t.Cleanup(func() { _ = client.Del(ctx, cache.cacheKey(), deduplicator.prefix+visitID).Err() })
+	if _, err := service.Get(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if ttl := client.PTTL(ctx, repo.cacheKey()).Val(); ttl <= 0 || ttl > statisticsCacheTTL {
+	if ttl := client.PTTL(ctx, cache.cacheKey()).Val(); ttl <= 0 || ttl > statisticsCacheTTL {
 		t.Fatal("cache must expire within three seconds", ttl)
 	}
 
@@ -35,7 +42,7 @@ func TestStatisticsCacheIntegration(t *testing.T) {
 	if _, err := pool.Exec(ctx, "ALTER TABLE site_daily_statistics RENAME TO hidden_statistics"); err != nil {
 		t.Fatal(err)
 	}
-	if totals, err := repo.Get(ctx); err != nil || totals != (Totals{}) {
+	if totals, err := service.Get(ctx); err != nil || totals != (Totals{}) {
 		t.Fatal("cache hit queried PostgreSQL", totals, err)
 	}
 	if _, err := pool.Exec(ctx, "ALTER TABLE hidden_statistics RENAME TO site_daily_statistics"); err != nil {
@@ -44,10 +51,10 @@ func TestStatisticsCacheIntegration(t *testing.T) {
 
 	// A new visit must bypass the cached zero and refresh the public snapshot.
 	want := Totals{TotalVisits: 1}
-	if totals, err := repo.RecordVisit(ctx, visitID); err != nil || totals != want {
+	if totals, err := service.RecordVisit(ctx, visitID); err != nil || totals != want {
 		t.Fatal("new visit did not return fresh totals", totals, err)
 	}
-	if totals, ok := repo.getCachedTotals(ctx); !ok || totals != want {
+	if totals, ok := cache.Get(ctx); !ok || totals != want {
 		t.Fatal("write did not refresh cache", totals, ok)
 	}
 
@@ -55,36 +62,35 @@ func TestStatisticsCacheIntegration(t *testing.T) {
 	if _, err := pool.Exec(ctx, "ALTER TABLE site_daily_statistics RENAME TO hidden_statistics"); err != nil {
 		t.Fatal(err)
 	}
-	if totals, err := repo.RecordVisit(ctx, visitID); err != nil || totals != want {
+	if totals, err := service.RecordVisit(ctx, visitID); err != nil || totals != want {
 		t.Fatal("duplicate visit queried PostgreSQL", totals, err)
 	}
 	if _, err := pool.Exec(ctx, "ALTER TABLE hidden_statistics RENAME TO site_daily_statistics"); err != nil {
 		t.Fatal(err)
 	}
-	if err := client.PExpire(ctx, repo.cacheKey(), -time.Second).Err(); err != nil {
+	if err := client.PExpire(ctx, cache.cacheKey(), -time.Second).Err(); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := pool.Exec(ctx, "UPDATE site_daily_statistics SET new_registrations = 1"); err != nil {
 		t.Fatal(err)
 	}
 	want.TotalRegisteredUsers = 1
-	if totals, err := repo.Get(ctx); err != nil || totals != want {
+	if totals, err := service.Get(ctx); err != nil || totals != want {
 		t.Fatal("expired cache did not reload PostgreSQL", totals, err)
 	}
 	for _, invalid := range []string{"not-json", "{}", "null", `{"totalVisits":-1,"totalRegisteredUsers":1}`} {
-		if err := client.Set(ctx, repo.cacheKey(), invalid, statisticsCacheTTL).Err(); err != nil {
+		if err := client.Set(ctx, cache.cacheKey(), invalid, statisticsCacheTTL).Err(); err != nil {
 			t.Fatal(err)
 		}
-		if totals, err := repo.Get(ctx); err != nil || totals != want {
+		if totals, err := service.Get(ctx); err != nil || totals != want {
 			t.Fatal("invalid cache must fall back to PostgreSQL", invalid, totals, err)
 		}
 	}
 	for _, redisClient := range []redis.Cmdable{nil, unavailableCacheClient(client), failedCacheWriteClient{Cmdable: client}} {
-		if err := client.Del(ctx, repo.cacheKey()).Err(); err != nil {
+		if err := client.Del(ctx, cache.cacheKey()).Err(); err != nil {
 			t.Fatal(err)
 		}
-		fallback := NewRepository(pool, redisClient)
-		fallback.prefix = repo.prefix
+		fallback := NewService(NewRepository(testutil.GORM(t, pool)), NewRedisDeduplicator(redisClient), NewRedisCache(redisClient))
 		if totals, err := fallback.Get(ctx); err != nil || totals != want {
 			t.Fatal("optional cache failure affected persisted reads", totals, err)
 		}

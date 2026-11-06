@@ -300,7 +300,7 @@ paths:
   /api/v1/projects:
     get:
       operationId: listProjects
-      summary: 按 Star 数降序获取项目及分类，同分按 id 排序，不在此请求中访问 GitHub
+      summary: 按 Star 数降序获取项目，同分按 id 排序，不在此请求中访问 GitHub
       responses:
         '200':
           description: 项目列表，unavailable 表示部分元数据尚未同步或最近同步失败
@@ -900,7 +900,7 @@ components:
           type: boolean
     Project:
       type: object
-      required: [id, description, tags, category, language, stars, topics, archived, disabled, fork, isTemplate, dataAvailable]
+      required: [id, description, language, stars, topics, archived, disabled, fork, isTemplate, dataAvailable]
       properties:
         id:
           type: string
@@ -908,15 +908,6 @@ components:
         description:
           type: string
           description: project_enrichments 中的中文短介绍；尚未生成时为空，GitHub 同步不会覆盖
-        tags:
-          type: array
-          description: 应用维护的多值标签；不包含 GitHub 原始 topics，未标注时为空数组
-          items:
-            type: string
-        category:
-          type: string
-          deprecated: true
-          description: 兼容字段，返回第一个标签，无标签时返回未分类
         language:
           type: string
         stars:
@@ -1078,21 +1069,11 @@ components:
           description: 当前榜单项目中最近一次成功计算时间
     ProjectsResponse:
       type: object
-      required: [projects, tags, categories, unavailable]
+      required: [projects, unavailable]
       properties:
         projects:
           type: array
           items:
             $ref: '#/components/schemas/Project'
-        tags:
-          type: array
-          items:
-            type: string
-        categories:
-          type: array
-          deprecated: true
-          description: tags 的兼容别名
-          items:
-            type: string
         unavailable:
           type: boolean

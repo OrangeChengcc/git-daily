@@ -10,14 +10,6 @@ type Hit struct {
 	MatchType string  `json:"matchType"`
 }
 
-type Response struct {
-	Query           string `json:"query"`
-	Projects        []Hit  `json:"projects"`
-	Mode            string `json:"mode"`
-	Degraded        bool   `json:"degraded"`
-	IndexedProjects int64  `json:"indexedProjects"`
-}
-
 type KeywordCandidate struct {
 	ProjectID    string
 	KeywordScore float64
@@ -35,8 +27,6 @@ type Source struct {
 	Description       string
 	Language          string
 	Topics            []string
-	Tags              []string
-	Aliases           string
 	Readme            string
 }
 
@@ -64,8 +54,4 @@ type Inspiration struct {
 	Lane        int16  `json:"lane"`
 	Position    int32  `json:"position"`
 	Highlighted bool   `json:"highlighted"`
-}
-
-type InspirationsResponse struct {
-	Items []Inspiration `json:"items"`
 }

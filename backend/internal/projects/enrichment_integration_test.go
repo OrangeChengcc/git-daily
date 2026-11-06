@@ -2,12 +2,14 @@ package projects
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"os"
 	"reflect"
-	"strings"
 	"testing"
 	"time"
+
+	"gitdaily/api/internal/testutil"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -86,7 +88,7 @@ INSERT INTO user_favorites(user_id,project_id)
  VALUES ('00000000-0000-0000-0000-000000000001','test/manual');`)
 	before := scalar(`SELECT jsonb_agg(to_jsonb(p) - 'description' - 'category' ORDER BY id)::text FROM projects p`)
 	for range 2 {
-		if _, err := provider.Up(ctx); err != nil {
+		if _, err := provider.UpTo(ctx, 15); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -108,45 +110,71 @@ INSERT INTO user_favorites(user_id,project_id)
 	if scalar(`SELECT ((SELECT count(*) FROM user_favorites) + (SELECT count(*) FROM project_readmes) + (SELECT count(*) FROM project_search_documents))::text`) != "3" {
 		t.Fatal("migration lost dependent data")
 	}
-	store := NewRepository(pool)
+	store := NewRepository(testutil.GORM(t, pool))
 	empty, err := store.GetProject(ctx, "test/empty")
-	if err != nil || empty.Description != "" || empty.Tags == nil || len(empty.Tags) != 0 {
-		t.Fatalf("missing enrichment must not hide a project or produce null tags: %+v, %v", empty, err)
+	if err != nil || empty.Description != "" {
+		t.Fatalf("missing enrichment must not hide a project: %+v, %v", empty, err)
 	}
 	manual, err := store.GetProject(ctx, "test/manual")
-	if err != nil || manual.Description != "原有中文简介" || !reflect.DeepEqual(manual.Tags, []string{"自定义分类"}) || !reflect.DeepEqual(manual.Topics, []string{"github-topic"}) {
-		t.Fatalf("legacy labels and GitHub topics must remain separate: %+v, %v", manual, err)
+	if err != nil || manual.Description != "原有中文简介" || !reflect.DeepEqual(manual.Topics, []string{"github-topic"}) {
+		t.Fatalf("original introductions and GitHub topics must survive: %+v, %v", manual, err)
 	}
-	// The old one-category schema must round-trip safely before multi-tag use.
-	if _, err := provider.DownTo(ctx, 14); err != nil {
+	// Exercise removal with both populated tag data and an existing search index.
+	if _, err := provider.UpTo(ctx, 23); err != nil {
 		t.Fatal(err)
 	}
-	if scalar(`SELECT description || ':' || category FROM projects WHERE id='test/manual'`) != "原有中文简介:自定义分类" {
-		t.Fatal("rollback lost the original description or category")
+	exec(`UPDATE tags SET aliases=ARRAY['removed-alias'] WHERE slug='ai';
+INSERT INTO project_tags(project_id,tag_id,source) SELECT 'test/manual',id,'ai' FROM tags WHERE slug='ai';
+INSERT INTO project_search_index_jobs(project_id,content_hash,embedding_model,search_text)
+ VALUES ('test/manual',repeat('d',64),'test-model','removed-alias');`)
+	retained := scalar(`SELECT jsonb_agg(to_jsonb(p) ORDER BY id)::text FROM projects p`)
+	enrichments := scalar(`SELECT jsonb_agg(to_jsonb(e) ORDER BY project_id)::text FROM project_enrichments e`)
+	for range 2 {
+		if _, err := provider.Up(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if scalar(`SELECT (to_regclass(current_schema() || '.tags') IS NULL AND to_regclass(current_schema() || '.project_tags') IS NULL)::text`) != "true" {
+		t.Fatal("application tag tables must be removed")
+	}
+	if scalar(`SELECT jsonb_agg(to_jsonb(p) ORDER BY id)::text FROM projects p`) != retained || scalar(`SELECT jsonb_agg(to_jsonb(e) ORDER BY project_id)::text FROM project_enrichments e`) != enrichments {
+		t.Fatal("removing labels must preserve all project and introduction data")
+	}
+	if scalar(`SELECT ((SELECT count(*) FROM user_favorites) + (SELECT count(*) FROM project_readmes))::text`) != "2" {
+		t.Fatal("removing labels lost dependent source data")
+	}
+	if scalar(`SELECT ((SELECT count(*) FROM project_search_documents) + (SELECT count(*) FROM project_search_index_jobs))::text`) != "0" {
+		t.Fatal("search indexes containing removed labels must be invalidated")
+	}
+	got, err := store.GetProject(ctx, "test/manual")
+	if err != nil || got.Description != manual.Description || !reflect.DeepEqual(got.Topics, manual.Topics) {
+		t.Fatalf("current read model lost introduction or GitHub topics: %+v, %v", got, err)
+	}
+	payload, err := json.Marshal(got)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(payload, &fields); err != nil {
+		t.Fatal(err)
+	}
+	for _, removed := range []string{"tags", "category", "categories"} {
+		if _, exists := fields[removed]; exists {
+			t.Fatal("removed label fields leaked in API", removed)
+		}
+	}
+	// Downgrade restores the previous structure, without inventing deleted labels.
+	if _, err := provider.DownTo(ctx, 23); err != nil {
+		t.Fatal(err)
+	}
+	if scalar(`SELECT count(*)::text FROM tags`) != "0" {
+		t.Fatal("downgrade must not invent old labels")
 	}
 	if _, err := provider.Up(ctx); err != nil {
 		t.Fatal(err)
 	}
-	exec(`UPDATE tags SET aliases=ARRAY['artificial intelligence','人工智能'] WHERE slug='ai';
-INSERT INTO project_tags(project_id,tag_id,source) SELECT 'test/manual',id,'ai' FROM tags WHERE slug='ai';`)
-	multi, err := store.GetProject(ctx, "test/manual")
-	if err != nil || !reflect.DeepEqual(multi.Tags, []string{"AI", "自定义分类"}) {
-		t.Fatalf("project must support multiple ordered tags: %+v, %v", multi, err)
-	}
-	if _, err := provider.DownTo(ctx, 14); err == nil || !strings.Contains(err.Error(), "multiple tags") {
-		t.Fatal("rollback must refuse to discard multiple tags", err)
-	}
-	if got, err := store.GetProject(ctx, "test/manual"); err != nil || len(got.Tags) != 2 {
-		t.Fatal("failed rollback must be atomic", err)
-	}
-	if _, err := pool.Exec(ctx, `INSERT INTO project_tags(project_id,tag_id) SELECT 'test/manual',id FROM tags WHERE slug='ai'`); err == nil {
-		t.Fatal("duplicate tag assignment must be rejected")
-	}
 	exec(`DELETE FROM projects WHERE id='test/manual'`)
-	if scalar(`SELECT ((SELECT count(*) FROM project_tags WHERE project_id='test/manual') + (SELECT count(*) FROM project_enrichments WHERE project_id='test/manual'))::text`) != "0" {
-		t.Fatal("project deletion must cascade to enrichment and tags")
-	}
-	if scalar(`SELECT count(*)::text FROM tags`) != "2" {
-		t.Fatal("project deletion must retain the shared tag dictionary")
+	if scalar(`SELECT count(*)::text FROM project_enrichments WHERE project_id='test/manual'`) != "0" {
+		t.Fatal("project deletion must still cascade to enrichment")
 	}
 }

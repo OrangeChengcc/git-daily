@@ -5,7 +5,6 @@ import (
 	"time"
 
 	"gitdaily/api/internal/github"
-	db "gitdaily/api/internal/platform/postgres/sqlc"
 )
 
 func (r *Repository) ListStarSyncCandidates(ctx context.Context, dueBefore time.Time) ([]StarSyncCandidate, error) {
@@ -15,7 +14,7 @@ func (r *Repository) ListStarSyncCandidates(ctx context.Context, dueBefore time.
 	}
 	projects := make([]StarSyncCandidate, 0, len(rows))
 	for _, row := range rows {
-		project := row.ProjectCatalog
+		project := row.Catalog
 		path := project.ID
 		if project.GithubFullName.Valid && project.GithubFullName.String != "" {
 			path = project.GithubFullName.String
@@ -26,18 +25,19 @@ func (r *Repository) ListStarSyncCandidates(ctx context.Context, dueBefore time.
 }
 
 func (r *Repository) SaveStarHistory(ctx context.Context, id string, history []github.StarWeek, totals StarTotals, fetchedAt time.Time) error {
-	tx, err := r.pool.Begin(ctx)
+	tx := r.database.WithContext(ctx).Begin()
+	err := tx.Error
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback(ctx)
+	defer tx.Rollback()
 	queries := r.queries.WithTx(tx)
 	for _, week := range history {
-		if err := queries.SaveStarWeek(ctx, db.SaveStarWeekParams{ProjectID: id, WeekStart: week.Week, WeeklyTotal: week.Total, DailyCounts: week.Days, FetchedAt: timestamp(fetchedAt)}); err != nil {
+		if err := queries.SaveStarWeek(ctx, saveStarWeekParams{ProjectID: id, WeekStart: week.Week, WeeklyTotal: week.Total, DailyCounts: week.Days, FetchedAt: timestamp(fetchedAt)}); err != nil {
 			return err
 		}
 	}
-	params := db.SaveTrendingStatsParams{ProjectID: id, CalculatedAt: timestamp(fetchedAt)}
+	params := saveTrendingStatsParams{ProjectID: id, CalculatedAt: timestamp(fetchedAt)}
 	if totals.Today != nil {
 		params.StarsToday = number(*totals.Today)
 	}
@@ -50,14 +50,14 @@ func (r *Repository) SaveStarHistory(ctx context.Context, id string, history []g
 	if err := queries.SaveTrendingStats(ctx, params); err != nil {
 		return err
 	}
-	return tx.Commit(ctx)
+	return tx.Commit().Error
 }
 
 func (r *Repository) MarkStarSyncFailed(ctx context.Context, id string) error {
 	return r.queries.MarkStarSyncFailed(ctx, id)
 }
 
-func (r *Repository) ListTrendingProjects(ctx context.Context) ([]db.ListTrendingProjectsRow, error) {
+func (r *Repository) listTrendingRows(ctx context.Context) ([]listTrendingProjectsRow, error) {
 	return r.queries.ListTrendingProjects(ctx)
 }
 

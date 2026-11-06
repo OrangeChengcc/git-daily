@@ -82,7 +82,7 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	defer pool.Close()
+	defer postgres.Close(pool)
 	store := projects.NewRepository(pool)
 	store.ConfigureCheckInterval(cfg.ProjectCheckInterval)
 	release, acquired, err := store.TrySyncLock(ctx)
@@ -141,7 +141,7 @@ func run() error {
 	}
 	existing := map[int64]bool{}
 	if *skipExisting {
-		rows, err := pool.Query(ctx, "SELECT github_id FROM projects WHERE github_id IS NOT NULL AND synced_at IS NOT NULL AND stars IS NOT NULL AND subscribers_count IS NOT NULL AND NOT sync_failed")
+		rows, err := pool.WithContext(ctx).Raw("SELECT github_id FROM projects WHERE github_id IS NOT NULL AND synced_at IS NOT NULL AND stars IS NOT NULL AND subscribers_count IS NOT NULL AND NOT sync_failed").Rows()
 		if err != nil {
 			return err
 		}

@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	db "gitdaily/api/internal/platform/postgres/sqlc"
+	"gitdaily/api/internal/testutil"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -58,7 +58,7 @@ func TestTrendingPostgresIntegration(t *testing.T) {
 	if _, err := pool.Exec(ctx, `INSERT INTO projects(id,visibility,synced_at,stars,github_full_name,github_created_at) VALUES ('stable/repo','public',now(),100,'renamed/repo','2020-01-01'),('archived/repo','public',now(),500,'archived/repo','2020-01-01'); UPDATE projects SET archived=true WHERE id='archived/repo'`); err != nil {
 		t.Fatal(err)
 	}
-	repository := NewRepository(pool)
+	repository := NewRepository(testutil.GORM(t, pool))
 	now := time.Date(2026, 10, 31, 15, 0, 0, 0, time.UTC)
 	week := time.Date(2026, 10, 25, 0, 0, 0, 0, time.UTC).Unix()
 	history := testStarHistory(week, 6)
@@ -75,15 +75,15 @@ func TestTrendingPostgresIntegration(t *testing.T) {
 	if err := pool.QueryRow(ctx, "SELECT count(*) FROM project_star_history").Scan(&weeks); err != nil || weeks != 6 {
 		t.Fatal("refresh must replace weekly rows", weeks, err)
 	}
-	rows, err := repository.ListTrendingProjects(ctx)
-	if err != nil || len(rows) != 1 || rows[0].ProjectCatalog.ID != "stable/repo" || rows[0].ProjectTrendingStat.StarsToday.Int64 != 7 {
+	rows, err := repository.listTrendingRows(ctx)
+	if err != nil || len(rows) != 1 || rows[0].Catalog.ID != "stable/repo" || rows[0].Stats.StarsToday.Int64 != 7 {
 		t.Fatal("persisted growth join failed", rows, err)
 	}
 	if err := repository.MarkStarSyncFailed(ctx, "stable/repo"); err != nil {
 		t.Fatal(err)
 	}
-	rows, err = repository.ListTrendingProjects(ctx)
-	if err != nil || len(rows) != 1 || !rows[0].ProjectTrendingStat.SyncFailed || rows[0].ProjectTrendingStat.StarsToday.Int64 != 7 {
+	rows, err = repository.listTrendingRows(ctx)
+	if err != nil || len(rows) != 1 || !rows[0].Stats.SyncFailed || rows[0].Stats.StarsToday.Int64 != 7 {
 		t.Fatal("failure must preserve good totals", rows, err)
 	}
 	// A later bad weekly row must roll back earlier writes and the summary together.
@@ -94,8 +94,8 @@ func TestTrendingPostgresIntegration(t *testing.T) {
 	if err := repository.SaveStarHistory(ctx, "stable/repo", bad, totals, now.Add(time.Minute)); err == nil {
 		t.Fatal("bad history must reject transaction")
 	}
-	row, err := db.New(pool).ListTrendingProjects(ctx)
-	if err != nil || len(row) != 1 || !row[0].ProjectTrendingStat.CalculatedAt.Time.Equal(now) {
+	row, err := newQueries(testutil.GORM(t, pool)).ListTrendingProjects(ctx)
+	if err != nil || len(row) != 1 || !row[0].Stats.CalculatedAt.Time.Equal(now) {
 		t.Fatal("failed transaction changed statistics", row, err)
 	}
 	var latestDay int64

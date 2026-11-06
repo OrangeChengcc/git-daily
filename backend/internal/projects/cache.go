@@ -9,7 +9,7 @@ import (
 	"github.com/redis/go-redis/v9"
 )
 
-const cachePrefix = "gitdaily:projects:v5:"
+const cachePrefix = "gitdaily:projects:v6:"
 
 type Cache struct {
 	client *redis.Client
@@ -37,7 +37,7 @@ func (c *Cache) Get(ctx context.Context) (ListResponse, string, error) {
 	}
 	var result ListResponse
 	err = json.Unmarshal(data, &result)
-	if err == nil && (result.Projects == nil || result.Tags == nil || result.Categories == nil) {
+	if err == nil && (result.Projects == nil) {
 		err = errors.New("invalid project cache payload")
 	}
 	return result, revision, err

@@ -37,23 +37,23 @@ func Run(ctx context.Context, cfg config.Config, mode Mode) error {
 	if err != nil {
 		return err
 	}
-	defer pool.Close()
+	defer postgres.Close(pool)
 	schemaCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
-	_, err = pool.Exec(schemaCtx, "SELECT 1 FROM project_catalog p LEFT JOIN project_enrichments e ON e.project_id = p.id LEFT JOIN project_tags pt ON pt.project_id = p.id LEFT JOIN tags t ON t.id = pt.tag_id LEFT JOIN project_trending_stats s ON s.project_id = p.id LEFT JOIN project_star_history h ON h.project_id = p.id LEFT JOIN user_favorites f ON f.project_id = p.id LEFT JOIN project_readmes r ON r.project_id = p.id LEFT JOIN project_readme_media rm ON rm.project_id = p.id LEFT JOIN project_search_documents sd ON sd.project_id = p.id LEFT JOIN project_search_index_jobs sj ON sj.project_id = p.id LIMIT 0")
+	err = pool.WithContext(schemaCtx).Exec("SELECT 1 FROM project_catalog p LEFT JOIN project_enrichments e ON e.project_id = p.id LEFT JOIN project_trending_stats s ON s.project_id = p.id LEFT JOIN project_star_history h ON h.project_id = p.id LEFT JOIN user_favorites f ON f.project_id = p.id LEFT JOIN project_readmes r ON r.project_id = p.id LEFT JOIN project_readme_media rm ON rm.project_id = p.id LEFT JOIN project_search_documents sd ON sd.project_id = p.id LEFT JOIN project_search_index_jobs sj ON sj.project_id = p.id LIMIT 0").Error
 	cancel()
 	if err != nil {
 		return fmt.Errorf("database schema unavailable; run make db-init")
 	}
-	if _, err := pool.Exec(ctx, "SELECT 1 FROM project_readme_renders LIMIT 0"); err != nil {
+	if err := pool.WithContext(ctx).Exec("SELECT 1 FROM project_readme_renders LIMIT 0").Error; err != nil {
 		return fmt.Errorf("README rendering schema unavailable; run make db-migrate")
 	}
-	if _, err := pool.Exec(ctx, "SELECT s.next_check_at,c.paused_until FROM project_sync_state s CROSS JOIN github_api_sync_control c LIMIT 0"); err != nil {
+	if err := pool.WithContext(ctx).Exec("SELECT s.next_check_at,c.paused_until FROM project_sync_state s CROSS JOIN github_api_sync_control c LIMIT 0").Error; err != nil {
 		return fmt.Errorf("project sync schema unavailable; run make db-migrate")
 	}
-	if _, err := pool.Exec(ctx, "SELECT s.status,c.paused_until FROM project_readme_sync_state s CROSS JOIN readme_sync_control c LIMIT 0"); err != nil {
+	if err := pool.WithContext(ctx).Exec("SELECT s.status,c.paused_until FROM project_readme_sync_state s CROSS JOIN readme_sync_control c LIMIT 0").Error; err != nil {
 		return fmt.Errorf("README scheduling schema unavailable; run make db-migrate")
 	}
-	if _, err := pool.Exec(ctx, "SELECT 1 FROM top100_snapshots s LEFT JOIN top100_entries e ON e.snapshot_id = s.id LIMIT 0"); err != nil {
+	if err := pool.WithContext(ctx).Exec("SELECT 1 FROM top100_snapshots s LEFT JOIN top100_entries e ON e.snapshot_id = s.id LIMIT 0").Error; err != nil {
 		return fmt.Errorf("Top100 schema unavailable; run make db-migrate")
 	}
 	redis := redisplatform.NewClient(cfg.RedisAddr, cfg.RedisPassword)
@@ -103,18 +103,18 @@ func Run(ctx context.Context, cfg config.Config, mode Mode) error {
 		return top100.Sync(ctx, true)
 	}
 	userRepository := auth.NewRepository(pool)
-	statsRepository := statistics.NewRepository(pool, redis)
+	statsRepository := statistics.NewRepository(pool)
 	checkStatsCtx, checkStatsCancel := context.WithTimeout(ctx, 5*time.Second)
 	// Validate PostgreSQL directly: a cached snapshot must not hide a missing migration.
-	_, err = pool.Exec(checkStatsCtx, "SELECT statistic_date, new_visits, new_registrations FROM site_daily_statistics LIMIT 0")
+	err = pool.WithContext(checkStatsCtx).Exec("SELECT statistic_date, new_visits, new_registrations FROM site_daily_statistics LIMIT 0").Error
 	checkStatsCancel()
 	if err != nil {
 		return fmt.Errorf("site statistics schema unavailable; run make db-migrate")
 	}
-	stats := statistics.NewHandler(statistics.NewService(statsRepository), cfg.AppBaseURL)
+	stats := statistics.NewHandler(statistics.NewService(statsRepository, statistics.NewRedisDeduplicator(redis), statistics.NewRedisCache(redis)), cfg.AppBaseURL)
 	if cfg.GitHubOAuthClientID != "" {
 		checkCtx, checkCancel := context.WithTimeout(ctx, 5*time.Second)
-		_, err := pool.Exec(checkCtx, "SELECT u.id FROM users u LEFT JOIN user_github_tokens t ON t.user_id = u.id LIMIT 0")
+		err := pool.WithContext(checkCtx).Exec("SELECT u.id FROM users u LEFT JOIN user_github_tokens t ON t.user_id = u.id LIMIT 0").Error
 		checkCancel()
 		if err != nil {
 			return fmt.Errorf("user schema unavailable; run make db-migrate")
@@ -147,7 +147,7 @@ func Run(ctx context.Context, cfg config.Config, mode Mode) error {
 	favoriteSync := favorites.NewSyncService(favoriteRepository, starService, repository, projectCache)
 	favoriteHandler := favorites.NewHandler(favorites.NewService(favoriteRepository, favoriteSync), login, cfg.AppBaseURL)
 
-	searchService := search.NewService(search.NewRepository(pool), search.NewClient(cfg.EmbeddingAPIURL, cfg.EmbeddingAPIKey, cfg.EmbeddingModel), search.NewCache(redis))
+	searchService := search.NewService(search.NewRepository(pool), search.NewClient(cfg.EmbeddingAPIURL, cfg.EmbeddingAPIKey, cfg.EmbeddingModel), search.NewCache(redis), repository)
 	stopJobs := startJobs(ctx, cfg, service, official, favoriteSync, readmeService, top100, searchService)
 	defer stopJobs()
 	handlers := server.Handlers{
@@ -163,7 +163,7 @@ func Run(ctx context.Context, cfg config.Config, mode Mode) error {
 		Search:         search.NewHandler(searchService),
 	}
 	router := server.NewRouter(handlers, func(ctx context.Context) error {
-		if err := pool.Ping(ctx); err != nil {
+		if err := postgres.Ping(ctx, pool); err != nil {
 			return err
 		}
 		return redis.Ping(ctx).Err()

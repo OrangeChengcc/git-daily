@@ -2,36 +2,36 @@ package readme
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"time"
 
-	db "gitdaily/api/internal/platform/postgres/sqlc"
+	"gitdaily/api/internal/platform/postgres"
 
-	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
-	"github.com/jackc/pgx/v5/pgxpool"
+	"gorm.io/gorm"
 )
 
 type Repository struct {
-	pool    *pgxpool.Pool
-	queries *db.Queries
+	database *gorm.DB
+	queries  *queries
 }
 
-func NewRepository(pool *pgxpool.Pool) *Repository {
-	return &Repository{pool: pool, queries: db.New(pool)}
+func NewRepository(database *gorm.DB) *Repository {
+	return &Repository{database: database, queries: newQueries(database)}
 }
 
-func (r *Repository) Get(ctx context.Context, projectID string) (db.ProjectReadme, error) {
+func (r *Repository) snapshot(ctx context.Context, projectID string) (projectReadmeRow, error) {
 	return r.queries.GetProjectReadme(ctx, projectID)
 }
 
-func (r *Repository) ListMedia(ctx context.Context, projectID string) ([]db.ListCurrentProjectReadmeMediaRow, error) {
+func (r *Repository) listMediaRows(ctx context.Context, projectID string) ([]listCurrentProjectReadmeMediaRow, error) {
 	items, err := r.queries.ListCurrentProjectReadmeMedia(ctx, projectID)
 	if err != nil {
 		return nil, err
 	}
 	if items == nil {
-		items = []db.ListCurrentProjectReadmeMediaRow{}
+		items = []listCurrentProjectReadmeMediaRow{}
 	}
 	return items, nil
 }
@@ -41,26 +41,27 @@ func (r *Repository) Save(ctx context.Context, projectID, sourceURL, commitSHA, 
 	if err != nil {
 		return err
 	}
-	tx, err := r.pool.Begin(ctx)
+	tx := r.database.WithContext(ctx).Begin()
+	err = tx.Error
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback(ctx)
+	defer tx.Rollback()
 	queries := r.queries.WithTx(tx)
 	if err := saveSnapshot(ctx, queries, projectID, sourceURL, commitSHA, hash, content, rendered, media); err != nil {
 		return err
 	}
-	return tx.Commit(ctx)
+	return tx.Commit().Error
 }
 
-func saveSnapshot(ctx context.Context, queries *db.Queries, projectID, sourceURL, commitSHA, hash, content, rendered string, media []Media) error {
-	if err := queries.UpsertProjectReadme(ctx, db.UpsertProjectReadmeParams{
+func saveSnapshot(ctx context.Context, queries *queries, projectID, sourceURL, commitSHA, hash, content, rendered string, media []Media) error {
+	if err := queries.UpsertProjectReadme(ctx, upsertProjectReadmeParams{
 		ProjectID: projectID, SourceUrl: sourceURL, CommitSha: text(commitSHA), ContentHash: hash,
 		Content: content, ContentBytes: int32(len([]byte(content))), Etag: pgtype.Text{}, FetchedAt: pgtype.Timestamptz{Time: time.Now().UTC(), Valid: true},
 	}); err != nil {
 		return err
 	}
-	if err := queries.UpsertProjectReadmeRender(ctx, db.UpsertProjectReadmeRenderParams{
+	if err := queries.UpsertProjectReadmeRender(ctx, upsertProjectReadmeRenderParams{
 		ProjectID: projectID, ReadmeHash: hash, SourceUrl: sourceURL, RendererVersion: rendererVersion, Html: rendered,
 	}); err != nil {
 		return err
@@ -69,7 +70,7 @@ func saveSnapshot(ctx context.Context, queries *db.Queries, projectID, sourceURL
 		return err
 	}
 	for index, item := range media {
-		if err := queries.InsertProjectReadmeMedia(ctx, db.InsertProjectReadmeMediaParams{
+		if err := queries.InsertProjectReadmeMedia(ctx, insertProjectReadmeMediaParams{
 			ProjectID: projectID, ReadmeHash: hash, Position: int32(index), Kind: item.Kind, Url: item.URL,
 			AltText: text(item.AltText), Title: text(item.Title), Recommended: item.Recommended,
 		}); err != nil {
@@ -82,14 +83,15 @@ func saveSnapshot(ctx context.Context, queries *db.Queries, projectID, sourceURL
 // SaveChecked publishes the snapshot and its seven-day schedule atomically.
 // Identical input and render version only change sync state, not content rows.
 func (r *Repository) SaveChecked(ctx context.Context, projectID, sourceURL, commitSHA, hash, content string, checkedAt, nextCheckAt time.Time) error {
-	tx, err := r.pool.Begin(ctx)
+	tx := r.database.WithContext(ctx).Begin()
+	err := tx.Error
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback(ctx)
+	defer tx.Rollback()
 	queries := r.queries.WithTx(tx)
-	existing, err := queries.GetProjectReadmeDetail(ctx, db.GetProjectReadmeDetailParams{ProjectID: projectID, RendererVersion: rendererVersion})
-	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+	existing, err := queries.GetProjectReadmeDetail(ctx, getProjectReadmeDetailParams{ProjectID: projectID, RendererVersion: rendererVersion})
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return err
 	}
 	if err != nil || existing.ContentHash != hash || existing.SourceUrl != sourceURL || !existing.Html.Valid {
@@ -101,36 +103,19 @@ func (r *Repository) SaveChecked(ctx context.Context, projectID, sourceURL, comm
 			return err
 		}
 	}
-	if err := queries.CompleteReadmeCheck(ctx, db.CompleteReadmeCheckParams{
+	if err := queries.CompleteReadmeCheck(ctx, completeReadmeCheckParams{
 		ProjectID: projectID, Status: "ready", CheckedAt: dateTime(checkedAt), NextCheckAt: dateTime(nextCheckAt),
 	}); err != nil {
 		return err
 	}
-	return tx.Commit(ctx)
+	return tx.Commit().Error
 }
 
 // A dedicated, schema-scoped session lock serializes README workers across
 // instances without blocking repository metadata sync or holding a transaction
 // open during GitHub requests.
 func (r *Repository) TryLock(ctx context.Context, lockID int32) (func(), bool, error) {
-	conn, err := r.pool.Acquire(ctx)
-	if err != nil {
-		return nil, false, err
-	}
-	var acquired bool
-	if err := conn.QueryRow(ctx, "SELECT pg_try_advisory_lock(hashtext(current_schema()), $1)", lockID).Scan(&acquired); err != nil || !acquired {
-		conn.Release()
-		return nil, false, err
-	}
-	return func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-		defer cancel()
-		var released bool
-		if err := conn.QueryRow(ctx, "SELECT pg_advisory_unlock(hashtext(current_schema()), $1)", lockID).Scan(&released); err != nil || !released {
-			_ = conn.Conn().Close(ctx)
-		}
-		conn.Release()
-	}, true, nil
+	return postgres.TrySessionLock(ctx, r.database, lockID)
 }
 
 func dateTime(value time.Time) pgtype.Timestamptz {
@@ -140,14 +125,15 @@ func dateTime(value time.Time) pgtype.Timestamptz {
 // SaveRender locks the README snapshot before publishing a background render.
 // A concurrent sync may have changed its text or commit while it was rendered.
 func (r *Repository) SaveRender(ctx context.Context, candidate RenderCandidate, rendered string) error {
-	tx, err := r.pool.Begin(ctx)
+	tx := r.database.WithContext(ctx).Begin()
+	err := tx.Error
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback(ctx)
+	defer tx.Rollback()
 	queries := r.queries.WithTx(tx)
 	current, err := queries.LockProjectReadme(ctx, candidate.ProjectID)
-	if errors.Is(err, pgx.ErrNoRows) {
+	if errors.Is(err, sql.ErrNoRows) {
 		return nil
 	}
 	if err != nil {
@@ -156,7 +142,7 @@ func (r *Repository) SaveRender(ctx context.Context, candidate RenderCandidate, 
 	if current.ContentHash != candidate.ContentHash || current.SourceUrl != candidate.SourceURL {
 		return nil
 	}
-	if err := queries.UpsertProjectReadmeRender(ctx, db.UpsertProjectReadmeRenderParams{
+	if err := queries.UpsertProjectReadmeRender(ctx, upsertProjectReadmeRenderParams{
 		ProjectID: candidate.ProjectID, ReadmeHash: candidate.ContentHash, SourceUrl: candidate.SourceURL,
 		RendererVersion: rendererVersion, Html: rendered,
 	}); err != nil {
@@ -167,14 +153,14 @@ func (r *Repository) SaveRender(ctx context.Context, candidate RenderCandidate, 
 		return err
 	}
 	for position, item := range MediaFromHTML(rendered) {
-		if err := queries.InsertProjectReadmeMedia(ctx, db.InsertProjectReadmeMediaParams{
+		if err := queries.InsertProjectReadmeMedia(ctx, insertProjectReadmeMediaParams{
 			ProjectID: candidate.ProjectID, ReadmeHash: candidate.ContentHash, Position: int32(position),
 			Kind: item.Kind, Url: item.URL, AltText: text(item.AltText), Title: text(item.Title), Recommended: item.Recommended,
 		}); err != nil {
 			return err
 		}
 	}
-	return tx.Commit(ctx)
+	return tx.Commit().Error
 }
 
 func text(value string) pgtype.Text {
@@ -187,14 +173,14 @@ func text(value string) pgtype.Text {
 func (r *Repository) ReadDetail(ctx context.Context, id string) (*ReadmeDetail, string, error) {
 	status := "pending"
 	state, err := r.queries.GetReadmeSyncState(ctx, id)
-	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return nil, status, err
 	}
 	if err == nil {
 		status = state.Status
 	}
-	snapshot, err := r.queries.GetProjectReadmeDetail(ctx, db.GetProjectReadmeDetailParams{ProjectID: id, RendererVersion: rendererVersion})
-	if errors.Is(err, pgx.ErrNoRows) {
+	snapshot, err := r.queries.GetProjectReadmeDetail(ctx, getProjectReadmeDetailParams{ProjectID: id, RendererVersion: rendererVersion})
+	if errors.Is(err, sql.ErrNoRows) {
 		return nil, status, nil
 	}
 	if err != nil {
@@ -211,7 +197,7 @@ func (r *Repository) ReadDetail(ctx context.Context, id string) (*ReadmeDetail, 
 }
 
 func (r *Repository) ReadMedia(ctx context.Context, id string) ([]MediaItem, error) {
-	items, err := r.ListMedia(ctx, id)
+	items, err := r.listMediaRows(ctx, id)
 	if err != nil {
 		return nil, err
 	}
@@ -247,7 +233,7 @@ func (r *Repository) SyncPausedUntil(ctx context.Context) (time.Time, error) {
 }
 
 func (r *Repository) Candidates(ctx context.Context, due time.Time, size int32, initial bool) ([]SyncCandidate, error) {
-	rows, err := r.queries.ListReadmeCandidates(ctx, db.ListReadmeCandidatesParams{DueAt: dateTime(due), BatchSize: size, InitialOnly: initial})
+	rows, err := r.queries.ListReadmeCandidates(ctx, listReadmeCandidatesParams{DueAt: dateTime(due), BatchSize: size, InitialOnly: initial})
 	items := make([]SyncCandidate, 0, len(rows))
 	for _, v := range rows {
 		items = append(items, SyncCandidate(v))
@@ -256,7 +242,7 @@ func (r *Repository) Candidates(ctx context.Context, due time.Time, size int32, 
 }
 
 func (r *Repository) CompleteCheck(ctx context.Context, id, status string, checked, next time.Time) error {
-	return r.queries.CompleteReadmeCheck(ctx, db.CompleteReadmeCheckParams{ProjectID: id, Status: status, CheckedAt: dateTime(checked), NextCheckAt: dateTime(next)})
+	return r.queries.CompleteReadmeCheck(ctx, completeReadmeCheckParams{ProjectID: id, Status: status, CheckedAt: dateTime(checked), NextCheckAt: dateTime(next)})
 }
 
 func (r *Repository) PauseSync(ctx context.Context, until time.Time) error {
@@ -264,5 +250,5 @@ func (r *Repository) PauseSync(ctx context.Context, until time.Time) error {
 }
 
 func (r *Repository) FailCheck(ctx context.Context, id string, next time.Time) error {
-	return r.queries.FailReadmeCheck(ctx, db.FailReadmeCheckParams{ProjectID: id, NextCheckAt: dateTime(next)})
+	return r.queries.FailReadmeCheck(ctx, failReadmeCheckParams{ProjectID: id, NextCheckAt: dateTime(next)})
 }

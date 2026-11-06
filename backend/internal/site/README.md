@@ -19,3 +19,7 @@
 公开仓库：`handler.go → service.go → RepositorySource / RepositoryCache`，`cache.go` 处理 Redis 快照与版本。用户 Star：`star_handler.go → star_service.go → RepositoryStars`，成功后由业务层触发公开缓存失效。`interfaces.go` 定义业务依赖，`http_interfaces.go` 仅承载 HTTP 会话解析边界，`model.go` 保存响应结构。
 
 统一格式见 [后端架构规范](../../../docs/backend-architecture.md)。
+
+## 模块内的模型与查询
+
+HTTP 响应结构位于 `response.go`，身份读取保持在 HTTP 边界；本模块不需要数据库存储模型。

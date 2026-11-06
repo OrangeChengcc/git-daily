@@ -2,28 +2,105 @@ package postgres
 
 import (
 	"context"
+	"database/sql"
+	"database/sql/driver"
 	"fmt"
+	"sync"
 	"time"
 
-	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/stdlib"
+	"gorm.io/driver/postgres"
+	"gorm.io/gorm"
+	"gorm.io/gorm/logger"
 )
 
-func Open(ctx context.Context, databaseURL string) (*pgxpool.Pool, error) {
-	config, err := pgxpool.ParseConfig(databaseURL)
+// FromSQLDB shares an existing database/sql pool without taking ownership of it.
+// Goose remains responsible for schema changes; GORM never runs AutoMigrate.
+func FromSQLDB(pool *sql.DB) (*gorm.DB, error) {
+	return gorm.Open(postgres.New(postgres.Config{Conn: pool}), &gorm.Config{
+		DisableAutomaticPing:   true,
+		SkipDefaultTransaction: true,
+		Logger:                 logger.Default.LogMode(logger.Silent),
+	})
+}
+
+func Open(ctx context.Context, databaseURL string) (*gorm.DB, error) {
+	config, err := pgx.ParseConfig(databaseURL)
 	if err != nil {
 		return nil, fmt.Errorf("invalid DATABASE_URL")
 	}
-	config.ConnConfig.ConnectTimeout = 5 * time.Second
-	config.MaxConns = 10
-	pool, err := pgxpool.NewWithConfig(ctx, config)
+	config.ConnectTimeout = 5 * time.Second
+	pool := stdlib.OpenDB(*config)
+	database, err := FromSQLDB(pool)
 	if err != nil {
-		return nil, fmt.Errorf("create PostgreSQL pool")
+		_ = pool.Close()
+		return nil, fmt.Errorf("create PostgreSQL connection")
 	}
+	pool.SetMaxOpenConns(10)
+	pool.SetMaxIdleConns(10)
 	checkCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	if err := pool.Ping(checkCtx); err != nil {
-		pool.Close()
+	if err := pool.PingContext(checkCtx); err != nil {
+		_ = pool.Close()
 		return nil, fmt.Errorf("PostgreSQL unavailable; start dependencies and run make db-init")
 	}
-	return pool, nil
+	return database, nil
+}
+
+func Close(database *gorm.DB) error {
+	pool, err := database.DB()
+	if err != nil {
+		return err
+	}
+	return pool.Close()
+}
+
+func Ping(ctx context.Context, database *gorm.DB) error {
+	pool, err := database.DB()
+	if err != nil {
+		return err
+	}
+	return pool.PingContext(ctx)
+}
+
+// TrySessionLock pins one physical connection until release. A failed unlock
+// discards it, preventing an advisory lock leaking back into the shared pool.
+func TrySessionLock(ctx context.Context, database *gorm.DB, lockID int32) (func(), bool, error) {
+	pool, err := database.DB()
+	if err != nil {
+		return nil, false, err
+	}
+	conn, err := pool.Conn(ctx)
+	if err != nil {
+		return nil, false, err
+	}
+	discard := func() {
+		_ = conn.Raw(func(any) error { return driver.ErrBadConn })
+		_ = conn.Close()
+	}
+	var acquired bool
+	err = conn.QueryRowContext(ctx, "SELECT pg_try_advisory_lock(hashtext(current_schema()), $1::integer)", lockID).Scan(&acquired)
+	if err != nil {
+		discard()
+		return nil, false, err
+	}
+	if !acquired {
+		_ = conn.Close()
+		return nil, false, nil
+	}
+	var once sync.Once
+	return func() {
+		once.Do(func() {
+			releaseCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+			defer cancel()
+			var released bool
+			err := conn.QueryRowContext(releaseCtx, "SELECT pg_advisory_unlock(hashtext(current_schema()), $1::integer)", lockID).Scan(&released)
+			if err != nil || !released {
+				discard()
+				return
+			}
+			_ = conn.Close()
+		})
+	}, true, nil
 }

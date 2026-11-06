@@ -69,8 +69,3 @@ type LoginResult struct {
 	SessionToken string
 	ReturnTo     string
 }
-
-type AuthResponse struct {
-	User         *User `json:"user"`
-	LoginEnabled bool  `json:"loginEnabled"`
-}

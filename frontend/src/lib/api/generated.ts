@@ -216,7 +216,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 按 Star 数降序获取项目及分类，同分按 id 排序，不在此请求中访问 GitHub */
+        /** 按 Star 数降序获取项目，同分按 id 排序，不在此请求中访问 GitHub */
         get: operations["listProjects"];
         put?: never;
         post?: never;
@@ -483,13 +483,6 @@ export interface components {
             id: string;
             /** @description project_enrichments 中的中文短介绍；尚未生成时为空，GitHub 同步不会覆盖 */
             description: string;
-            /** @description 应用维护的多值标签；不包含 GitHub 原始 topics，未标注时为空数组 */
-            tags: string[];
-            /**
-             * @deprecated
-             * @description 兼容字段，返回第一个标签，无标签时返回未分类
-             */
-            category: string;
             language: string;
             /** Format: int64 */
             stars: number | null;
@@ -581,12 +574,6 @@ export interface components {
         };
         ProjectsResponse: {
             projects: components["schemas"]["Project"][];
-            tags: string[];
-            /**
-             * @deprecated
-             * @description tags 的兼容别名
-             */
-            categories: string[];
             unavailable: boolean;
         };
     };

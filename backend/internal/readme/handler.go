@@ -5,15 +5,16 @@ import (
 	"errors"
 	"net/http"
 
-	"github.com/go-chi/chi/v5"
+	"github.com/gin-gonic/gin"
 )
 
 type Handler struct{ service *Service }
 
 func NewHandler(service *Service) *Handler { return &Handler{service: service} }
 
-func (h *Handler) Detail(w http.ResponseWriter, r *http.Request) {
-	id := chi.URLParam(r, "owner") + "/" + chi.URLParam(r, "repo")
+func (h *Handler) Detail(c *gin.Context) {
+	w, r := c.Writer, c.Request
+	id := c.Param("owner") + "/" + c.Param("repo")
 	detail, err := h.service.Detail(r.Context(), id)
 	switch {
 	case errors.Is(err, ErrInvalidProjectID):
@@ -29,8 +30,9 @@ func (h *Handler) Detail(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func (h *Handler) Media(w http.ResponseWriter, r *http.Request) {
-	id := chi.URLParam(r, "owner") + "/" + chi.URLParam(r, "repo")
+func (h *Handler) Media(c *gin.Context) {
+	w, r := c.Writer, c.Request
+	id := c.Param("owner") + "/" + c.Param("repo")
 	media, err := h.service.Media(r.Context(), id)
 	switch {
 	case errors.Is(err, ErrInvalidProjectID):

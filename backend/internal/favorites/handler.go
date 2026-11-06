@@ -10,8 +10,9 @@ import (
 
 	"gitdaily/api/internal/auth"
 	"gitdaily/api/internal/github"
+	"gitdaily/api/internal/httpx"
 
-	"github.com/go-chi/chi/v5"
+	"github.com/gin-gonic/gin"
 )
 
 type Handler struct {
@@ -25,15 +26,26 @@ func NewHandler(service *Service, login CurrentUserResolver, origin string) *Han
 }
 
 func (h *Handler) Routes() http.Handler {
-	r := chi.NewRouter()
-	r.Get("/", h.List)
-	r.Put("/", h.Add)
-	r.Delete("/", h.Remove)
-	r.Post("/sync", h.Sync)
+	r := httpx.NewRouter()
+	h.RegisterRoutes(r.Group(""))
 	return r
 }
 
-func (h *Handler) List(w http.ResponseWriter, r *http.Request) {
+func (h *Handler) RegisterRoutes(r *gin.RouterGroup) {
+	r.GET("/", h.List)
+	r.PUT("/", h.Add)
+	r.DELETE("/", h.Remove)
+	r.POST("/sync", h.Sync)
+	// Both forms are part of the existing mounted-root contract.
+	if r.BasePath() != "/" {
+		r.GET("", h.List)
+		r.PUT("", h.Add)
+		r.DELETE("", h.Remove)
+	}
+}
+
+func (h *Handler) List(c *gin.Context) {
+	w, r := c.Writer, c.Request
 	user, err := h.currentUser(w, r)
 	if err != nil {
 		h.authError(w, err)
@@ -47,15 +59,16 @@ func (h *Handler) List(w http.ResponseWriter, r *http.Request) {
 	h.respond(w, http.StatusOK, result)
 }
 
-func (h *Handler) Add(w http.ResponseWriter, r *http.Request) {
-	h.mutate(w, r, true)
+func (h *Handler) Add(c *gin.Context) {
+	h.mutate(c.Writer, c.Request, true)
 }
 
-func (h *Handler) Remove(w http.ResponseWriter, r *http.Request) {
-	h.mutate(w, r, false)
+func (h *Handler) Remove(c *gin.Context) {
+	h.mutate(c.Writer, c.Request, false)
 }
 
-func (h *Handler) Sync(w http.ResponseWriter, r *http.Request) {
+func (h *Handler) Sync(c *gin.Context) {
+	w, r := c.Writer, c.Request
 	if r.Header.Get("Origin") != h.origin || r.Header.Get("Sec-Fetch-Site") == "cross-site" {
 		h.respond(w, http.StatusForbidden, map[string]string{"error": "请求来源无效"})
 		return
@@ -72,7 +85,7 @@ func (h *Handler) Sync(w http.ResponseWriter, r *http.Request) {
 		h.syncError(w, err)
 		return
 	}
-	h.List(w, r)
+	h.List(c)
 }
 
 func (h *Handler) mutate(w http.ResponseWriter, r *http.Request, add bool) {
@@ -90,9 +103,7 @@ func (h *Handler) mutate(w http.ResponseWriter, r *http.Request, add bool) {
 		h.respond(w, http.StatusUnsupportedMediaType, map[string]string{"error": "需要 JSON 请求"})
 		return
 	}
-	var body struct {
-		ProjectID string `json:"projectId"`
-	}
+	var body mutateRequest
 	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1024))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&body); err != nil || decoder.Decode(new(any)) != io.EOF || !validProjectID(body.ProjectID) {

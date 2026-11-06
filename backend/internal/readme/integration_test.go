@@ -14,8 +14,9 @@ import (
 	"time"
 
 	"gitdaily/api/internal/projects"
+	"gitdaily/api/internal/testutil"
 
-	"github.com/go-chi/chi/v5"
+	"github.com/gin-gonic/gin"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/jackc/pgx/v5/stdlib"
@@ -78,10 +79,10 @@ func TestProjectDetailPostgresIntegration(t *testing.T) {
 	if _, err := provider.Up(ctx); err != nil {
 		t.Fatal(err)
 	}
-	store := NewRepository(pool)
-	handler := NewHandler(NewService(store, nil, projects.NewRepository(pool)))
-	router := chi.NewRouter()
-	router.Get("/projects/{owner}/{repo}", handler.Detail)
+	store := NewRepository(testutil.GORM(t, pool))
+	handler := NewHandler(NewService(store, nil, projects.NewRepository(testutil.GORM(t, pool))))
+	router := gin.New()
+	router.GET("/projects/:owner/:repo", handler.Detail)
 	request := func(path string, status int) DetailResponse {
 		t.Helper()
 		rec := httptest.NewRecorder()

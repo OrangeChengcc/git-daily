@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"gitdaily/api/internal/auth"
+	"gitdaily/api/internal/testutil"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -68,10 +69,15 @@ func TestStatisticsPostgresRedisIntegration(t *testing.T) {
 	}
 	client := redis.NewClient(&redis.Options{Addr: os.Getenv("TEST_REDIS_ADDR"), Password: os.Getenv("TEST_REDIS_PASSWORD")})
 	t.Cleanup(func() { _ = client.Close() })
-	repo := NewRepository(pool, client)
-	repo.prefix = fmt.Sprintf("gitdaily:test:statistics:%d:", time.Now().UnixNano())
+	repo := NewRepository(testutil.GORM(t, pool))
+	prefix := fmt.Sprintf("gitdaily:test:statistics:%d:", time.Now().UnixNano())
+	deduplicator := NewRedisDeduplicator(client)
+	deduplicator.prefix = prefix + "visit:"
+	cache := NewRedisCache(client)
+	cache.prefix = prefix
+	service := NewService(repo, deduplicator, cache)
 	t.Cleanup(func() {
-		iter := client.Scan(ctx, 0, repo.prefix+"*", 100).Iterator()
+		iter := client.Scan(ctx, 0, prefix+"*", 100).Iterator()
 		for iter.Next(ctx) {
 			if err := client.Del(ctx, iter.Val()).Err(); err != nil {
 				t.Error(err)
@@ -81,7 +87,7 @@ func TestStatisticsPostgresRedisIntegration(t *testing.T) {
 			t.Error(err)
 		}
 	})
-	if totals, err := repo.Get(ctx); err != nil || totals != (Totals{}) {
+	if totals, err := service.Get(ctx); err != nil || totals != (Totals{}) {
 		t.Fatal("initial totals", totals, err)
 	}
 	const duplicate = "c0a039b0-9454-4572-85c4-927fef5e59f5"
@@ -95,7 +101,7 @@ func TestStatisticsPostgresRedisIntegration(t *testing.T) {
 			if i >= 20 {
 				id = fmt.Sprintf("00000000-0000-4000-8000-%012d", i)
 			}
-			if _, err := repo.RecordVisit(ctx, id); err != nil {
+			if _, err := service.RecordVisit(ctx, id); err != nil {
 				errors <- err
 			}
 		}(i)
@@ -113,13 +119,13 @@ func TestStatisticsPostgresRedisIntegration(t *testing.T) {
 	if err := pool.QueryRow(ctx, "SELECT count(*) FROM site_daily_statistics WHERE new_visits > 0").Scan(&count); err != nil || count != 1 {
 		t.Fatal("visits must be aggregated into one day", count, err)
 	}
-	if ttl := client.TTL(ctx, repo.prefix+duplicate).Val(); ttl <= 23*time.Hour || ttl > visitDedupTTL {
+	if ttl := client.TTL(ctx, deduplicator.prefix+strings.ToLower(duplicate)).Val(); ttl <= 23*time.Hour || ttl > visitDedupTTL {
 		t.Fatal("visit UUID must expire within 24 hours", ttl)
 	}
-	if totals, err := repo.RecordVisit(ctx, strings.ToUpper(duplicate)); err != nil || totals.TotalVisits != 21 {
+	if totals, err := service.RecordVisit(ctx, strings.ToUpper(duplicate)); err != nil || totals.TotalVisits != 21 {
 		t.Fatal("UUID casing bypassed deduplication", totals, err)
 	}
-	users := auth.NewRepository(pool)
+	users := auth.NewRepository(testutil.GORM(t, pool))
 	for range 3 {
 		if user, err := users.Upsert(ctx, auth.Profile{ID: 123, Login: "octocat"}); err != nil || user.RegistrationNumber != 1 {
 			t.Fatal("registration", user, err)
@@ -127,10 +133,10 @@ func TestStatisticsPostgresRedisIntegration(t *testing.T) {
 	}
 	// Registrations remain transactional in PostgreSQL; public reads can lag
 	// until the short totals cache expires.
-	if err := client.PExpire(ctx, repo.cacheKey(), -time.Second).Err(); err != nil {
+	if err := client.PExpire(ctx, cache.cacheKey(), -time.Second).Err(); err != nil {
 		t.Fatal(err)
 	}
-	totals, err = repo.Get(ctx)
+	totals, err = service.Get(ctx)
 	if err != nil || totals.TotalVisits != 21 || totals.TotalRegisteredUsers != 1 {
 		t.Fatal("repeat login changed total", totals, err)
 	}
@@ -139,31 +145,31 @@ func TestStatisticsPostgresRedisIntegration(t *testing.T) {
 		t.Fatal(err)
 	}
 	const retry = "84ba0ab5-8817-44ed-85fd-3db46910dfff"
-	if _, err := repo.RecordVisit(ctx, retry); err == nil {
+	if _, err := service.RecordVisit(ctx, retry); err == nil {
 		t.Fatal("expected injected write failure")
 	}
-	if exists := client.Exists(ctx, repo.prefix+retry).Val(); exists != 0 {
+	if exists := client.Exists(ctx, deduplicator.prefix+strings.ToLower(retry)).Val(); exists != 0 {
 		t.Fatal("failed write retained deduplication claim", exists)
 	}
 	if _, err := pool.Exec(ctx, "ALTER TABLE site_daily_statistics DROP CONSTRAINT test_visit_limit"); err != nil {
 		t.Fatal(err)
 	}
 	for range 2 {
-		totals, err = repo.RecordVisit(ctx, retry)
+		totals, err = service.RecordVisit(ctx, retry)
 		if err != nil || totals.TotalVisits != 22 || totals.TotalRegisteredUsers != 1 {
 			t.Fatal("retry lost or duplicated visit", totals, err)
 		}
 	}
-	if err := client.PExpire(ctx, repo.prefix+retry, -time.Second).Err(); err != nil {
+	if err := client.PExpire(ctx, deduplicator.prefix+strings.ToLower(retry), -time.Second).Err(); err != nil {
 		t.Fatal(err)
 	}
-	if totals, err := repo.RecordVisit(ctx, retry); err != nil || totals.TotalVisits != 23 {
+	if totals, err := service.RecordVisit(ctx, retry); err != nil || totals.TotalVisits != 23 {
 		t.Fatal("expired UUID should be accepted again", totals, err)
 	}
 	// An unavailable deduplication store must not fall back to unguarded SQL writes.
 	closed := redis.NewClient(&redis.Options{Addr: os.Getenv("TEST_REDIS_ADDR")})
 	_ = closed.Close()
-	if _, err := NewRepository(pool, closed).RecordVisit(ctx, "bd341644-4749-4669-ae7a-88ce9803ed11"); err == nil {
+	if _, err := NewService(NewRepository(testutil.GORM(t, pool)), NewRedisDeduplicator(closed), NewRedisCache(closed)).RecordVisit(ctx, "bd341644-4749-4669-ae7a-88ce9803ed11"); err == nil {
 		t.Fatal("Redis outage accepted a visit")
 	}
 	if totals, err := repo.Get(ctx); err != nil || totals.TotalVisits != 23 {
@@ -197,7 +203,7 @@ UPDATE site_counters SET value = CASE name WHEN 'visits' THEN 3 ELSE 4 END;`); e
 	if _, err := provider.Up(ctx); err != nil {
 		t.Fatal(err)
 	}
-	repo := NewRepository(pool, nil) // Reading persisted totals does not require Redis.
+	repo := NewRepository(testutil.GORM(t, pool)) // Reading persisted totals does not require Redis.
 	checkTotals := func() {
 		t.Helper()
 		if totals, err := repo.Get(ctx); err != nil || totals != (Totals{TotalVisits: 3, TotalRegisteredUsers: 4}) {
@@ -219,7 +225,7 @@ UPDATE site_counters SET value = CASE name WHEN 'visits' THEN 3 ELSE 4 END;`); e
 	if err := pool.QueryRow(ctx, "SELECT to_regclass('site_visits') IS NULL AND to_regclass('site_counters') IS NULL").Scan(&dropped); err != nil || !dropped {
 		t.Fatal("visit details and old counters must be removed", dropped, err)
 	}
-	if user, err := auth.NewRepository(pool).Upsert(ctx, auth.Profile{ID: 3, Login: "next"}); err != nil || user.RegistrationNumber != 5 {
+	if user, err := auth.NewRepository(testutil.GORM(t, pool)).Upsert(ctx, auth.Profile{ID: 3, Login: "next"}); err != nil || user.RegistrationNumber != 5 {
 		t.Fatal("migration reused deleted registration ordinals", user, err)
 	}
 	// Down preserves totals but cannot recreate deleted visit-level records.

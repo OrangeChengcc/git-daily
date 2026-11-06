@@ -15,7 +15,7 @@ import (
 	"gitdaily/api/internal/github"
 	"gitdaily/api/internal/stars"
 
-	"github.com/go-chi/chi/v5"
+	"github.com/gin-gonic/gin"
 )
 
 type starTestSessions struct {
@@ -100,9 +100,9 @@ func TestStarHandlerSessionToGitHub(t *testing.T) {
 	login := auth.NewHandler(auth.NewService(starTestUsers{}, sessions, nil, nil, time.Hour), auth.Options{AppBaseURL: "http://localhost:8766"})
 	invalidator := &starTestInvalidator{}
 	h := NewStarHandler(login, NewStarService(stars.NewService(tokens, nil, client), invalidator), "http://localhost:8766")
-	router := chi.NewRouter()
-	router.Get("/api/v1/site/repository/star", h.Get)
-	router.Put("/api/v1/site/repository/star", h.Put)
+	router := gin.New()
+	router.GET("/api/v1/site/repository/star", h.Get)
+	router.PUT("/api/v1/site/repository/star", h.Put)
 	request := func(method, origin string, cookie bool, site string) *httptest.ResponseRecorder {
 		r := httptest.NewRequest(method, "/api/v1/site/repository/star", nil)
 		if cookie {

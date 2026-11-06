@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 
+	"gitdaily/api/internal/testutil"
+
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/jackc/pgx/v5/stdlib"
@@ -61,7 +63,7 @@ func TestRegistrationNumbersIntegration(t *testing.T) {
 	if _, err := provider.Up(ctx); err != nil {
 		t.Fatal(err)
 	}
-	repo := NewRepository(pool)
+	repo := NewRepository(testutil.GORM(t, pool))
 	for id := int64(101); id <= 102; id++ {
 		user, err := repo.Upsert(ctx, Profile{ID: id, Login: "renamed"})
 		if err != nil || user.RegistrationNumber != id-100 {

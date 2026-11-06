@@ -1,6 +1,6 @@
 # 后端阅读入口
 
-后端按业务模块组织，每个模块使用相同的职责划分：
+后端使用 Gin + GORM，按业务模块组织，每个模块使用相同的职责划分：
 
 ```text
 HTTP 请求 → Router → Handler → Service → Repository / Store / Cache / Client
@@ -20,6 +20,8 @@ HTTP 请求 → Router → Handler → Service → Repository / Store / Cache / 
 | 命令参数和信号 | `cmd/api/main.go` |
 | 分层职责、新增模块步骤、测试规则 | `../docs/backend-architecture.md` |
 | 可复制的模块骨架 | `templates/module/README.md` |
+
+存储模型在各模块的 `persistence_model.go`，查询在 `queries.go` / `*_queries.go`；`platform` 只负责连接与基础设施。数据库结构继续由 Goose 管理。
 
 ## 业务模块
 

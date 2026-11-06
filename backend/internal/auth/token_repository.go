@@ -5,27 +5,25 @@ import (
 	"crypto/aes"
 	"crypto/cipher"
 	"crypto/rand"
+	"database/sql"
 	"errors"
 	"io"
 	"time"
 
-	db "gitdaily/api/internal/platform/postgres/sqlc"
-
-	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
-	"github.com/jackc/pgx/v5/pgxpool"
+	"gorm.io/gorm"
 )
 
 type TokenRepository struct {
-	queries *db.Queries
+	queries *queries
 	key     []byte
 }
 
-func NewTokenRepository(pool *pgxpool.Pool, key []byte) (*TokenRepository, error) {
+func NewTokenRepository(database *gorm.DB, key []byte) (*TokenRepository, error) {
 	if len(key) != 32 {
 		return nil, errors.New("GitHub token encryption key must be 32 bytes")
 	}
-	return &TokenRepository{queries: db.New(pool), key: append([]byte(nil), key...)}, nil
+	return &TokenRepository{queries: newQueries(database), key: append([]byte(nil), key...)}, nil
 }
 
 func (r *TokenRepository) SaveGitHubToken(ctx context.Context, userID string, token GitHubToken) error {
@@ -41,7 +39,7 @@ func (r *TokenRepository) SaveGitHubToken(ctx context.Context, userID string, to
 	if err != nil {
 		return err
 	}
-	return r.queries.SaveGitHubToken(ctx, db.SaveGitHubTokenParams{
+	return r.queries.SaveGitHubToken(ctx, saveGitHubTokenParams{
 		Column1: id, AccessToken: access, RefreshToken: refresh,
 		AccessTokenExpiresAt:  timestamp(token.AccessTokenExpiresAt),
 		RefreshTokenExpiresAt: timestamp(token.RefreshTokenExpiresAt), Scopes: token.Scopes,
@@ -54,7 +52,7 @@ func (r *TokenRepository) GetGitHubToken(ctx context.Context, userID string) (Gi
 		return GitHubToken{}, ErrNotFound
 	}
 	row, err := r.queries.GetGitHubToken(ctx, id)
-	if errors.Is(err, pgx.ErrNoRows) {
+	if errors.Is(err, sql.ErrNoRows) {
 		return GitHubToken{}, ErrNotFound
 	}
 	if err != nil {

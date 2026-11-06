@@ -40,7 +40,7 @@ export function SavedProjects({ projects, backendUnavailable, renderedAt }: {
       return {
         id, fullName: id, ...projectPresentation(id),
         description: example?.description ?? "已收藏的 GitHub 项目",
-        category: "未分类", tags: [], language: example?.language ?? "未指定语言", stars: null,
+        language: example?.language ?? "未指定语言", stars: null,
         topics: example && "topics" in example ? example.topics : [],
         disabled: false, fork: false, isTemplate: false, archived: false, dataAvailable: false,
       };
@@ -49,7 +49,7 @@ export function SavedProjects({ projects, backendUnavailable, renderedAt }: {
   const visible = useMemo(() => {
     const term = query.trim().toLocaleLowerCase();
     return savedProjects.filter((project) =>
-      (!term || `${project.id} ${project.displayName} ${project.description} ${project.githubDescription ?? ""} ${(project.topics ?? []).join(" ")} ${project.language} ${project.tags.join(" ")}`.toLocaleLowerCase().includes(term)),
+      (!term || `${project.id} ${project.displayName} ${project.description} ${project.githubDescription ?? ""} ${(project.topics ?? []).join(" ")} ${project.language}`.toLocaleLowerCase().includes(term)),
     );
   }, [savedProjects, query]);
 

@@ -10,6 +10,7 @@ import (
 
 	"gitdaily/api/internal/config"
 	"gitdaily/api/internal/platform/postgres"
+	"gitdaily/api/internal/projects"
 	"gitdaily/api/internal/search"
 )
 
@@ -33,6 +34,6 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	defer pool.Close()
-	return search.NewService(search.NewRepository(pool), search.NewClient(cfg.EmbeddingAPIURL, cfg.EmbeddingAPIKey, cfg.EmbeddingModel), nil).IndexAll(ctx)
+	defer postgres.Close(pool)
+	return search.NewService(search.NewRepository(pool), search.NewClient(cfg.EmbeddingAPIURL, cfg.EmbeddingAPIKey, cfg.EmbeddingModel), nil, projects.NewRepository(pool)).IndexAll(ctx)
 }

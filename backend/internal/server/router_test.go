@@ -15,8 +15,6 @@ import (
 	"gitdaily/api/internal/search"
 	"gitdaily/api/internal/site"
 	"gitdaily/api/internal/statistics"
-
-	"github.com/go-chi/chi/v5"
 )
 
 // Registration must not execute use cases or require live storage connections.
@@ -38,12 +36,8 @@ func handlerFixtures() Handlers {
 func TestPublicRouteContract(t *testing.T) {
 	router := NewRouter(handlerFixtures(), func(context.Context) error { return nil })
 	routes := map[string]bool{}
-	err := chi.Walk(router.(chi.Routes), func(method, route string, _ http.Handler, _ ...func(http.Handler) http.Handler) error {
-		routes[method+" "+route] = true
-		return nil
-	})
-	if err != nil {
-		t.Fatal(err)
+	for _, route := range router.Routes() {
+		routes[route.Method+" "+route.Path] = true
 	}
 	want := []string{
 		"GET /healthz",
@@ -61,11 +55,14 @@ func TestPublicRouteContract(t *testing.T) {
 		"GET /api/auth/me",
 		"POST /api/auth/logout",
 		"GET /api/v1/me/favorites/",
+		"GET /api/v1/me/favorites",
 		"PUT /api/v1/me/favorites/",
+		"PUT /api/v1/me/favorites",
 		"DELETE /api/v1/me/favorites/",
+		"DELETE /api/v1/me/favorites",
 		"POST /api/v1/me/favorites/sync",
-		"GET /api/v1/projects/{owner}/{repo}",
-		"GET /api/v1/projects/{owner}/{repo}/readme-media",
+		"GET /api/v1/projects/:owner/:repo",
+		"GET /api/v1/projects/:owner/:repo/readme-media",
 		"GET /api/stats",
 		"POST /api/stats/visits",
 	}

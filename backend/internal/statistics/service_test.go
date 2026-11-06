@@ -6,9 +6,17 @@ import (
 	"testing"
 )
 
+type acceptingDeduplicator struct{}
+
+func (acceptingDeduplicator) Acquire(context.Context, string) (VisitClaim, bool, error) {
+	return VisitClaim{}, true, nil
+}
+
+func (acceptingDeduplicator) Release(context.Context, VisitClaim) error { return nil }
+
 func TestRecordVisitRejectsInvalidIDBeforeStorage(t *testing.T) {
 	store := &fakeStore{}
-	service := NewService(store)
+	service := NewService(store, acceptingDeduplicator{}, nil)
 	for _, id := range []string{
 		"",
 		"c0a039b09454457285c4927fef5e59f5",

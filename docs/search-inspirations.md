@@ -28,7 +28,6 @@
 ```sh
 make db-migrate
 make db-seed
-make generate-sql
 ```
 
-`backend/queries/search_inspirations.sql` 提供公开展示查询，以及供未来管理功能调用的列表、创建、更新和删除查询。公开接口 `GET /api/v1/search/inspirations` 与前端数据源已接入；管理后台及 HTTP 写入接口尚未开放。动画位置由前端配置，内容来自数据库。
+`backend/internal/search/inspiration_queries.go` 提供公开展示查询，以及供未来管理功能调用的列表、创建、更新和删除查询。公开接口 `GET /api/v1/search/inspirations` 与前端数据源已接入；管理后台及 HTTP 写入接口尚未开放。动画位置由前端配置，内容来自数据库。

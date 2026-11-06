@@ -6,6 +6,8 @@ import (
 	"io"
 	"mime"
 	"net/http"
+
+	"github.com/gin-gonic/gin"
 )
 
 type Handler struct {
@@ -17,7 +19,8 @@ func NewHandler(service *Service, origin string) *Handler {
 	return &Handler{service: service, origin: origin}
 }
 
-func (h *Handler) Get(w http.ResponseWriter, r *http.Request) {
+func (h *Handler) Get(c *gin.Context) {
+	w, r := c.Writer, c.Request
 	totals, err := h.service.Get(r.Context())
 	if err != nil {
 		h.respond(w, http.StatusServiceUnavailable, map[string]string{"error": "统计暂时不可用"})
@@ -26,7 +29,8 @@ func (h *Handler) Get(w http.ResponseWriter, r *http.Request) {
 	h.respond(w, http.StatusOK, totals)
 }
 
-func (h *Handler) RecordVisit(w http.ResponseWriter, r *http.Request) {
+func (h *Handler) RecordVisit(c *gin.Context) {
+	w, r := c.Writer, c.Request
 	if r.Header.Get("Origin") != h.origin || r.Header.Get("Sec-Fetch-Site") == "cross-site" {
 		h.respond(w, http.StatusForbidden, map[string]string{"error": "请求来源无效"})
 		return
@@ -36,9 +40,7 @@ func (h *Handler) RecordVisit(w http.ResponseWriter, r *http.Request) {
 		h.respond(w, http.StatusUnsupportedMediaType, map[string]string{"error": "需要 JSON 请求"})
 		return
 	}
-	var body struct {
-		VisitID string `json:"visitId"`
-	}
+	var body recordVisitRequest
 	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1024))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&body); err != nil {

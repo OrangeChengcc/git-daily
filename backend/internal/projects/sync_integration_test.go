@@ -13,7 +13,7 @@ import (
 	"time"
 
 	"gitdaily/api/internal/github"
-	db "gitdaily/api/internal/platform/postgres/sqlc"
+	"gitdaily/api/internal/testutil"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -62,9 +62,9 @@ func projectSyncDatabase(t *testing.T) (*pgxpool.Pool, *goose.Provider) {
 	return pool, provider
 }
 
-func projectSyncState(t *testing.T, pool *pgxpool.Pool, id string) db.ProjectSyncState {
+func projectSyncState(t *testing.T, pool *pgxpool.Pool, id string) projectSyncStateRow {
 	t.Helper()
-	var state db.ProjectSyncState
+	var state projectSyncStateRow
 	err := pool.QueryRow(context.Background(), "SELECT project_id,next_check_at,last_checked_at,last_attempted_at,failure_count FROM project_sync_state WHERE project_id=$1", id).Scan(&state.ProjectID, &state.NextCheckAt, &state.LastCheckedAt, &state.LastAttemptedAt, &state.FailureCount)
 	if err != nil {
 		t.Fatal(err)
@@ -159,7 +159,7 @@ func TestProjectDailyHTTPIntegration(t *testing.T) {
 		_ = json.NewEncoder(w).Encode(repo)
 	}))
 	defer upstream.Close()
-	store := NewRepository(pool)
+	store := NewRepository(testutil.GORM(t, pool))
 	cache := &fakeCache{}
 	service := NewService(store, github.NewClient(upstream.URL, ""), cache)
 	service.Configure(1, 24*time.Hour)
@@ -252,7 +252,7 @@ func TestProjectDailyHTTPIntegration(t *testing.T) {
 	if err := other.Sync(ctx); err != nil || calls.Load() != before+1 {
 		t.Fatal("persisted pause ignored", err, calls.Load())
 	}
-	readmePause, pauseErr := db.New(pool).GetReadmeSyncPause(ctx)
+	readmePause, pauseErr := newQueries(testutil.GORM(t, pool)).GetProjectSyncPause(ctx)
 	if pauseErr != nil || !readmePause.Time.Equal(paused) {
 		t.Fatal("README and metadata must share API pause", readmePause, pauseErr)
 	}
@@ -293,7 +293,7 @@ func TestTrendingReusesDailyMetadataIntegration(t *testing.T) {
 		t.Fatal(err)
 	}
 	repo := syncFixtureRepository(42, "owner/repo")
-	store := NewRepository(pool)
+	store := NewRepository(testutil.GORM(t, pool))
 	if _, err := store.ImportRepository(ctx, repo); err != nil {
 		t.Fatal(err)
 	}

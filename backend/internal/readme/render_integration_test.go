@@ -11,7 +11,7 @@ import (
 	"time"
 
 	"gitdaily/api/internal/github"
-	db "gitdaily/api/internal/platform/postgres/sqlc"
+	"gitdaily/api/internal/testutil"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -86,9 +86,9 @@ func TestReadmeRenderPostgresIntegration(t *testing.T) {
 	if _, err := provider.Up(ctx); err != nil {
 		t.Fatal("repeated migration", err)
 	}
-	store := NewRepository(pool)
-	params := db.GetProjectReadmeDetailParams{ProjectID: "owner/repo", RendererVersion: rendererVersion}
-	detail := func() db.GetProjectReadmeDetailRow {
+	store := NewRepository(testutil.GORM(t, pool))
+	params := getProjectReadmeDetailParams{ProjectID: "owner/repo", RendererVersion: rendererVersion}
+	detail := func() getProjectReadmeDetailRow {
 		t.Helper()
 		row, err := store.queries.GetProjectReadmeDetail(ctx, params)
 		if err != nil {
@@ -166,7 +166,7 @@ func TestReadmeRenderPostgresIntegration(t *testing.T) {
 	if _, err := provider.DownTo(ctx, 16); err != nil {
 		t.Fatal(err)
 	}
-	if row, err := store.Get(ctx, "owner/repo"); err != nil || row.Content != content {
+	if row, err := store.snapshot(ctx, "owner/repo"); err != nil || row.Content != content {
 		t.Fatal("rollback must retain Markdown", row, err)
 	}
 	if _, err := provider.Up(ctx); err != nil {

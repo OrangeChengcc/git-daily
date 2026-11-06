@@ -2,23 +2,22 @@ package favorites
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"time"
 
 	"gitdaily/api/internal/github"
-	db "gitdaily/api/internal/platform/postgres/sqlc"
 
-	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
-	"github.com/jackc/pgx/v5/pgxpool"
+	"gorm.io/gorm"
 )
 
 type Repository struct {
-	queries *db.Queries
+	queries *queries
 }
 
-func NewRepository(pool *pgxpool.Pool) *Repository {
-	return &Repository{queries: db.New(pool)}
+func NewRepository(database *gorm.DB) *Repository {
+	return &Repository{queries: newQueries(database)}
 }
 
 func (r *Repository) List(ctx context.Context, userID string) ([]string, error) {
@@ -48,7 +47,7 @@ func (r *Repository) Add(ctx context.Context, userID, projectID string) error {
 	if !exists {
 		return ErrProjectNotFound
 	}
-	return r.queries.AddUserFavorite(ctx, db.AddUserFavoriteParams{UserID: id, ProjectID: projectID})
+	return r.queries.AddUserFavorite(ctx, addUserFavoriteParams{UserID: id, ProjectID: projectID})
 }
 
 func (r *Repository) Remove(ctx context.Context, userID, projectID string) error {
@@ -56,7 +55,7 @@ func (r *Repository) Remove(ctx context.Context, userID, projectID string) error
 	if err != nil {
 		return err
 	}
-	return r.queries.RemoveUserFavorite(ctx, db.RemoveUserFavoriteParams{UserID: id, ProjectID: projectID})
+	return r.queries.RemoveUserFavorite(ctx, removeUserFavoriteParams{UserID: id, ProjectID: projectID})
 }
 
 func uuid(value string) (pgtype.UUID, error) {
@@ -72,7 +71,7 @@ func (r *Repository) AddSynced(ctx context.Context, userID, projectID string, st
 	if err != nil {
 		return err
 	}
-	return r.queries.AddUserFavoriteWithStarredAt(ctx, db.AddUserFavoriteWithStarredAtParams{UserID: id, ProjectID: projectID, StarredAt: pgtype.Timestamptz{Time: starredAt, Valid: !starredAt.IsZero()}})
+	return r.queries.AddUserFavoriteWithStarredAt(ctx, addUserFavoriteWithStarredAtParams{UserID: id, ProjectID: projectID, StarredAt: pgtype.Timestamptz{Time: starredAt, Valid: !starredAt.IsZero()}})
 }
 
 func (r *Repository) RemoveMissing(ctx context.Context, userID string, started time.Time) error {
@@ -80,12 +79,12 @@ func (r *Repository) RemoveMissing(ctx context.Context, userID string, started t
 	if err != nil {
 		return err
 	}
-	return r.queries.RemoveMissingGitHubFavorites(ctx, db.RemoveMissingGitHubFavoritesParams{UserID: id, SyncStartedAt: pgtype.Timestamptz{Time: started, Valid: true}})
+	return r.queries.RemoveMissingGitHubFavorites(ctx, removeMissingGitHubFavoritesParams{UserID: id, SyncStartedAt: pgtype.Timestamptz{Time: started, Valid: true}})
 }
 
 func (r *Repository) FindProject(ctx context.Context, githubID int64, path string) (string, error) {
-	id, err := r.queries.FindProjectIDForGitHubStar(ctx, db.FindProjectIDForGitHubStarParams{GithubID: githubID, RepositoryPath: path})
-	if errors.Is(err, pgx.ErrNoRows) {
+	id, err := r.queries.FindProjectIDForGitHubStar(ctx, findProjectIDForGitHubStarParams{GithubID: githubID, RepositoryPath: path})
+	if errors.Is(err, sql.ErrNoRows) {
 		return "", ErrProjectNotFound
 	}
 	return id, err
@@ -96,5 +95,5 @@ func (r *Repository) GitHubPath(ctx context.Context, projectID string) (string, 
 }
 
 func (r *Repository) InsertProject(ctx context.Context, repo github.Repository) error {
-	return r.queries.InsertFavoriteProject(ctx, db.InsertFavoriteProjectParams{ID: repo.FullName, GithubID: pgtype.Int8{Int64: repo.ID, Valid: true}, GithubName: pgtype.Text{String: repo.Name, Valid: true}, GithubFullName: pgtype.Text{String: repo.FullName, Valid: true}})
+	return r.queries.InsertFavoriteProject(ctx, insertFavoriteProjectParams{ID: repo.FullName, GithubID: pgtype.Int8{Int64: repo.ID, Valid: true}, GithubName: pgtype.Text{String: repo.Name, Valid: true}, GithubFullName: pgtype.Text{String: repo.FullName, Valid: true}})
 }

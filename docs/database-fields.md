@@ -37,11 +37,11 @@
 
 ## 项目自身字段
 
-projects 保留应用 id、synced_at、sync_attempted_at 和 sync_failed，共 4 个身份或同步状态字段；加上 26 个 GitHub 来源字段，共 30 列。00015 将中文短介绍移至 project_enrichments.description，应用标签改为 tags / project_tags 多对多关联。
+projects 保留应用 id、synced_at、sync_attempted_at 和 sync_failed，共 4 个身份或同步状态字段；加上 26 个 GitHub 来源字段，共 30 列。00015 将中文短介绍移至 project_enrichments.description；00024 删除应用标签表和关联。
 
-00004 已删除 name、fallback_language、position。github_name 同时作为展示名称；尚未获取名称时，前端从 github_full_name 或 id 提取仓库名。language 为空时接口显示“未指定语言”。项目按 stars 降序排列，空值最后，同分按 id 升序；标签通过 tags.display_order、slug 排序。
+00004 已删除 name、fallback_language、position。github_name 同时作为展示名称；尚未获取名称时，前端从 github_full_name 或 id 提取仓库名。language 为空时接口显示“未指定语言”。项目按 stars 降序排列，空值最后，同分按 id 升序。
 
-project_enrichments.description 保存中文短介绍；projects.github_description 保存仓库作者的原始简介。GitHub 同步不更新应用简介和标签。README AI 总结流程已移除；已有中文简介及其源哈希、生成规则版本与生成时间保留，README 同步不再改写简介，旧精选简介的未知来源保持为空。
+project_enrichments.description 保存中文短介绍；projects.github_description 保存仓库作者的原始简介。GitHub 同步不更新应用简介。README AI 总结流程已移除；已有中文简介及其源哈希、生成规则版本与生成时间保留，README 同步不再改写简介，旧精选简介的未知来源保持为空。
 
 应用 id 保持稳定，以兼容浏览器已有收藏；github_id 保存 GitHub 数字身份，github_full_name 保存接口返回的当前仓库路径。前端使用 html_url 构造仓库链接，通过 owner.login 展示作者，并在缺失时回退到 fullName 路径。作者头像仅允许 GitHub 头像域名的 HTTPS URL，加载失败时回退本地图标。
 
@@ -93,7 +93,7 @@ project_enrichments.description 保存中文短介绍；projects.github_descript
 - 迁移前后逐项比较，现有 1000 个项目及分类数据完全一致；projects 原有字段未改动。
 - 备份：backend/.local/backups/gitdaily-before-00005-20261031-221022.dump；核验记录：backend/.local/schema-00005-record.json，均不提交 Git。
 - 已在独立 PostgreSQL schema 验证从 00004 升级、重复执行、回滚与重新升级，以及联合主键、外键、计数和数组约束、NULL 默认值、按周覆盖与级联删除；隔离 schema 已清理。
-- 已重新生成 sqlc 模型，Go 测试与 vet 通过。此次未接入采集任务或前端榜单数据。
+- 已更新数据库存储模型，Go 测试与 vet 通过。此次未接入采集任务或前端榜单数据。
 
 ### Trending 官网接入记录（2026-10-31）
 
@@ -111,7 +111,7 @@ project_enrichments.description 保存中文短介绍；projects.github_descript
 
 迁移前备份在本机 backend/.local/backups 中，备份不提交 Git。Down 可以恢复旧表结构，但不能恢复已删除字段的原值；如需完整恢复，应使用迁移前 dump，并同时回退应用版本。
 
-当前 Redis 项目缓存为 gitdaily:projects:v5:，避免命中仍包含旧 name 和旧排序的响应。不清空共享 Redis 中其他应用的数据。
+当前 Redis 项目缓存为 gitdaily:projects:v6:，避免命中仍包含旧 name 和旧排序的响应。不清空共享 Redis 中其他应用的数据。
 
 ## 当前物理列顺序（00015）
 

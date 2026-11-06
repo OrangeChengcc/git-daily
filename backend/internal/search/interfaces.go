@@ -11,7 +11,6 @@ type Store interface {
 	Keywords(context.Context, string) ([]KeywordCandidate, error)
 	CountDocuments(context.Context, string, string) (int64, error)
 	Vectors(context.Context, []float32, string, string) ([]VectorCandidate, error)
-	Projects(context.Context, []string) ([]projects.Project, error)
 	Inspirations(context.Context) ([]Inspiration, error)
 	Sources(context.Context) ([]Source, error)
 	Versions(context.Context) ([]DocumentVersion, error)
@@ -29,4 +28,9 @@ type QueryCache interface {
 type Embedder interface {
 	Embed(context.Context, []string) ([][]float32, error)
 	Model() string
+}
+
+// ProjectReader supplies business projects without exposing another module's rows.
+type ProjectReader interface {
+	ProjectsByIDs(context.Context, []string) ([]projects.Project, error)
 }

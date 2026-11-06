@@ -9,6 +9,7 @@ import (
 
 	"gitdaily/api/internal/github"
 	"gitdaily/api/internal/projects"
+	"gitdaily/api/internal/testutil"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -59,11 +60,11 @@ func TestFavoritesImportReusesExistingMetadataIntegration(t *testing.T) {
 	repo := github.Repository{ID: 42, FullName: "owner/repo", Name: "repo", Topics: []string{}, Visibility: "public"}
 	stars, forks, subscribers := int64(500), int64(10), int64(7)
 	repo.Stars, repo.Forks, repo.SubscribersCount = &stars, &forks, &subscribers
-	projectRepo := projects.NewRepository(pool)
+	projectRepo := projects.NewRepository(testutil.GORM(t, pool))
 	if _, err := projectRepo.ImportRepository(ctx, repo); err != nil {
 		t.Fatal(err)
 	}
-	syncer := NewSyncService(NewRepository(pool), nil, projectRepo, nil)
+	syncer := NewSyncService(NewRepository(testutil.GORM(t, pool)), nil, projectRepo, nil)
 	var before string
 	if err := pool.QueryRow(ctx, "SELECT xmin::text FROM projects WHERE id='owner/repo'").Scan(&before); err != nil {
 		t.Fatal(err)

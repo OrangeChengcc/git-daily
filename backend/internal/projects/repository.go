@@ -2,25 +2,25 @@ package projects
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"time"
 
 	"gitdaily/api/internal/github"
-	db "gitdaily/api/internal/platform/postgres/sqlc"
+	"gitdaily/api/internal/platform/postgres"
 
-	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
-	"github.com/jackc/pgx/v5/pgxpool"
+	"gorm.io/gorm"
 )
 
 type Repository struct {
-	pool          *pgxpool.Pool
-	queries       *db.Queries
+	database      *gorm.DB
+	queries       *queries
 	checkInterval time.Duration
 }
 
-func NewRepository(pool *pgxpool.Pool) *Repository {
-	return &Repository{pool: pool, queries: db.New(pool), checkInterval: 24 * time.Hour}
+func NewRepository(database *gorm.DB) *Repository {
+	return &Repository{database: database, queries: newQueries(database), checkInterval: 24 * time.Hour}
 }
 
 func (r *Repository) ListProjects(ctx context.Context) ([]ProjectRecord, error) {
@@ -30,10 +30,6 @@ func (r *Repository) ListProjects(ctx context.Context) ([]ProjectRecord, error) 
 		items = append(items, ProjectRecord{Project: projectFromRow(v), SyncFailed: v.SyncFailed})
 	}
 	return items, err
-}
-
-func (r *Repository) ListTags(ctx context.Context) ([]string, error) {
-	return r.queries.ListTags(ctx)
 }
 
 func (r *Repository) MarkSyncFailed(ctx context.Context, id string) error {
@@ -47,13 +43,14 @@ func (r *Repository) Save(ctx context.Context, id string, repo github.Repository
 	// Star-list payloads can omit full-detail fields. New projects may show a
 	// preview, but stay due for their first complete metadata check.
 	if repo.SubscribersCount == nil {
-		tx, err := r.pool.Begin(ctx)
+		tx := r.database.WithContext(ctx).Begin()
+		err := tx.Error
 		if err != nil {
 			return err
 		}
-		defer tx.Rollback(ctx)
+		defer tx.Rollback()
 		var synced pgtype.Timestamptz
-		if err := tx.QueryRow(ctx, "SELECT synced_at FROM projects WHERE id=$1 FOR UPDATE", id).Scan(&synced); err != nil {
+		if err := tx.Raw("SELECT synced_at FROM projects WHERE id=? FOR UPDATE", id).Row().Scan(&synced); err != nil {
 			return err
 		}
 		if synced.Valid {
@@ -62,19 +59,19 @@ func (r *Repository) Save(ctx context.Context, id string, repo github.Repository
 		if _, err := r.queries.WithTx(tx).SaveGitHubMetadata(ctx, githubMetadataParams(id, repo)); err != nil {
 			return err
 		}
-		return tx.Commit(ctx)
+		return tx.Commit().Error
 	}
 	now := time.Now()
 	_, err := r.SaveChecked(ctx, id, repo, now, now.Add(r.checkInterval))
 	return err
 }
 
-func githubMetadataParams(id string, repo github.Repository) db.SaveGitHubMetadataParams {
+func githubMetadataParams(id string, repo github.Repository) saveGitHubMetadataParams {
 	var login, avatar *string
 	if repo.Owner != nil {
 		login, avatar = &repo.Owner.Login, &repo.Owner.AvatarURL
 	}
-	return db.SaveGitHubMetadataParams{
+	return saveGitHubMetadataParams{
 		ID: id, GithubID: number(repo.ID), GithubDescription: text(repo.Description),
 		Language: text(repo.Language), Stars: optionalNumber(repo.Stars), Forks: optionalNumber(repo.Forks),
 		GithubCreatedAt: timestamp(repo.CreatedAt), GithubUpdatedAt: timestamp(repo.UpdatedAt),
@@ -108,30 +105,7 @@ func (r *Repository) TrySyncLock(ctx context.Context) (func(), bool, error) {
 }
 
 func (r *Repository) trySyncLock(ctx context.Context, lockID int64) (func(), bool, error) {
-	conn, err := r.pool.Acquire(ctx)
-	if err != nil {
-		return nil, false, err
-	}
-	var acquired bool
-	if err := conn.QueryRow(ctx, "SELECT pg_try_advisory_lock(hashtext(current_schema()), $1::integer)", lockID).Scan(&acquired); err != nil {
-		conn.Release()
-		return nil, false, err
-	}
-	if !acquired {
-		conn.Release()
-		return nil, false, nil
-	}
-	return func() {
-		releaseCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-		defer cancel()
-		var unlocked bool
-		err := conn.QueryRow(releaseCtx, "SELECT pg_advisory_unlock(hashtext(current_schema()), $1::integer)", lockID).Scan(&unlocked)
-		// Never return a still-locked session to the pool after an unlock failure.
-		if err != nil || !unlocked {
-			_ = conn.Conn().Close(releaseCtx)
-		}
-		conn.Release()
-	}, true, nil
+	return postgres.TrySessionLock(ctx, r.database, int32(lockID))
 }
 
 func number(n int64) pgtype.Int8 { return pgtype.Int8{Int64: n, Valid: true} }
@@ -174,7 +148,7 @@ func textPointer(s pgtype.Text) *string {
 	return &s.String
 }
 
-func projectFromRow(row db.ProjectCatalog) Project {
+func projectFromRow(row projectCatalogRow) Project {
 	language := "未指定语言"
 	if row.Language.Valid && row.Language.String != "" {
 		language = row.Language.String
@@ -183,13 +157,8 @@ func projectFromRow(row db.ProjectCatalog) Project {
 	if topics == nil {
 		topics = []string{}
 	}
-	tags := append([]string{}, row.Tags...)
-	category := "未分类"
-	if len(tags) > 0 {
-		category = tags[0]
-	}
 	p := Project{
-		ID: row.ID, Description: row.Description, Category: category, Tags: tags,
+		ID: row.ID, Description: row.Description,
 		Language: language, Stars: intPointer(row.Stars), Forks: intPointer(row.Forks),
 		GitHubDescription: textPointer(row.GithubDescription), License: textPointer(row.License),
 		CreatedAt: timePointer(row.GithubCreatedAt), UpdatedAt: timePointer(row.GithubUpdatedAt),
@@ -211,11 +180,24 @@ func projectFromRow(row db.ProjectCatalog) Project {
 // GetProject resolves both the stable application ID and the current GitHub path.
 func (r *Repository) GetProject(ctx context.Context, path string) (Project, error) {
 	row, err := r.queries.GetProjectByPath(ctx, path)
-	if errors.Is(err, pgx.ErrNoRows) {
+	if errors.Is(err, sql.ErrNoRows) {
 		return Project{}, ErrNotFound
 	}
 	if err != nil {
 		return Project{}, err
 	}
 	return projectFromRow(row), nil
+}
+
+// ProjectsByIDs hydrates search results using this module's private catalog model.
+func (r *Repository) ProjectsByIDs(ctx context.Context, ids []string) ([]Project, error) {
+	var rows []projectCatalogRow
+	if err := r.database.WithContext(ctx).Where("id IN ?", ids).Find(&rows).Error; err != nil {
+		return nil, err
+	}
+	items := make([]Project, 0, len(rows))
+	for _, row := range rows {
+		items = append(items, projectFromRow(row))
+	}
+	return items, nil
 }

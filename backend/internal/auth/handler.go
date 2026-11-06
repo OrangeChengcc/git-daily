@@ -9,7 +9,9 @@ import (
 	"net/url"
 	"time"
 
-	"github.com/go-chi/chi/v5"
+	"gitdaily/api/internal/httpx"
+
+	"github.com/gin-gonic/gin"
 )
 
 type Options struct {
@@ -52,25 +54,29 @@ func (h *Handler) CurrentUser(w http.ResponseWriter, r *http.Request) (User, err
 }
 
 func (h *Handler) Routes() http.Handler {
-	r := chi.NewRouter()
-	r.Use(func(next http.Handler) http.Handler {
-		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			w.Header().Set("Cache-Control", "no-store")
-			w.Header().Set("Referrer-Policy", "no-referrer")
-			w.Header().Set("X-Content-Type-Options", "nosniff")
-			ctx, cancel := context.WithTimeout(r.Context(), 12*time.Second)
-			defer cancel()
-			next.ServeHTTP(w, r.WithContext(ctx))
-		})
-	})
-	r.Get("/github", h.Start)
-	r.Get("/github/callback", h.Callback)
-	r.Get("/me", h.Me)
-	r.Post("/logout", h.Logout)
+	r := httpx.NewRouter()
+	h.RegisterRoutes(r.Group(""))
 	return r
 }
 
-func (h *Handler) Start(w http.ResponseWriter, r *http.Request) {
+func (h *Handler) RegisterRoutes(r *gin.RouterGroup) {
+	r.Use(func(c *gin.Context) {
+		c.Header("Cache-Control", "no-store")
+		c.Header("Referrer-Policy", "no-referrer")
+		c.Header("X-Content-Type-Options", "nosniff")
+		ctx, cancel := context.WithTimeout(c.Request.Context(), 12*time.Second)
+		defer cancel()
+		c.Request = c.Request.WithContext(ctx)
+		c.Next()
+	})
+	r.GET("/github", h.Start)
+	r.GET("/github/callback", h.Callback)
+	r.GET("/me", h.Me)
+	r.POST("/logout", h.Logout)
+}
+
+func (h *Handler) Start(c *gin.Context) {
+	w, r := c.Writer, c.Request
 	if !h.options.Enabled {
 		h.fail(w, r, "unavailable")
 		return
@@ -87,7 +93,8 @@ func (h *Handler) Start(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, result.AuthorizationURL, http.StatusFound)
 }
 
-func (h *Handler) Callback(w http.ResponseWriter, r *http.Request) {
+func (h *Handler) Callback(c *gin.Context) {
+	w, r := c.Writer, c.Request
 	if !h.options.Enabled {
 		h.fail(w, r, "unavailable")
 		return
@@ -123,7 +130,8 @@ func (h *Handler) Callback(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, h.options.AppBaseURL+result.ReturnTo, http.StatusFound)
 }
 
-func (h *Handler) Me(w http.ResponseWriter, r *http.Request) {
+func (h *Handler) Me(c *gin.Context) {
+	w, r := c.Writer, c.Request
 	var user *User
 	found, err := h.CurrentUser(w, r)
 	if err != nil && !errors.Is(err, ErrNotFound) {
@@ -137,7 +145,8 @@ func (h *Handler) Me(w http.ResponseWriter, r *http.Request) {
 	_ = json.NewEncoder(w).Encode(AuthResponse{User: user, LoginEnabled: h.options.Enabled})
 }
 
-func (h *Handler) Logout(w http.ResponseWriter, r *http.Request) {
+func (h *Handler) Logout(c *gin.Context) {
+	w, r := c.Writer, c.Request
 	if r.Header.Get("Origin") != h.options.AppBaseURL || r.Header.Get("Sec-Fetch-Site") == "cross-site" {
 		h.writeError(w, http.StatusForbidden, "请求来源无效")
 		return

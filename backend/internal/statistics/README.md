@@ -20,6 +20,10 @@ Redis 不可用时访问上报返回 503，不直接写库绕过去重。明确 
 
 ## 分层阅读入口
 
-`handler.go` 解析 JSON、校验来源并映射状态码；`service.go` 校验访问 ID，调用 `interfaces.go` 定义的 Store。`model.go` 保存累计结果，`errors.go` 保存参数错误。`repository.go` 将 Redis 去重与 PostgreSQL 写入作为同一存储操作封装，保留失败释放、提交不明时保留去重键和短期缓存语义。
+`handler.go` 解析 JSON、校验来源并映射状态码；`service.go` 校验访问 ID，并编排去重、计数、读取统计和缓存刷新。`model.go` 保存累计结果，`errors.go` 保存参数错误及可安全重试的存储错误。`repository.go` 只负责 PostgreSQL 统计读取和按日累加；`deduplicator.go` 负责 Redis 访问去重及失败释放；`cache.go` 负责 Redis 统计快照。Service 保留提交不明时不释放去重键的语义。
 
 统一格式见 [后端架构规范](../../../docs/backend-architecture.md)。
+
+## 模块内的模型与查询
+
+每日统计的存储类型与聚合结果位于 `persistence_model.go`，数据库查询在 `queries.go`，访问请求在 `request.go`；业务总数继续由 `model.go` 定义。

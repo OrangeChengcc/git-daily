@@ -6,13 +6,16 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+
+	"github.com/gin-gonic/gin"
 )
 
 type Top100Handler struct{ service *Top100Service }
 
 func NewTop100Handler(service *Top100Service) *Top100Handler { return &Top100Handler{service: service} }
 
-func (h *Top100Handler) List(w http.ResponseWriter, r *http.Request) {
+func (h *Top100Handler) List(c *gin.Context) {
+	w, r := c.Writer, c.Request
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")
 	page := 1

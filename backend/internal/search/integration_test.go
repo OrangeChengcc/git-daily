@@ -9,6 +9,9 @@ import (
 	"testing"
 	"time"
 
+	"gitdaily/api/internal/projects"
+	"gitdaily/api/internal/testutil"
+
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/jackc/pgx/v5/stdlib"
@@ -78,7 +81,7 @@ func TestHybridSearchPostgres(t *testing.T) {
 		t.Fatal(err)
 	}
 	embed := &fakeEmbedder{}
-	s := NewService(NewRepository(pool), embed, nil)
+	s := NewService(NewRepository(testutil.GORM(t, pool)), embed, nil, projects.NewRepository(testutil.GORM(t, pool)))
 	must := func(err error) {
 		t.Helper()
 		if err != nil {
@@ -177,13 +180,13 @@ func TestHybridSearchPostgres(t *testing.T) {
 		args := req.URL.Query()
 		args.Set("q", query)
 		req.URL.RawQuery = args.Encode()
-		NewHandler(s).Search(rec, req)
+		testutil.HTTP(NewHandler(s).Search)(rec, req)
 		if rec.Code != 400 {
 			t.Fatal("invalid query accepted", rec.Code)
 		}
 	}
 	rec := httptest.NewRecorder()
-	NewHandler(s).Inspirations(rec, httptest.NewRequest("GET", "/api/v1/search/inspirations", nil))
+	testutil.HTTP(NewHandler(s).Inspirations)(rec, httptest.NewRequest("GET", "/api/v1/search/inspirations", nil))
 	if rec.Code != 200 || !strings.Contains(rec.Body.String(), `"items":[]`) {
 		t.Fatal("invalid empty inspirations", rec.Body.String())
 	}

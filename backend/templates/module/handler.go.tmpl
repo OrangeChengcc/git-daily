@@ -1,36 +1,27 @@
 package __MODULE__
 
 import (
-	"encoding/json"
-	"errors"
-	"net/http"
+ "errors"
+ "net/http"
 
-	"github.com/go-chi/chi/v5"
+ "github.com/gin-gonic/gin"
 )
 
-type Handler struct {
-	service *Service
-}
+type Handler struct { service *Service }
 
-func NewHandler(service *Service) *Handler {
-	return &Handler{service: service}
-}
+func NewHandler(service *Service) *Handler { return &Handler{service: service} }
 
-// Get is registered as GET /api/v1/<resource>/{id} in server/router.go.
-func (h *Handler) Get(w http.ResponseWriter, r *http.Request) {
-	result, err := h.service.Get(r.Context(), chi.URLParam(r, "id"))
-	w.Header().Set("Content-Type", "application/json")
-	if err != nil {
-		status, message := http.StatusServiceUnavailable, "服务暂时不可用"
-		switch {
-		case errors.Is(err, ErrInvalidID):
-			status, message = http.StatusBadRequest, "参数无效"
-		case errors.Is(err, ErrNotFound):
-			status, message = http.StatusNotFound, "记录不存在"
-		}
-		w.WriteHeader(status)
-		_ = json.NewEncoder(w).Encode(map[string]string{"error": message})
-		return
-	}
-	_ = json.NewEncoder(w).Encode(result)
+// Get is registered as GET /api/v1/<resource>/:id in server/router.go.
+func (h *Handler) Get(c *gin.Context) {
+ result, err := h.service.Get(c.Request.Context(), c.Param("id"))
+ if err != nil {
+  status, message := http.StatusServiceUnavailable, "服务暂时不可用"
+  switch {
+  case errors.Is(err, ErrInvalidID): status, message = http.StatusBadRequest, "参数无效"
+  case errors.Is(err, ErrNotFound): status, message = http.StatusNotFound, "记录不存在"
+  }
+  c.JSON(status, gin.H{"error": message})
+  return
+ }
+ c.JSON(http.StatusOK, GetResponse{ID: result.ID, Name: result.Name})
 }

@@ -5,13 +5,16 @@ import (
 	"net/http"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/gin-gonic/gin"
 )
 
 type Handler struct{ service *Service }
 
 func NewHandler(service *Service) *Handler { return &Handler{service: service} }
 
-func (h *Handler) Search(w http.ResponseWriter, r *http.Request) {
+func (h *Handler) Search(c *gin.Context) {
+	w, r := c.Writer, c.Request
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")
 	query := strings.Join(strings.Fields(r.URL.Query().Get("q")), " ")
@@ -29,7 +32,8 @@ func (h *Handler) Search(w http.ResponseWriter, r *http.Request) {
 	_ = json.NewEncoder(w).Encode(response)
 }
 
-func (h *Handler) Inspirations(w http.ResponseWriter, r *http.Request) {
+func (h *Handler) Inspirations(c *gin.Context) {
+	w, r := c.Writer, c.Request
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")
 	result, err := h.service.Inspirations(r.Context())

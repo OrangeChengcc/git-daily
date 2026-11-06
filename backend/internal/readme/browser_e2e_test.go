@@ -14,8 +14,9 @@ import (
 
 	"gitdaily/api/internal/github"
 	"gitdaily/api/internal/projects"
+	"gitdaily/api/internal/testutil"
 
-	"github.com/go-chi/chi/v5"
+	"github.com/gin-gonic/gin"
 )
 
 // TestReadmeBrowserFixture serves real synchronized data for browser E2E.
@@ -76,7 +77,7 @@ Install the package and start the server.
 		_ = json.NewEncoder(w).Encode(map[string]string{"name": "README.md", "path": "README.md", "sha": "blob", "encoding": "base64", "content": base64.StdEncoding.EncodeToString([]byte(markdown))})
 	}))
 	defer upstream.Close()
-	store := NewRepository(pool)
+	store := NewRepository(testutil.GORM(t, pool))
 	service := NewService(store, github.NewClient(upstream.URL, ""), nil)
 	if err := service.SyncReadmes(ctx); err == nil {
 		t.Fatal("fixture should include a failed fetch")
@@ -91,13 +92,13 @@ Install the package and start the server.
 			t.Fatalf("fixture %s: want %s, got %s (%v)", id, want, state.Status, err)
 		}
 	}
-	handler := NewHandler(NewService(store, nil, projects.NewRepository(pool)))
-	router := chi.NewRouter()
-	router.Get("/api/v1/projects/{owner}/{repo}", handler.Detail)
-	router.Get("/api/v1/projects/{owner}/{repo}/readme-media", handler.Media)
+	handler := NewHandler(NewService(store, nil, projects.NewRepository(testutil.GORM(t, pool))))
+	router := gin.New()
+	router.GET("/api/v1/projects/:owner/:repo", handler.Detail)
+	router.GET("/api/v1/projects/:owner/:repo/readme-media", handler.Media)
 	done := make(chan struct{}, 1)
-	router.Post("/__e2e/stop", func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(204)
+	router.POST("/__e2e/stop", func(c *gin.Context) {
+		c.Status(204)
 		select {
 		case done <- struct{}{}:
 		default:
