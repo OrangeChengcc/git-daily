@@ -74,7 +74,7 @@ func Run(ctx context.Context, cfg config.Config, mode Mode) error {
 	if cfg.DescriptionAPIKey != "" {
 		descriptionGenerator = description.NewClient(cfg.DescriptionAPIURL, cfg.DescriptionAPIKey, cfg.DescriptionModel)
 	}
-	descriptionService := description.NewService(description.NewRepository(pool), descriptionGenerator, description.NewCacheGroup(projectCache, trendingCache))
+	descriptionService := description.NewService(description.NewRepository(pool), descriptionGenerator, projectCache)
 	descriptionService.Configure(cfg.DescriptionBatchSize)
 	top100Repository := projecttop100.NewRepository(pool, repository)
 	searchService := search.NewService(search.NewRepository(pool), search.NewClient(cfg.EmbeddingAPIURL, cfg.EmbeddingAPIKey, cfg.EmbeddingModel), search.NewCache(redis), repository)

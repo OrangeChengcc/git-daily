@@ -72,6 +72,6 @@ Down 可恢复旧调度结构和简介任务字段，但不重建已经完成的
 
 本机 gitdaily 已从 29 升级到 30，停止旧后端后备份，逐表核对 14 张业务表行数与内容摘要一致，资料和 README 的下一次检查、成功时间及连续失败次数保留。3,041 个项目生成 12,164 条任务，27 条非空简介保留，3,014 条简介任务等待密钥配置。新版后端已启动，项目列表、详情、媒体、搜索灵感与健康接口验证通过，统一 CLI 可查询。
 
-备份：`backend/.local/backups/gitdaily-before-00030-20261107-114847.dump`；同名 JSON 保存业务数据摘要和原同步计划，同名 `-api` 保存旧程序。核验记录为 `backend/.local/schema-00030-record.json`，均不提交 Git。当前没有 DESCRIPTION_API_KEY，本次未调用真实简介生成 API。
+迁移前曾生成数据库备份、业务数据摘要和旧程序副本，现已清理，均不提交 Git。当前没有 DESCRIPTION_API_KEY，本次未调用真实简介生成 API。
 
 Description worker 启动时执行一次输入校准，之后每 7 天执行；新项目仍由 projects 触发器立即排队。输入变化在校准时通过 `project_tasks.input_hash` 判断，生成发布前再次计算并校验，避免旧输入覆盖新输入。

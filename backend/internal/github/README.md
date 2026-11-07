@@ -14,4 +14,4 @@ trending.go 获取 GitHub Trending 官方网页对应周期的前 15 项，保�
 
 `pause_test.go` 覆盖并发与截止时间不缩短；`../app/pause_integration_test.go` 使用隔离 schema 和本地 GitHub 模拟服务验证四模块共享暂停及状态重建。
 
-本机已于 2026-11-07 应用 00032 并重启新版后端；移除两张暂停表前后，12 张保留表的行数与内容摘要一致，包含全部项目与任务状态。备份为 `backend/.local/backups/gitdaily-before-00032-20261107-122254.dump`，同名 JSON 和旧后端程序供恢复使用，核验记录为 `backend/.local/schema-00032-record.json`。全量隔离数据库竞态测试、go vet、readiness、项目列表与详情 HTTP 检查通过，测试未调用真实上游 API。
+本机已于 2026-11-07 应用 00032 并重启新版后端；移除两张暂停表前后，12 张保留表的行数与内容摘要一致，包含全部项目与任务状态。迁移时生成的备份、核验记录和旧后端程序现已清理。全量隔离数据库竞态测试、go vet、readiness、项目列表与详情 HTTP 检查通过，测试未调用真实上游 API。

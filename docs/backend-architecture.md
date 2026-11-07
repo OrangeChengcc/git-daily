@@ -167,6 +167,8 @@ Repository 接收 `*gorm.DB`，通过 `WithContext` 传播超时。各模块的 
 
 后台路径为 `app/jobs.go` → `top100/scheduler.go` → `Top100Service.Sync` → GitHub / Repository。读取不请求 GitHub；七天更新和失败保留旧榜单保持不变，完整名单通过单次 Redis SET 原子发布且不设 TTL。
 
+Trending 读取沿用进程内/Redis 榜单顺序、增长量和抓取时间，并通过 Catalog 批量关联当前项目资料，避免快照中的旧 description 遮蔽新生成内容。简介生成只失效项目列表缓存，不删除 Trending 榜单；资料回源失败时返回旧快照并标记 unavailable。
+
 ### 每日推荐
 
 `daily/handler.go` 解析日期，`service.go` 校验范围、读取版本化缓存并合并同日期回源，`daily/repository.go` 读取固定名单并通过 Catalog 关联当前项目资料。`sync_service.go` 组织分档抽取，通过 Repository 发布方法在事务与互斥锁内读取候选、判断冷却并整批发布；`scheduler.go` 和单次 CLI 复用同一生成用例，读取接口不触发生成。规则见 [每日推荐](daily-recommendations.md)。

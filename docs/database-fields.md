@@ -57,7 +57,7 @@ Star History 及其增长统计已由迁移 00029 移除。当前 Trending 页�
 
 使用新增 `database/schema/00002_selected_github_fields.sql`，保留已执行的 00001 历史。新增 10 列、删除 3 列；保留既有精选数据及同步元数据，执行 make sync 填充新增列。
 
-迁移前备份在本机 backend/.local/backups 中，备份不提交 Git。Down 可以恢复旧表结构，但不能恢复已删除字段的原值；如需完整恢复，应使用迁移前 dump，并同时回退应用版本。
+迁移前曾在本机生成备份，备份不提交 Git，现已清理。Down 可以恢复旧表结构，但不能恢复已删除字段的原值；如需完整恢复，应在迁移前自行生成 dump，并同时回退应用版本。
 
 当前 Redis 项目缓存为 gitdaily:projects:v6:，避免命中仍包含旧 name 和旧排序的响应。不清空共享 Redis 中其他应用的数据。
 
@@ -86,7 +86,7 @@ Star History 及其增长统计已由迁移 00029 移除。当前 Trending 页�
 - 已应用到原 PostgreSQL 5432 的 gitdaily 数据库，goose 当前版本为 2。
 - 升级前后比对确认，除明确删除的三列外，原有字段与 7 个项目记录完全保留，4 个分类保持不变。
 - 已执行真实 GitHub 同步，7/7 项目成功，新增身份、链接、状态及订阅人数字段全部回填。
-- 备份文件：backend/.local/backups/gitdaily-before-00002-20261031-165138.dump，不提交到 Git。
+- 迁移前曾生成数据库备份，现已清理，不提交到 Git。
 - 已重启 Go，验证项目 API 不再返回 owner/license，前端页面保留精选文案并显示订阅人数。
 - 验证通过：Go race 测试与 vet、旧表升级和真实 PostgreSQL/隔离 Redis 集成测试、前端类型检查与生产构建、生产页面 HTTP 检查。
 
@@ -102,7 +102,7 @@ Star History 及其增长统计已由迁移 00029 移除。当前 Trending 页�
 
 - 已应用到 PostgreSQL 5432 的 gitdaily 数据库，goose 版本为 3。
 - 全部既有字段逐项比对保持不变；7 个项目的 owner_login、owner_avatar_url、license 均已从 GitHub 回填。
-- 迁移前备份：backend/.local/backups/gitdaily-before-00003-20261031-170100.dump，不提交 Git。
+- 迁移前曾生成数据库备份，现已清理，不提交 Git。
 - Go 已重启，接口与前端头像、许可证展示验证通过；原有订阅人数、克隆地址和中文简介保留。
 - Go race/vet、真实数据库和隔离 Redis 集成测试、前端类型检查及生产构建通过。
 
@@ -110,8 +110,8 @@ Star History 及其增长统计已由迁移 00029 移除。当前 Trending 页�
 
 - 已应用到 PostgreSQL 5432 的 gitdaily 数据库，goose 版本为 4，projects 实际为 32 列，当时包含 description 和 category；00015 后的顺序见上表。
 - 停止旧 Go 服务后备份，迁移后、重新启动同步前逐项比较全部保留字段；7 个项目与 4 个分类一致，主键、唯一约束、外键、检查约束和分类索引均已核对。
-- 备份：backend/.local/backups/gitdaily-before-00004-20261031-203854.dump；完整迁移前数据快照位于同目录的同名 .json 文件，均不提交 Git。
-- 迁移记录：backend/.local/schema-00004-record.json；旧 Go 可执行文件也保留在备份目录，供回退使用。
+- 迁移前曾生成数据库备份、数据快照和旧 Go 可执行文件，现已清理；这些文件均不提交 Git。
+- 迁移记录保留在本文档的历史说明中。
 - 新 Go 已启动，7/7 项目完成同步；健康检查、API 新字段与排序、前端名称和中文简介展示均验证通过。
 - 验证通过：Go race/vet、真实 PostgreSQL 与隔离 Redis 集成测试、全新临时 schema 重复 init/seed 和空表同步、前端类型检查与生产构建。
 
@@ -123,10 +123,10 @@ Star History 及其增长统计已由迁移 00029 移除。当前 Trending 页�
 - 新项目 category 为“未分类”，description 为空，github_description 为原始简介；原有 7 条记录的 id、github_id、description、category 不变。categories 原有四条分类保持不变，运行时增加“未分类”。
 - 1000 条记录均已逐项核对全部 26 个 GitHub 字段与获取详情一致，包含订阅人数、作者、许可证、HTTPS/SSH 克隆地址。无重复 GitHub ID，所有项目均有成功同步时间。
 - API 返回 1000 条、unavailable=false，前端渲染 1000 个项目，排序与原有显示调整保持正常。
-- 备份位于 backend/.local/backups/gitdaily-before-high-stars-import-20261031-210009.dump；检查点与结果位于 backend/.local/import-high-stars，summary.json 和 verification.json 保存本次统计及核验结果，均不提交到 Git。
+- 导入前曾生成数据库备份；检查点与结果均位于被 Git 忽略的本机目录，现已清理。
 
 ## 项目统一调度（00030）
 
-`project_tasks` 以 `(project_id, task_type)` 为主键，统一 metadata、readme、description、search 四类任务。原资料、README 状态表与搜索任务表删除，enrichment 只保留 project_id、description、created_at、updated_at。完整字段及触发规则见 [项目统一任务](project-tasks.md)。业务内容、HTML、媒体和向量继续独立保存。
+`project_tasks` 以 `(project_id, task_type)` 为主键，统一 metadata、readme、description、search 四类任务；description 的最近输入基线保存在 `input_hash`。原资料、README 状态表、搜索任务表和 enrichment 表已删除。完整字段及触发规则见 [项目统一任务](project-tasks.md)。业务内容、HTML、媒体和向量继续独立保存。
 
 00031 将简介字段合并回 projects，简介独立创建/更新时间移除，任务仍使用 project_tasks；详见 [简介存储及回退限制](project-enrichments.md)。

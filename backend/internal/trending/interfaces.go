@@ -11,6 +11,7 @@ type OfficialClient interface {
 	GetTrending(context.Context, string) ([]github.TrendingEntry, error)
 }
 type OfficialStore interface {
+	ProjectsByIDs(context.Context, []string) ([]projects.Project, error)
 	TryTrendingSyncLock(context.Context) (func(), bool, error)
 	TrySyncLock(context.Context) (func(), bool, error)
 	ReusableProject(context.Context, string) (projects.Project, error)

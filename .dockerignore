@@ -1,0 +1,12 @@
+.git
+**/node_modules
+**/.next
+**/out
+**/*.tsbuildinfo
+**/.env*
+**/.local
+**/bin
+**/coverage
+**/.DS_Store
+**/*.dump
+resource

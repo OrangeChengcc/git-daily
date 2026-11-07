@@ -1,0 +1,17 @@
+{$DOMAIN} {
+	encode zstd gzip
+
+	@backend path /api/* /healthz /readyz
+	handle @backend {
+		reverse_proxy api:8080 {
+			# Overwrite client-supplied forwarding headers at the public edge.
+			header_up X-Forwarded-For {remote_host}
+		}
+	}
+
+	handle {
+		reverse_proxy web:8766 {
+			header_up X-Forwarded-For {remote_host}
+		}
+	}
+}

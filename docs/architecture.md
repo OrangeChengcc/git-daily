@@ -17,14 +17,14 @@ Go 导入命令 → GitHub Search 按 Star 发现仓库 → 逐仓库 GET 完整
 浏览器 → Next.js 同源代理 → Go /api/v1/me/favorites → PostgreSQL user_favorites（按 starred_at/created_at 倒序）
 Go 周期任务 → GitHub /user/starred → PostgreSQL user_favorites（按 starred_at 对齐）
 README 同步 → GitHub README API → PostgreSQL project_readmes + project_readme_renders + 媒体外链
-项目/README/简介文本变化 → project_tasks(search) → Embedding 生成 → project_search_documents
+启动及每日扫描核对项目/README 文本 → project_tasks(search) → Embedding 生成 → project_search_documents
 ```
 
 Go 查询接口不等待 GitHub。前端不再保存精选清单、分类定义或 GitHub 凭据，项目来自数据库；图标和颜色保留在 `frontend/src/features/projects/presentation.ts`。新仓库没有专属展示配置时使用默认样式。
 
 ## 持久化
 
-`database/schema/00001_projects.sql` 创建分类和项目表，`00002_selected_github_fields.sql` 调整为已确认的 23 个顶层 GitHub 字段，00003 恢复三个作者与许可证字段。00004 删除 name、fallback_language、position 并整理实际列顺序，00015 再拆出应用简介与分类，当前 projects 共 31 列，字段映射见 [数据库字段约定](database-fields.md)。项目表保存 GitHub 元数据、最近成功同步时间、最近尝试时间和同步失败状态；00031 将中文短介绍合并回 projects.description；00024 删除 tags / project_tags，当前兼容读取视图直接读取项目表。仓库路径作为主键兼容既有本地收藏；GitHub 数字 ID 作为唯一元数据标识。
+`database/schema/00001_projects.sql` 创建分类和项目表，`00002_selected_github_fields.sql` 调整为已确认的 23 个顶层 GitHub 字段，00003 恢复三个作者与许可证字段。00004 删除 name、fallback_language、position 并整理实际列顺序，00015 曾拆出应用简介与分类，00031 已将简介合并回 `projects.description`，当前 projects 共 31 列，字段映射见 [数据库字段约定](database-fields.md)。项目表保存 GitHub 元数据、最近成功同步时间、最近尝试时间和同步失败状态；00024 删除 tags / project_tags，00033 删除兼容读取视图。仓库路径作为主键兼容既有本地收藏；GitHub 数字 ID 作为唯一元数据标识。
 
 展示名称使用 github_name，缺失时前端从仓库路径推导。projects.description 保存中文短介绍，projects.github_description 保存原始简介，GitHub 同步不会覆盖前者。项目按 Star 数降序排列，空值最后，同分按 id 升序。
 

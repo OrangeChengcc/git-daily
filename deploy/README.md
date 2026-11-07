@@ -25,13 +25,15 @@ make dev-backend
 
 compose.yaml 提供 PostgreSQL 17、Redis 7，通过 make docker-deps-up/down 管理。其默认端口同样为 5432/6379，使用前处理现有服务占用。
 
-backend.Dockerfile 的构建上下文为 backend：
+完整的生产部署、Caddy HTTPS 和已有数据库迁移步骤见 [Docker 生产部署](./docker-production.md)。`compose.yaml` 仅用于开发依赖；上线使用独立的 `compose.production.yaml`。
+
+backend.Dockerfile 的构建上下文为仓库根目录（包含迁移 SQL），从仓库根目录执行：
 
 ```bash
-docker build -f deploy/backend.Dockerfile -t gitdaily-api backend
+docker build -f deploy/backend.Dockerfile -t gitdaily-api .
 ```
 
-镜像运行时配置数据库、Redis 和 GitHub 凭据；数据库迁移使用 Go cmd/db 单独执行。Compose 不自动执行 schema/seeds。
+镜像运行时配置数据库、Redis 和 GitHub 凭据；镜像内 `/app/db` 单独执行迁移，API 不自动执行 schema/seeds。
 
 ## 使用 Caddy 上线
 

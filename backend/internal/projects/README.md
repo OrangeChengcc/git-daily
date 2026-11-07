@@ -82,7 +82,7 @@ go run ./cmd/import-projects -limit 3000 -query 'is:public fork:true' \
 
 00031 起 `projects.description` 保存中文短简介，enrichment 表删除；任务状态使用 `project_tasks`（description）。后台只处理 `description` 为空的项目，使用项目名称、`github_description` 和 GitHub `topics`，不读取 README。DeepSeek 生成要求为 5～10 个字符的中文短语（至少 2 个汉字），允许保留输入中的必要英文术语，如 Linux、GitHub、MCP；每个汉字或英文字母计为一个字符。服务端校验长度、字符集及空白/标点后才写入。
 
-默认使用 `DESCRIPTION_API_URL`、`DESCRIPTION_API_KEY`、`DESCRIPTION_MODEL`、`DESCRIPTION_POLL_INTERVAL=5m` 和 `DESCRIPTION_BATCH_SIZE=30`。批次失败按 1/2/4/8/16/32 分钟退避，租约 35 分钟，正常停止主动释放未完成任务，崩溃后到期回收。生成结果只写入空简介，已有人工简介保留；成功后失效项目列表缓存，简介写入事务会请求搜索任务，约 30 秒后可以领取。
+默认使用 `DESCRIPTION_API_URL`、`DESCRIPTION_API_KEY`、`DESCRIPTION_MODEL`、`DESCRIPTION_POLL_INTERVAL=5m` 和 `DESCRIPTION_BATCH_SIZE=30`。批次失败按 1/2/4/8/16/32 分钟退避，租约 35 分钟，正常停止主动释放未完成任务，崩溃后到期回收。生成结果只写入空简介，已有人工简介保留；成功后失效项目列表缓存，搜索向量由启动及每日扫描按当前搜索文本核对，不因简介写入立即排队。
 
 启动后台 API 时自动运行；也可配置密钥后执行 `make generate-descriptions` 处理一批任务。没有 `DESCRIPTION_API_KEY` 时生成器保持关闭，项目读取和其他后台任务继续运行。
 

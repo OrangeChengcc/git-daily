@@ -53,6 +53,30 @@ func (s *OfficialTrendingService) List(ctx context.Context, period string) (Tren
 		return TrendingResult{Projects: []TrendingProject{}, Period: period, Page: 1, PageSize: 15, Unavailable: true}, nil
 	}
 	result.Unavailable = result.Unavailable || failed || time.Since(*result.UpdatedAt) > 2*s.interval
+	ids := make([]string, len(result.Projects))
+	for i, item := range result.Projects {
+		ids[i] = item.ID
+	}
+	current, err := s.repository.ProjectsByIDs(ctx, ids)
+	if err != nil {
+		// Keep the last published board available during a catalog outage.
+		result.Unavailable = true
+		return result, nil
+	}
+	byID := make(map[string]Project, len(current))
+	for _, project := range current {
+		byID[project.ID] = project
+	}
+	// The cached board's slice is shared with concurrent readers and Sync.
+	// Copy before hydrating so updated content never mutates the snapshot.
+	result.Projects = append([]TrendingProject{}, result.Projects...)
+	for i := range result.Projects {
+		if project, exists := byID[result.Projects[i].ID]; exists {
+			result.Projects[i].Project = project
+		} else {
+			result.Unavailable = true
+		}
+	}
 	return result, nil
 }
 

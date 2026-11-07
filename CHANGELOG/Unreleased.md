@@ -1,5 +1,10 @@
 # 未发布
 
+## Trending 简介实时读取修复（2026-11-07）
+
+- Trending 每次读取按榜单项目 ID 批量关联当前项目资料，修复内存/Redis 旧快照遮蔽新 description；官网顺序、增长量和抓取时间保持独立。
+- 简介生成不再删除 Trending 榜单缓存；数据库故障时保留旧榜单并标记 unavailable。
+
 ## GitHub 同步令牌统一配置（2026-11-07）
 
 - 移除凭据文件读取与 Markdown Token 提取逻辑，项目同步仅使用 `GITHUB_TOKEN`。
@@ -385,7 +390,7 @@
 - 本机实际导入完成：发现 1000 个不同仓库，新增 993、更新原有 7、失败 0，数据库合计 1000 个项目；Star 范围为 34547–557783，包含 25 个已归档项目。
 - 新增项目统一“未分类”，中文短介绍为空；原有 7 个项目的 id、GitHub ID、中文简介和分类逐项核对保持不变。
 - 逐项核对全部 1000 个项目的 26 个 GitHub 字段与详情检查点一致，API 与前端均返回/展示 1000 个项目。Go race/vet 与真实 PostgreSQL、隔离 Redis 集成测试通过。
-- 导入前备份位于 backend/.local/backups/gitdaily-before-high-stars-import-20261031-210009.dump，结果与核验记录位于 backend/.local/import-high-stars/summary.json、verification.json，均被 Git 忽略。
+- 导入前曾生成本机数据库备份，结果与核验记录保存在被 Git 忽略的本机目录；相关临时文件现已清理。
 
 ## 修复相对时间 hydration 报错（2026-10-31）
 

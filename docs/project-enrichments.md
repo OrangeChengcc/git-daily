@@ -14,7 +14,7 @@ README AI 总结和简介发布流程已移除，README 同步只保存原文、
 
 00026 曾将 description 任务并入 `project_enrichments`；00030 将其调度迁至统一任务表，详见 [项目统一任务](project-tasks.md)。后台使用项目名称、GitHub 原始简介和 GitHub Topics 生成 5～10 个字符的中文短简介（至少 2 个汉字，允许保留输入中的 Linux、GitHub、MCP 等必要英文术语，每个汉字或英文字母计为一个字符）；默认每批 30 个项目，任务失败按退避时间重试。新项目完整资料入库或已有项目缺少简介时进入队列，已有简介不会自动覆盖。DeepSeek 凭据只在后端环境变量中配置。
 
-API 保持平铺结构，description 来自独立表，缺少简介时返回空字符串。00024 起项目、搜索和榜单响应不再提供 tags、category，项目列表也不再返回 tags、categories。GitHub 原生 topics 仍参与展示、收藏页匹配和搜索。
+API 保持平铺结构，description 直接来自 `projects.description`，缺少简介时返回空字符串。00024 起项目、搜索和榜单响应不再提供 tags、category，项目列表也不再返回 tags、categories。GitHub 原生 topics 仍参与展示、收藏页匹配和搜索。
 
 ## 合并简介存储（00031）
 
@@ -36,7 +36,7 @@ Down 将当前简介重新拆回独立表，简介本身保留，独立时间戳
 
 已将 127.0.0.1:5432 的 gitdaily 数据库从 14 升级到 15。停止旧 Go 后保存完整备份，再迁移并逐项比较：1,045 个项目的全部保留字段、7 条中文简介、4 个标签和 7 条项目标签关联一致，其余 13 张业务表的行数及内容摘要一致。1,038 个原“未分类”项目没有创建标签关联。连续两次 seed 未修改已有数据。
 
-备份：`backend/.local/backups/gitdaily-before-00015-20261103-105803.dump`；同名 JSON 保存数据快照，同名 `-api` 保存旧 Go 可执行文件。核验记录位于 `backend/.local/schema-00015-record.json`，均不提交 Git。
+迁移前曾生成数据库备份、数据快照和旧 Go 可执行文件，现已清理，均不提交 Git。
 
 新 Go 已启动。健康与依赖检查、全部项目简介和标签、7 个原简介项目的详情、三个周期各 15 项 Trending 均通过 HTTP 验证；每日推荐、收藏、Trending 和项目详情页面返回 200。Go race 测试（含临时 PostgreSQL schema 和独立 Redis）、vet、前端类型检查及生产构建通过。
 
@@ -44,7 +44,7 @@ Down 将当前简介重新拆回独立表，简介本身保留，独立时间戳
 
 本机 gitdaily 已从 23 升级到 24，tags / project_tags 已删除，4 个标签和 7 条关联在完整备份中保留。迁移前停止旧 Go，逐表比较 18 张保留业务表的行数与内容摘要一致，包含 3,040 个项目和 7 条中文简介；GitHub Topics、收藏、README、榜单及同步计划均未修改。
 
-备份为 `backend/.local/backups/gitdaily-before-00024-20261105-210908.dump`；同名 JSON 为保留数据校验摘要，同名 `-api` 为旧后端程序；核验记录位于 `backend/.local/schema-00024-record.json`，均不提交 Git。旧搜索文档 2,912 条及任务 3,443 条已失效清理，新版后台正在按 v2 重建。
+迁移前曾生成数据库备份、数据校验摘要和旧后端程序，现已清理，均不提交 Git。旧搜索文档 2,912 条及任务 3,443 条已失效清理，新版后台正在按 v2 重建。
 
 新 Go 已启动；项目列表、7 个简介项目的详情、Top100、搜索均验证不含 tags/category/categories。Trending 上游暂时连接失败，已有三个周期榜单缓存已去除旧字段后迁到 v3，保留历史榜单并显示原有更新失败状态。每日推荐、收藏、搜索、Trending 和项目详情页面均返回 200。
 
@@ -54,12 +54,12 @@ Go race 测试（含隔离 PostgreSQL schema 和独立 Redis）、架构测试�
 
 本机 gitdaily 已从 30 升级到 31。迁移前停止后端并备份，合并后核对 3,041 个项目的原字段和简介一致，27 条非空简介逐字保留；其余 13 张业务表（含全部 12,164 条任务状态、README、收藏及搜索文档）行数与内容摘要一致。project_enrichments 已删除，projects.description 为 NOT NULL DEFAULT ''。新版后端已启动，项目列表及全部 27 个有简介项目的详情接口均核对通过。
 
-备份：`backend/.local/backups/gitdaily-before-00031-20261107-120703.dump`；同名 JSON 保存迁移前数据摘要和全部简介，同名 `-api` 保存旧程序；核验记录为 `backend/.local/schema-00031-record.json`，均不提交 Git。
+迁移前曾生成数据库备份、数据摘要和旧程序副本，现已清理，均不提交 Git。
 
 全量 Go 竞态测试（隔离数据库 schema）、go vet、迁移回退重升及 API 类型生成通过。本次未调用真实简介生成 API。
 
 ## 删除兼容视图执行记录（2026-11-07）
 
-本机已在线删除 project_catalog，服务未重启。删除事务中核对全部 15 张 public 表的行数与内容摘要一致，包含 3,041 个项目、27 条非空简介和 12,164 条任务；健康、依赖检查、项目列表与详情接口均验证通过。完整备份为 `backend/.local/backups/gitdaily-before-drop-project-catalog-20261107-121423.dump`，核验记录为 `backend/.local/drop-project-catalog-record.json`。
+本机已在线删除 project_catalog，服务未重启。删除事务中核对全部 15 张 public 表的行数与内容摘要一致，包含 3,041 个项目、27 条非空简介和 12,164 条任务；健康、依赖检查、项目列表与详情接口均验证通过。迁移时生成的完整备份和核验记录现已清理。
 
 新增 00033 提供可重复执行的部署迁移。执行时工作区另有未执行的 00032 迁移，本次只执行视图删除 SQL，不执行其他待迁移，也不跳过中间版本写入 goose 记录；本机 goose 版本保持 31，后续按正常迁移顺序执行时 00033 的 DROP VIEW IF EXISTS 安全通过。

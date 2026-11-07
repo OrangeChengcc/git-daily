@@ -3,6 +3,7 @@ package trending
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -11,8 +12,28 @@ import (
 	"gitdaily/api/internal/testutil"
 )
 
+type currentProjectStore struct {
+	OfficialStore
+	items []Project
+	err   error
+}
+
+type savedBoardCache struct {
+	Cache
+	board TrendingResult
+}
+
+func (c *savedBoardCache) Load(context.Context, string) (TrendingResult, error) {
+	return c.board, nil
+}
+
+func (s *currentProjectStore) ProjectsByIDs(context.Context, []string) ([]Project, error) {
+	return s.items, s.err
+}
+
 func TestOfficialTrendingReadsOnlyItsBoard(t *testing.T) {
-	service := NewOfficialTrendingService(nil, nil, nil, nil, nil, time.Hour)
+	store := &currentProjectStore{items: []Project{{ID: "second/repo"}, {ID: "first/repo"}}}
+	service := NewOfficialTrendingService(store, nil, nil, nil, nil, time.Hour)
 	at := time.Now()
 	service.boards["daily"] = TrendingResult{Period: "daily", Page: 1, PageSize: 15, Total: 2, UpdatedAt: &at, Projects: []TrendingProject{
 		{Project: Project{ID: "first/repo"}, Growth: 1}, {Project: Project{ID: "second/repo"}, Growth: 999},
@@ -40,5 +61,50 @@ func TestOfficialTrendingReadsOnlyItsBoard(t *testing.T) {
 	testutil.HTTP(NewTrendingHandler(service).List)(recorder, httptest.NewRequest(http.MethodGet, "/api/v1/trending?period=invalid", nil))
 	if recorder.Code != 400 {
 		t.Fatal("invalid period must return 400")
+	}
+}
+
+func TestTrendingHydratesCurrentDescriptionsWithoutChangingSnapshot(t *testing.T) {
+	ctx := context.Background()
+	store := &currentProjectStore{items: []Project{{ID: "owner/repo", Description: "最新项目简介"}}}
+	service := NewOfficialTrendingService(store, nil, nil, nil, nil, time.Hour)
+	at := time.Now()
+	service.boards["daily"] = TrendingResult{Period: "daily", UpdatedAt: &at, Total: 1, Projects: []TrendingProject{
+		{Project: Project{ID: "owner/repo"}, Growth: 42, CalculatedAt: at},
+	}}
+	result, err := service.List(ctx, "daily")
+	if err != nil || result.Projects[0].Description != "最新项目简介" || result.Projects[0].Growth != 42 || !result.Projects[0].CalculatedAt.Equal(at) {
+		t.Fatal("current content must preserve the board", result, err)
+	}
+	if service.boards["daily"].Projects[0].Description != "" {
+		t.Fatal("hydration mutated the shared snapshot")
+	}
+	store.items[0].Description = "再次更新简介"
+	result, err = service.List(ctx, "daily")
+	if err != nil || result.Projects[0].Description != "再次更新简介" {
+		t.Fatal("memory cache hid a description update", result, err)
+	}
+	store.err = errors.New("catalog unavailable")
+	result, err = service.List(ctx, "daily")
+	if err != nil || !result.Unavailable || len(result.Projects) != 1 || result.Projects[0].Growth != 42 {
+		t.Fatal("catalog failure must retain the published board", result, err)
+	}
+}
+
+func TestTrendingHydratesBoardLoadedFromCache(t *testing.T) {
+	at := time.Now()
+	cache := &savedBoardCache{board: TrendingResult{Period: "weekly", UpdatedAt: &at, Total: 1, Projects: []TrendingProject{
+		{Project: Project{ID: "owner/repo", Description: "旧的缓存简介"}, Growth: 123},
+	}}}
+	store := &currentProjectStore{items: []Project{{ID: "owner/repo", Description: "最新项目简介"}}}
+	service := NewOfficialTrendingService(store, nil, nil, cache, nil, time.Hour)
+	for range 2 {
+		result, err := service.List(context.Background(), "weekly")
+		if err != nil || result.Projects[0].Description != "最新项目简介" || result.Projects[0].Growth != 123 {
+			t.Fatal("persistent and memory boards must use current content", result, err)
+		}
+	}
+	if cache.board.Projects[0].Description != "旧的缓存简介" {
+		t.Fatal("cache snapshot was modified")
 	}
 }

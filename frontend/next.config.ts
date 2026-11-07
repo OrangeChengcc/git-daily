@@ -2,6 +2,7 @@ import type { NextConfig } from "next";
 import path from "node:path";
 
 const nextConfig: NextConfig = {
+  output: "standalone",
   devIndicators: false,
   poweredByHeader: false,
   async rewrites() {

@@ -43,4 +43,8 @@ func (r *Repository) TrendingProject(ctx context.Context, id int64) (projects.Pr
 	return r.catalog.GetProjectByGitHubID(ctx, id)
 }
 
+func (r *Repository) ProjectsByIDs(ctx context.Context, ids []string) ([]projects.Project, error) {
+	return r.catalog.ProjectsByIDs(ctx, ids)
+}
+
 var _ OfficialStore = (*Repository)(nil)
