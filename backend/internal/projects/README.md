@@ -2,37 +2,27 @@
 
 ## 目录阅读地图
 
-`projects` 根包是项目资料 Catalog，负责项目列表、导入、资料同步和公共 `Project` 业务模型。独立业务位于子包：
+`projects` 根包是项目资料 Catalog，负责项目列表、导入、资料同步和公共 `Project` 业务模型。独立业务位于 `internal` 直属包：
 
 ```text
-projects/
-├── handler.go / service.go / model.go       项目列表与资料同步
-├── repository.go / queries.go               项目资料及跨榜单存储
-├── cache.go                                 项目列表缓存
-├── description_*.go                          中文简介任务、DeepSeek 客户端与持久化
-├── daily/                                    每日推荐
-│   ├── handler.go / service.go / model.go
-│   ├── interfaces.go / sync_service.go
-│   └── scheduler.go
-├── trending/                                 官网 Trending
-│   ├── handler.go / service.go / model.go
-│   ├── interfaces.go / sync_service.go
-│   └── scheduler.go
-└── top100/                                   Top100 榜单
-    ├── handler.go / service.go / model.go
-    ├── interfaces.go / sync_service.go
-    └── scheduler.go
+internal/
+├── projects/      项目资料 Catalog、共享 Project 模型和存储
+├── daily/         每日推荐
+├── trending/      官网 Trending
+└── top100/        Top100 榜单
 ```
 
-每个子包按 Handler → Service → Model/Interfaces → 根包存储接口阅读。Daily、Trending、Top100 的存储查询仍与 `project_catalog` 有跨表关联，暂由根包 `Repository` 实现对应业务接口；后续若存储复杂度继续增长，再将各自的持久化模型和查询一并下沉。
+
+每个子包按 Handler → Service → Model/Interfaces → Repository/Cache 阅读。Daily、Trending、Top100 的业务 Repository、Redis Cache 和每日持久化模型已经下沉到各自直属包；根包只提供项目资料 Catalog、公共项目模型和共享项目同步存储能力。
 
 - `handler.go`：项目列表 HTTP 输入输出和公共项目响应。
 - `service.go` / `sync_service.go`：项目资料读取、导入和定时同步。
 - `repository.go` / `sync_repository.go`：项目资料、同步状态、事务和互斥锁。
 - `cache.go`：项目列表 Redis 版本缓存。
-- `daily/`：日期校验、每日名单读取、分档选择、发布和 00:05 调度。
-- `trending/`：官网榜单读取、同步和缓存。
-- `top100/`：Top100 Redis 排名、分页资料合并、每周抓取和调度。
+- `internal/daily/`：日期校验、每日名单读取、发布 Repository、每日 Cache、分档选择和 00:05 调度。
+- `internal/trending/`：官网榜单读取、Repository、Redis Cache、同步和调度。
+- `internal/top100/`：Top100 Repository、Redis 排名、分页资料合并、每周抓取和调度。
+- `internal/description/`：中文简介任务 Repository、生成 Client 和后台 Service。
 
 统一分层规则见 [后端架构规范](../../../docs/backend-architecture.md)。
 
@@ -90,7 +80,7 @@ go run ./cmd/import-projects -limit 3000 -query 'is:public fork:true' \
 
 ## 项目中文简介生成（00026）
 
-`project_enrichments` 同时保存项目中文短简介和一个项目级任务状态。后台只处理 `description` 为空的项目，使用项目名称、`github_description` 和 GitHub `topics`，不读取 README。DeepSeek 生成要求为 5～10 个汉字的中文短语，服务端校验长度、字符集及空白/标点后才写入。
+`project_enrichments` 同时保存项目中文短简介和一个项目级任务状态。后台只处理 `description` 为空的项目，使用项目名称、`github_description` 和 GitHub `topics`，不读取 README。DeepSeek 生成要求为 5～10 个字符的中文短语（至少 2 个汉字），允许保留输入中的必要英文术语，如 Linux、GitHub、MCP；每个汉字或英文字母计为一个字符。服务端校验长度、字符集及空白/标点后才写入。
 
 默认使用 `DESCRIPTION_API_URL`、`DESCRIPTION_API_KEY`、`DESCRIPTION_MODEL`、`DESCRIPTION_POLL_INTERVAL=5m` 和 `DESCRIPTION_BATCH_SIZE=20`。批次失败按 1/2/4/8/16/32 分钟退避，worker 会回收超过五分钟未完成的任务。生成结果只写入空简介，已有人工简介保留；成功后失效项目列表缓存，搜索索引会在下一轮刷新中检测到简介变化。
 
@@ -98,4 +88,4 @@ go run ./cmd/import-projects -limit 3000 -query 'is:public fork:true' \
 
 ## 模块内的模型与查询
 
-项目资料、每日推荐和榜单的私有存储类型仍由根包 `persistence_model.go` 及前缀文件维护，数据库查询分别位于 `queries.go`、`daily_queries.go` 和 `trending_queries.go`；Top100 排名存于子包 `top100/cache.go` 的 Redis JSON，无对应数据库表或表映射。业务用例已经进入 `daily/`、`top100/`、`trending/` 子包。`ProjectsByIDs` 只返回业务 `Project`，供搜索通过接口读取。
+项目资料 Catalog 的私有 GORM 类型由根包 `persistence_model.go` 维护，项目同步查询位于 `queries.go`。每日推荐的表模型和查询位于 `internal/daily`；中文简介任务模型位于 `internal/description`；Trending 和 Top100 没有自己的业务表，Repository 通过 Catalog 读取项目资料，Top100 排名存于 `top100/cache.go` 的 Redis JSON。业务用例、业务结果和缓存格式都归属各自直属包。`ProjectsByIDs` 只返回业务 `Project`，供搜索通过接口读取。

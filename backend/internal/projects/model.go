@@ -58,22 +58,3 @@ type ListResult struct {
 	Projects    []Project
 	Unavailable bool
 }
-
-type Top100Result struct {
-	Projects    []Top100Project
-	Page        int
-	PageSize    int
-	Total       int
-	Unavailable bool
-	UpdatedAt   *time.Time
-}
-
-type TrendingResult struct {
-	Projects    []TrendingProject
-	Period      string
-	Page        int
-	PageSize    int
-	Total       int
-	Unavailable bool
-	UpdatedAt   *time.Time
-}

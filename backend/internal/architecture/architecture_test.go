@@ -14,7 +14,7 @@ import (
 // Check source files rather than package imports: each business package contains
 // both application code and its adapters, but their responsibilities stay distinct.
 func TestLayerBoundaries(t *testing.T) {
-	modules := []string{"auth", "favorites", "projects", "readme", "search", "site", "stars", "statistics"}
+	modules := []string{"auth", "favorites", "projects", "readme", "search", "site", "stars", "statistics", "daily", "trending", "top100", "description"}
 	for _, module := range modules {
 		entries, err := os.ReadDir(filepath.Join("..", module))
 		if err != nil {
@@ -97,7 +97,7 @@ func TestLayerBoundaries(t *testing.T) {
 func TestProjectBusinessSubpackages(t *testing.T) {
 	subpackages := []string{"daily", "top100", "trending"}
 	for _, subpackage := range subpackages {
-		directory := filepath.Join("..", "projects", subpackage)
+		directory := filepath.Join("..", subpackage)
 		entries, err := os.ReadDir(directory)
 		if err != nil {
 			t.Fatal(err)
@@ -110,7 +110,7 @@ func TestProjectBusinessSubpackages(t *testing.T) {
 		}
 		for _, required := range []string{"handler.go", "service.go", "model.go", "interfaces.go"} {
 			if !files[required] {
-				t.Errorf("projects/%s must expose %s as its reading entry", subpackage, required)
+				t.Errorf("internal/%s must expose %s as its reading entry", subpackage, required)
 			}
 		}
 		for name := range files {
@@ -125,7 +125,7 @@ func TestProjectBusinessSubpackages(t *testing.T) {
 				dependency, _ := strconv.Unquote(imp.Path.Value)
 				storage := strings.HasPrefix(dependency, "github.com/jackc/pgx/") || strings.HasPrefix(dependency, "github.com/redis/") || strings.HasPrefix(dependency, "gorm.io/") || dependency == "database/sql"
 				if (handler || application) && storage {
-					t.Errorf("%s imports storage implementation %s; use a root projects port", path, dependency)
+					t.Errorf("%s imports storage implementation %s; use the projects Catalog port", path, dependency)
 				}
 				if application && (dependency == "net/http" || strings.Contains(dependency, "gin-gonic/gin")) {
 					t.Errorf("%s imports HTTP transport %s; keep transport in handler.go", path, dependency)

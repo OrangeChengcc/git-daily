@@ -1,5 +1,17 @@
 # 未发布
 
+## 灵感搜索交互调整（2026-11-07）
+
+- 灵感词条从实际位置向搜索框聚拢，增加错峰动画和悬停强调，移除鼠标避让效果。
+- 搜索结果显示时平滑收起顶部区域；补齐灵感墙 DOM 引用，确保聚拢位置计算生效。
+
+## 项目业务改为 internal 直属包（2026-11-07）
+
+- 将每日推荐、Trending、Top100 从 `internal/projects/*` 移到 `internal/daily`、`internal/trending`、`internal/top100`。
+- 同步移动各业务的 Repository、Redis Cache/Store、每日推荐 GORM 模型与查询；Description 任务移到独立的 `internal/description` 包及其持久化模型。
+- `internal/projects` 专注项目资料 Catalog；路由、后台任务、测试和文档统一使用新的独立包路径。
+- 保留 HTTP 路径、业务接口、缓存 Key、数据库结构和同步语义。
+
 ## Top100 排名改存 Redis（2026-11-06）
 
 - 00028 删除 `top100_entries` 及专用查询、表映射与事务发布逻辑，排名仅以有序项目 ID 和获取时间保存到独立 Redis Key。

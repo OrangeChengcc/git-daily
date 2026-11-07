@@ -201,3 +201,42 @@ func (r *Repository) ProjectsByIDs(ctx context.Context, ids []string) ([]Project
 	}
 	return items, nil
 }
+
+// ProjectRecordsByIDs hydrates projects together with synchronization health.
+func (r *Repository) ProjectRecordsByIDs(ctx context.Context, ids []string) ([]ProjectRecord, error) {
+	var rows []projectCatalogRow
+	if err := r.database.WithContext(ctx).Where("id IN ?", ids).Find(&rows).Error; err != nil {
+		return nil, err
+	}
+	records := make([]ProjectRecord, 0, len(rows))
+	for _, row := range rows {
+		records = append(records, ProjectRecord{Project: projectFromRow(row), SyncFailed: row.SyncFailed})
+	}
+	return records, nil
+}
+
+// ExistingProjectsByGitHubIDs resolves stable application IDs for ranking imports.
+func (r *Repository) ExistingProjectsByGitHubIDs(ctx context.Context, ids []int64) (map[int64]string, error) {
+	var rows []projectRow
+	if err := r.database.WithContext(ctx).Select("id", "github_id").Where("github_id IN ? AND synced_at IS NOT NULL AND stars IS NOT NULL", ids).Find(&rows).Error; err != nil {
+		return nil, err
+	}
+	existing := make(map[int64]string, len(rows))
+	for _, row := range rows {
+		existing[row.GithubID.Int64] = row.ID
+	}
+	return existing, nil
+}
+
+// GetProjectByGitHubID resolves a project from its numeric GitHub identity.
+func (r *Repository) GetProjectByGitHubID(ctx context.Context, githubID int64) (Project, error) {
+	var row projectCatalogRow
+	result := r.database.WithContext(ctx).Where("github_id = ?", githubID).First(&row)
+	if errors.Is(result.Error, gorm.ErrRecordNotFound) {
+		return Project{}, ErrNotFound
+	}
+	if result.Error != nil {
+		return Project{}, result.Error
+	}
+	return projectFromRow(row), nil
+}

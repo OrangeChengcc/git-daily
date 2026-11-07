@@ -31,9 +31,10 @@ HTTP 模块统一从 `handler.go` 阅读请求、响应和转换；Service 返�
 | --- | --- | --- | --- | --- |
 | 用户认证 `auth` | `handler.go` | `service.go` | `repository.go`、`store.go`、`token_repository.go`、`github.go` | 无 |
 | 项目资料 `projects` | `handler.go` | `service.go`、`sync_service.go` | `repository.go`、`sync_repository.go`、`cache.go` | `scheduler.go` |
-| 官网 Trending `projects/trending` | `projects/trending/handler.go` | `projects/trending/service.go`、`sync_service.go` | 根包共享存储、`trending_cache.go`、GitHub 客户端 | `projects/trending/scheduler.go` |
-| Top100 `projects/top100` | `projects/top100/handler.go` | `projects/top100/service.go`、`sync_service.go` | 子包 Redis 排名、根包项目资料、GitHub 客户端 | `projects/top100/scheduler.go` |
-| 每日推荐 `projects/daily` | `projects/daily/handler.go` | `projects/daily/service.go`、`sync_service.go` | 根包共享存储、`daily_cache.go`、Redis | `projects/daily/scheduler.go` |
+| 官网 Trending `trending` | `trending/handler.go` | `trending/service.go`、`sync_service.go` | `trending/repository.go`、`cache.go`、项目 Catalog、GitHub 客户端 | `trending/scheduler.go` |
+| Top100 `top100` | `top100/handler.go` | `top100/service.go`、`sync_service.go` | `top100/repository.go`、`cache.go`、项目 Catalog、GitHub 客户端 | `top100/scheduler.go` |
+| 每日推荐 `daily` | `daily/handler.go` | `daily/service.go`、`sync_service.go` | `daily/repository.go`、`persistence_model.go`、`queries.go`、`cache.go` | `daily/scheduler.go` |
+| 中文简介 `description` | 无 HTTP | `description_service.go` | `description_repository.go`、`description_persistence_model.go`、生成客户端 | `app/jobs.go` |
 | 用户收藏 `favorites` | `handler.go` | `service.go`、`sync_service.go` | `repository.go`、项目写入接口、Star 服务 | `scheduler.go` |
 | 项目详情 / README `readme` | `handler.go` | `service.go`、`sync_service.go` | `repository.go`、项目读取接口、GitHub 客户端 | `scheduler.go` |
 | 搜索 `search` | `handler.go` | `service.go`、`index_service.go` | `repository.go`、`cache.go`、`embedding.go` | `scheduler.go` |
@@ -41,7 +42,7 @@ HTTP 模块统一从 `handler.go` 阅读请求、响应和转换；Service 返�
 | 用户 GitHub Star `stars` | 无 | `service.go` | 认证 Token 接口、GitHub Star 客户端 | 由调用方触发 |
 | 网站统计 `statistics` | `handler.go` | `service.go` | `repository.go` | 无 |
 
-项目资料 Catalog 保留在 `projects` 根包；Daily、Trending、Top100 已按独立业务拆成子包，每个子包拥有自己的 Handler、Service、Model、Interfaces 和 Scheduler。它们通过根包的业务模型与存储接口协作，避免跨包引用 HTTP DTO。存储与外部客户端不必同时存在，纯内部业务也不需要 HTTP Handler。
+项目资料 Catalog 保留在 `projects` 根包；Daily、Trending、Top100 已按独立业务拆成子包，每个子包拥有自己的 Handler、Service、Model、Interfaces、Repository、Cache 和 Scheduler。Description 是纯后台业务，拥有自己的 Service、Repository、持久化模型和 Client。它们通过 Catalog 的业务模型与能力协作，避免跨包引用 HTTP DTO。存储与外部客户端不必同时存在，纯内部业务也不需要 HTTP Handler。
 
 ## 检查
 

@@ -7,16 +7,16 @@ import (
 	"time"
 
 	"gitdaily/api/internal/auth"
+	projectdaily "gitdaily/api/internal/daily"
 	"gitdaily/api/internal/favorites"
 	"gitdaily/api/internal/httpx"
 	"gitdaily/api/internal/projects"
-	projectdaily "gitdaily/api/internal/projects/daily"
-	projecttop100 "gitdaily/api/internal/projects/top100"
-	projecttrending "gitdaily/api/internal/projects/trending"
 	"gitdaily/api/internal/readme"
 	"gitdaily/api/internal/search"
 	"gitdaily/api/internal/site"
 	"gitdaily/api/internal/statistics"
+	projecttop100 "gitdaily/api/internal/top100"
+	projecttrending "gitdaily/api/internal/trending"
 
 	"github.com/gin-gonic/gin"
 )

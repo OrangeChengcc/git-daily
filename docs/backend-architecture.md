@@ -47,14 +47,15 @@ internal/<业务模块>/
 项目模块的独立业务使用子包：
 
 ```text
-internal/projects/
-├── catalog（根包）      项目资料、导入、同步和公共 Project 模型
-├── daily/               每日推荐
-├── trending/            官网 Trending
-└── top100/              Top100 榜单
+internal/
+├── projects/            项目资料 Catalog、导入、同步和公共 Project 模型
+├── daily/               每日推荐及其 Repository/Cache
+├── trending/            官网 Trending 及其 Repository/Cache
+├── top100/              Top100 榜单及其 Repository/Redis Store
+└── description/         中文简介生成任务及其 Repository/Client
 ```
 
-子包通过根包的业务模型和存储接口协作；根包 Repository 暂时承载跨表查询，避免重复定义 `project_catalog` 的存储映射。
+子包通过根包的业务模型和 Catalog 能力协作；`project_catalog` 的公共 GORM 映射仍只定义在 `projects`，业务包的 Repository 负责各自锁、名单和任务存储。
 
 HTTP 业务模块统一从 `handler.go` 阅读 HTTP 输入、输出、解析和转换。请求包括 Body、Query、Path、Header 和 Cookie；无 Body 不代表没有输入。完全无参数的接口直接调用 Service，不创建空结构。纯内部业务模块（如 `stars`）没有 HTTP 入口，因此不创建 HTTP DTO；没有数据库的 `site` 不创建表映射和 Repository。模块 README 的文件阅读地图列出实际存在的职责。
 
@@ -70,7 +71,7 @@ HTTP 业务模块统一从 `handler.go` 阅读 HTTP 输入、输出、解析和�
 
 请求链路为 `Request → Handler → Service → 业务结果 → Handler/响应转换函数 → Response → JSON`。`Service`、`Repository`、`Cache` 和 `Scheduler` 不引用 HTTP DTO；HTTP 响应字段也不嵌入业务实体，项目详情、榜单和搜索统一使用显式 `ProjectResponse`。同名字段可以重复定义，以便业务、协议和缓存独立演进。
 
-`statistics` 的 `Totals` 是业务结果，Handler 内的 `TotalsResponse` 是 HTTP 返回，`totalsCacheRecord` 是 Redis 格式；三者保留独立类型，缓存记录与转换就近放在 `cache.go`。`projects` 的 `ListResult`、`Top100Result`、`TrendingResult` 与对应的 Response 分离；`site.RepositorySnapshot` 是业务快照，`RepositoryResponse` 是 HTTP 输出。不要用 Response 名称表示 Service 结果。
+`statistics` 的 `Totals` 是业务结果，Handler 内的 `TotalsResponse` 是 HTTP 返回，`totalsCacheRecord` 是 Redis 格式；三者保留独立类型，缓存记录与转换就近放在 `cache.go`。`projects` 的 `ListResult`、`top100.Top100Result`、`trending.TrendingResult` 与对应的 Response 分离；`site.RepositorySnapshot` 是业务快照，`RepositoryResponse` 是 HTTP 输出。不要用 Response 名称表示 Service 结果。
 
 存储类型使用未导出名称，例如 `projectRow`、`projectCatalogRow`。GORM 字段仍需导出以支持反射；GORM 标签只允许出现在存储模型文件。复杂模块可按用例拆成 `token_queries.go`、`daily_queries.go` 等文件，查询参数和结果行同样保持模块私有。
 
@@ -80,7 +81,7 @@ HTTP 业务模块统一从 `handler.go` 阅读 HTTP 输入、输出、解析和�
 
 不要为了凑齐目录增加透传层。纯业务模块可以没有 Handler，纯客户端包可以没有 Service。`config`、`platform`、`github` 和迁移/导入工具分别承担配置、基础设施、上游协议和运维职责。
 
-同一职责的数据定义与实现就近维护：业务结果合入 `model.go`，缓存私有格式合入对应缓存文件，OAuth 载荷合入客户端，HTTP 身份接口合入 Handler。文件合并保留独立类型和转换，避免协议字段进入业务模型。项目资料 Catalog 保留在 `internal/projects` 根包；Daily、Trending、Top100 按业务拆到 `internal/projects/daily`、`internal/projects/trending`、`internal/projects/top100`。每个子包独立维护 Handler、Service、Model、Interfaces 和 Scheduler，存储接口由根包 Repository 实现。
+同一职责的数据定义与实现就近维护：业务结果合入 `model.go`，缓存私有格式合入对应缓存文件，OAuth 载荷合入客户端，HTTP 身份接口合入 Handler。文件合并保留独立类型和转换，避免协议字段进入业务模型。项目资料 Catalog 保留在 `internal/projects` 根包；Daily、Trending、Top100、Description 按业务拆到直属包。各业务包维护自己的存储适配器；只有项目资料的公共 Catalog 继续由 `projects` 提供。
 
 `statistics` 的 SQL 直接放在 `repository.go`，不再增加私有查询对象；复杂模块仍保留独立查询文件。统计模块的九个实现文件为 `handler.go`、`service.go`、`model.go`、`interfaces.go`、`errors.go`、`repository.go`、`persistence_model.go`、`cache.go`、`deduplicator.go`。
 
@@ -158,17 +159,17 @@ Repository 接收 `*gorm.DB`，通过 `WithContext` 传播超时。各模块的 
 
 ### 查询 Top100 第 2 页
 
-1. `GET /api/v1/top100?page=2` → `projects/top100.Handler.List`。
-2. `projects/top100/handler.go` 解析并校验页码 → Handler 调用 `Top100Service.List(ctx, 2)`。
+1. `GET /api/v1/top100?page=2` → `top100.Handler.List`。
+2. `top100/handler.go` 解析并校验页码 → Handler 调用 `Top100Service.List(ctx, 2)`。
 3. Service 通过 `BoardStore.Load` 从 Redis 读取有序项目 ID 和获取时间，截取当前页 20 个 ID。
 4. 通过 `Store.ProjectRecordsByIDs` 读取当前项目资料，再按 Redis 名单顺序合并并计算 rank，不读取榜单表。
-5. Service 返回 `Top100Result` → Handler 转换并编码 `Top100Response`。
+5. Service 返回 `top100.Top100Result` → Handler 转换并编码 `Top100Response`。
 
-后台路径为 `app/jobs.go` → `projects/top100/scheduler.go` → `Top100Service.Sync` → GitHub / Repository。读取不请求 GitHub；七天更新和失败保留旧榜单保持不变，完整名单通过单次 Redis SET 原子发布且不设 TTL。
+后台路径为 `app/jobs.go` → `top100/scheduler.go` → `Top100Service.Sync` → GitHub / Repository。读取不请求 GitHub；七天更新和失败保留旧榜单保持不变，完整名单通过单次 Redis SET 原子发布且不设 TTL。
 
 ### 每日推荐
 
-`projects/daily/handler.go` 解析日期，`service.go` 校验范围、读取版本化缓存并合并同日期回源，根包 Repository 读取固定名单并关联当前项目资料。`sync_service.go` 组织分档抽取，通过 Repository 发布方法在事务与互斥锁内读取候选、判断冷却并整批发布；`scheduler.go` 和单次 CLI 复用同一生成用例，读取接口不触发生成。规则见 [每日推荐](daily-recommendations.md)。
+`daily/handler.go` 解析日期，`service.go` 校验范围、读取版本化缓存并合并同日期回源，`daily/repository.go` 读取固定名单并通过 Catalog 关联当前项目资料。`sync_service.go` 组织分档抽取，通过 Repository 发布方法在事务与互斥锁内读取候选、判断冷却并整批发布；`scheduler.go` 和单次 CLI 复用同一生成用例，读取接口不触发生成。规则见 [每日推荐](daily-recommendations.md)。
 
 ### 搜索与索引
 
@@ -210,7 +211,7 @@ go test -race ./...
 1. 模块 `README.md`：确认业务、接口、文件职责和无须实现的层。
 2. `handler.go`：确认输入来源、校验、响应字段与 HTTP 处理。
 3. `service.go` → `model.go` → `interfaces.go`：理解业务流程和依赖契约。
-4. `repository.go` → `*_persistence_model.go` → `queries.go`：追踪数据库数据及事务；项目榜单和每日推荐的业务入口分别进入 `projects/top100`、`projects/trending`、`projects/daily`。
+4. `repository.go` → `*_persistence_model.go` → `queries.go`：追踪数据库数据及事务；项目榜单和每日推荐的业务入口分别进入 `top100`、`trending`、`daily`。
 5. `cache.go` / `store.go`：查看缓存、会话存储协议与转换；在客户端文件中查看上游协议与转换。
 6. 回到 `handler.go`：确认业务结果如何变成对外 JSON。
 7. 后台链路单独阅读对应子包的 `scheduler.go` → `sync_service.go`，避免将页面读取与同步流程混在一起。

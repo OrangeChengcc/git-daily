@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { SiteHeader } from "@/components/layout/site-header";
 import { useSearchParams } from "next/navigation";
-import { Suspense, useEffect, useRef, useState, type CSSProperties, type FormEvent, type PointerEvent } from "react";
+import { Suspense, useEffect, useRef, useState, type CSSProperties, type FormEvent } from "react";
 import { Icon } from "@/components/ui/icon";
 import { SiteFooter } from "@/components/ui/site-footer";
 import { useFavorites } from "@/features/favorites/favorites-provider";
@@ -27,9 +27,8 @@ export function InspirationSearch() {
   const inspirations = useSearchInspirations();
   const [query, setQuery] = useState(submitted);
   const inputRef = useRef<HTMLInputElement>(null);
+  const inspirationFormRef = useRef<HTMLFormElement>(null);
   const inspirationFieldRef = useRef<HTMLDivElement>(null);
-  const avoidanceFrame = useRef<number | null>(null);
-  const pointerPosition = useRef<{ x: number; y: number } | null>(null);
   const gatherTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const { saved, toggle } = useFavorites();
   const [now, setNow] = useState(() => Date.now());
@@ -45,7 +44,6 @@ export function InspirationSearch() {
   }, []);
 
   useEffect(() => () => {
-    if (avoidanceFrame.current !== null) cancelAnimationFrame(avoidanceFrame.current);
     if (gatherTimer.current) clearTimeout(gatherTimer.current);
   }, []);
 
@@ -86,7 +84,15 @@ export function InspirationSearch() {
       gatherTimer.current = null;
     }
     if (gather && next && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
-      resetInspirationAvoidance();
+      const formBounds = inspirationFormRef.current?.getBoundingClientRect();
+      const targetX = formBounds ? formBounds.left + formBounds.width / 2 : window.innerWidth / 2;
+      const targetY = formBounds ? formBounds.top + formBounds.height / 2 : window.innerHeight / 2;
+      inspirationFieldRef.current?.querySelectorAll<HTMLElement>(".inspiration-float").forEach((item, index) => {
+        const bounds = item.getBoundingClientRect();
+        item.style.setProperty("--gather-x", `${targetX - (bounds.left + bounds.width / 2)}px`);
+        item.style.setProperty("--gather-y", `${targetY - (bounds.top + bounds.height / 2)}px`);
+        item.style.setProperty("--gather-delay", `${(index % 7) * 26}ms`);
+      });
       setGathering(true);
       gatherTimer.current = setTimeout(() => {
         gatherTimer.current = null;
@@ -109,43 +115,6 @@ export function InspirationSearch() {
     inputRef.current?.focus({ preventScroll: true });
   }
 
-  function resetInspirationAvoidance() {
-    pointerPosition.current = null;
-    if (avoidanceFrame.current !== null) cancelAnimationFrame(avoidanceFrame.current);
-    avoidanceFrame.current = null;
-    inspirationFieldRef.current?.querySelectorAll<HTMLElement>(".inspiration-float").forEach((item) => {
-      item.style.setProperty("--avoid-x", "0px");
-      item.style.setProperty("--avoid-y", "0px");
-    });
-  }
-
-  function moveInspirationAvoidance(event: PointerEvent<HTMLDivElement>) {
-    if (event.pointerType !== "mouse") return;
-    pointerPosition.current = { x: event.clientX, y: event.clientY };
-    if (avoidanceFrame.current !== null) return;
-    avoidanceFrame.current = requestAnimationFrame(() => {
-      avoidanceFrame.current = null;
-      const pointer = pointerPosition.current;
-      if (!pointer) return;
-      const radius = 170;
-      inspirationFieldRef.current?.querySelectorAll<HTMLElement>(".inspiration-float").forEach((item) => {
-        const bounds = item.getBoundingClientRect();
-        const deltaX = bounds.left + bounds.width / 2 - pointer.x;
-        const deltaY = bounds.top + bounds.height / 2 - pointer.y;
-        const distance = Math.hypot(deltaX, deltaY);
-        if (distance === 0 || distance >= radius) {
-          item.style.setProperty("--avoid-x", "0px");
-          item.style.setProperty("--avoid-y", "0px");
-          return;
-        }
-        const strength = (1 - distance / radius) ** 2;
-        const offset = 28 * strength;
-        item.style.setProperty("--avoid-x", `${deltaX / distance * offset}px`);
-        item.style.setProperty("--avoid-y", `${deltaY / distance * offset}px`);
-      });
-    });
-  }
-
   return <>
     <Suspense fallback={null}><SearchQuerySync onChange={setSubmitted} /></Suspense>
     <SiteHeader active="search" prefetch={false} />
@@ -153,14 +122,14 @@ export function InspirationSearch() {
       <section className="search-stage" aria-label="搜索与灵感">
         <div className="inspiration-center fade-in">
           <h1>从一个想法开始</h1>
-          <form className="inspiration-form" role="search" onSubmit={submit}>
+          <form ref={inspirationFormRef} className="inspiration-form" role="search" onSubmit={submit}>
             <Icon name="search" />
             <input ref={inputRef} type="search" name="q" aria-label="搜索开源项目" placeholder="项目、工具，或一个想法" autoComplete="off" maxLength={120} value={query} onChange={event => setQuery(event.target.value)} />
             {query && <button type="button" className="inspiration-clear" aria-label="清空搜索" onClick={() => { search(""); inputRef.current?.focus(); }}><Icon name="close" /></button>}
             <button type="submit" className="inspiration-submit" aria-label="搜索"><Icon name="arrow" /></button>
           </form>
         </div>
-        <div ref={inspirationFieldRef} className="inspiration-field" role="group" aria-label="灵感墙，点击词条搜索相关项目" onPointerMove={moveInspirationAvoidance} onPointerLeave={resetInspirationAvoidance}>
+        <div ref={inspirationFieldRef} className="inspiration-field" role="group" aria-label="灵感墙，点击词条搜索相关项目">
           {inspirations.map((item, index) => {
             const slot = inspirationPositions[index % inspirationPositions.length];
             return <button

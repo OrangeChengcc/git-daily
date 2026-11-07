@@ -8,20 +8,21 @@ import (
 
 	"gitdaily/api/internal/auth"
 	"gitdaily/api/internal/config"
+	projectdaily "gitdaily/api/internal/daily"
+	"gitdaily/api/internal/description"
 	"gitdaily/api/internal/favorites"
 	"gitdaily/api/internal/github"
 	"gitdaily/api/internal/platform/postgres"
 	redisplatform "gitdaily/api/internal/platform/redis"
 	"gitdaily/api/internal/projects"
-	projectdaily "gitdaily/api/internal/projects/daily"
-	projecttop100 "gitdaily/api/internal/projects/top100"
-	projecttrending "gitdaily/api/internal/projects/trending"
 	"gitdaily/api/internal/readme"
 	"gitdaily/api/internal/search"
 	"gitdaily/api/internal/server"
 	"gitdaily/api/internal/site"
 	"gitdaily/api/internal/stars"
 	"gitdaily/api/internal/statistics"
+	projecttop100 "gitdaily/api/internal/top100"
+	projecttrending "gitdaily/api/internal/trending"
 )
 
 // Mode selects a one-shot use case; the zero value starts HTTP and background jobs.
@@ -73,15 +74,16 @@ func Run(ctx context.Context, cfg config.Config, mode Mode) error {
 	projectCache := projects.NewCache(redis, cfg.CacheTTL)
 	service := projects.NewService(repository, client, projectCache)
 	service.Configure(cfg.ProjectBatchSize, cfg.ProjectCheckInterval)
-	trendingCache := projects.NewTrendingCache(redis)
-	var descriptionGenerator projects.DescriptionGenerator
+	trendingCache := projecttrending.NewTrendingCache(redis)
+	var descriptionGenerator description.DescriptionGenerator
 	if cfg.DescriptionAPIKey != "" {
-		descriptionGenerator = projects.NewDescriptionClient(cfg.DescriptionAPIURL, cfg.DescriptionAPIKey, cfg.DescriptionModel)
+		descriptionGenerator = description.NewClient(cfg.DescriptionAPIURL, cfg.DescriptionAPIKey, cfg.DescriptionModel)
 	}
-	descriptionService := projects.NewDescriptionService(repository, descriptionGenerator, projects.NewDescriptionCacheGroup(projectCache, trendingCache))
+	descriptionService := description.NewService(description.NewRepository(pool), descriptionGenerator, description.NewCacheGroup(projectCache, trendingCache))
 	descriptionService.Configure(cfg.DescriptionBatchSize)
-	top100 := projecttop100.NewTop100Service(repository, client, projecttop100.NewRedisStore(redis), projectCache)
-	daily := projectdaily.NewDailyService(repository, projects.NewDailyCache(redis, cfg.DailyCacheTTL, cfg.DailyNegativeCacheTTL), cfg.DailyStartDate, cfg.DailyCount)
+	top100Repository := projecttop100.NewRepository(pool, repository)
+	top100 := projecttop100.NewTop100Service(top100Repository, client, projecttop100.NewRedisStore(redis), projectCache)
+	daily := projectdaily.NewDailyService(projectdaily.NewRepository(pool), projectdaily.NewDailyCache(redis, cfg.DailyCacheTTL, cfg.DailyNegativeCacheTTL), cfg.DailyStartDate, cfg.DailyCount)
 	if mode.GenerateDaily {
 		if err := pool.WithContext(ctx).Exec("SELECT 1 FROM daily_recommendations LIMIT 0").Error; err != nil {
 			return fmt.Errorf("daily recommendation schema unavailable; run make db-migrate")
@@ -101,7 +103,8 @@ func Run(ctx context.Context, cfg config.Config, mode Mode) error {
 	if err != nil {
 		return err
 	}
-	official := projecttrending.NewOfficialTrendingService(repository, client, webClient, trendingCache, projectCache, cfg.SyncInterval)
+	trendingRepository := projecttrending.NewRepository(pool, repository)
+	official := projecttrending.NewOfficialTrendingService(trendingRepository, client, webClient, trendingCache, projectCache, cfg.SyncInterval)
 	readmeRepository := readme.NewRepository(pool)
 	readmeService := readme.NewService(readmeRepository, client, repository)
 	readmeService.Configure(cfg.ReadmeBatchSize, cfg.ReadmeCheckInterval)

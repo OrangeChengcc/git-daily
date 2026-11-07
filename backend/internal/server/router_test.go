@@ -9,15 +9,15 @@ import (
 	"testing"
 
 	"gitdaily/api/internal/auth"
+	projectdaily "gitdaily/api/internal/daily"
 	"gitdaily/api/internal/favorites"
 	"gitdaily/api/internal/projects"
-	projectdaily "gitdaily/api/internal/projects/daily"
-	projecttop100 "gitdaily/api/internal/projects/top100"
-	projecttrending "gitdaily/api/internal/projects/trending"
 	"gitdaily/api/internal/readme"
 	"gitdaily/api/internal/search"
 	"gitdaily/api/internal/site"
 	"gitdaily/api/internal/statistics"
+	projecttop100 "gitdaily/api/internal/top100"
+	projecttrending "gitdaily/api/internal/trending"
 )
 
 // Registration must not execute use cases or require live storage connections.

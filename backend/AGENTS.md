@@ -11,7 +11,7 @@
 - HTTP 模块将输入结构与解析、响应结构与转换统一放在 `handler.go`；复杂模块可按用例使用 `*_handler.go`，但不额外创建 request/response 文件。无参数接口直接调用 Service，不创建空结构。Service/接口/Repository/Cache 不引用 HTTP DTO；Response 字段不嵌入业务实体。纯内部能力模块不创建 HTTP DTO。
 - `repository.go` / `*_repository.go`、`store.go`、`cache.go` / `*_cache.go` 处理 SQL、事务、锁、Redis Key、存储类型转换。多步骤原子写入封装成有业务含义的 Repository 方法。
 - Redis JSON 私有结构与转换放在对应 `cache.go` / `store.go`；上游协议私有结构与转换放在客户端文件。合并文件不代表复用业务或 HTTP DTO，缓存不得依赖 HTTP Response。
-- 读取与后台同步流程分别维护在 `service.go` / `sync_service.go`；多个独立业务优先拆成子包，例如 `projects/daily`、`projects/trending`、`projects/top100`，同一业务内的复杂查询才使用前缀文件。模块 README 顶部维护实际文件阅读地图。
+- 读取与后台同步流程分别维护在 `service.go` / `sync_service.go`；多个独立业务优先拆成子包，例如 `daily`、`trending`、`top100`，同一业务内的复杂查询才使用前缀文件。模块 README 顶部维护实际文件阅读地图。
 - `scheduler.go` / `*_scheduler.go` 只处理执行时机、循环、取消和重试等待，调用 Service 的单次业务方法。CLI 单次执行也复用这些方法。
 - 先修改接口契约再同步调整调用方；内部重构保持现有 HTTP 路径、字段、状态码、Cookie、安全校验、缓存失效和后台调度语义。
 - 保留原有行为测试；新增或改变业务边界时补充有实际意义的 Service/Handler 测试。运行 `go test ./...`、`go vet ./...`；认证、同步、缓存等并发改动运行竞态测试。集成测试只使用独立数据库 schema 和独立 Redis Key。

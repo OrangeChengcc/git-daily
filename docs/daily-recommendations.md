@@ -49,4 +49,4 @@ Redis 键前缀为 `gitdaily:daily:v1:`，每个日期独立保存版本号与�
 
 2026-11-06 本机已从迁移 24 升级到 25，并生成当日 10 个项目，五档数量为 `1/2/3/2/2`。原有 3041 个项目、43 条收藏及稳定项目身份已核对保留；完整备份与名单核验报告位于被 Git 忽略的 `backend/.local/backups/` 和 `backend/.local/daily-verification.json`。运行中的 API 已启动内置任务，下一次发布时间为 2026-11-07 00:05（北京时间）。
 
-`go test -race ./internal/projects -run Daily` 覆盖配额、Star 边界、日期与上海时区、并发回源。配置 `TEST_DATABASE_URL` 和 `TEST_REDIS_ADDR` 后还验证独立 schema 下的迁移、原子发布、多实例幂等、冷却边界、状态过滤、改名及归档后的历史读取、Redis 正负缓存与迟到写入。测试只创建隔离 schema 和唯一 Redis 键，不更改业务库及共享缓存。
+`go test -race ./internal/daily` 覆盖配额、Star 边界、日期与上海时区、并发回源。配置 `TEST_DATABASE_URL` 和 `TEST_REDIS_ADDR` 后还验证独立 schema 下的迁移、原子发布、多实例幂等、冷却边界、状态过滤、改名及归档后的历史读取、Redis 正负缓存与迟到写入。测试只创建隔离 schema 和唯一 Redis 键，不更改业务库及共享缓存。

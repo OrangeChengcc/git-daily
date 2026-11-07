@@ -193,16 +193,17 @@ main { flex: 1 0 auto; width: 100%; padding-top: 48px; padding-bottom: 24px; }
 
 /* Ideas drift independently around a clear search area. */
 .inspiration-page { padding-bottom: 48px; }
-.search-stage { position: relative; display: grid; place-items: center; min-height: max(560px, calc(100svh - 144px)); overflow: hidden; padding: 120px 22px; }
+.search-stage { position: relative; display: grid; place-items: center; height: max(560px, calc(100svh - 144px)); min-height: 0; overflow: hidden; padding: 120px 22px; transition: height .72s cubic-bezier(.22, 1, .36, 1), padding .72s cubic-bezier(.22, 1, .36, 1); }
 .inspiration-field { position: absolute; inset: 0; max-width: 1440px; margin: 0 auto; }
-.inspiration-float { position: absolute; left: var(--idea-x); top: var(--idea-y); translate: calc(-50% + var(--avoid-x, 0px)) calc(-50% + var(--avoid-y, 0px)); display: inline-flex; align-items: center; gap: 10px; min-height: 36px; padding: 9px 32px 9px 16px; border: 1px solid var(--line); border-radius: 999px; background: var(--paper); color: var(--muted); white-space: nowrap; font-size: 12px; line-height: 18px; opacity: .7; animation: inspiration-float var(--float-duration) ease-in-out var(--float-delay) infinite alternate; transition: translate .28s cubic-bezier(.22, 1, .36, 1), opacity .25s, color .25s, background-color .25s, border-color .25s, box-shadow .25s; }
+.inspiration-float { position: absolute; left: var(--idea-x); top: var(--idea-y); translate: -50% -50%; display: inline-flex; align-items: center; gap: 10px; min-height: 36px; padding: 9px 32px 9px 16px; border: 1px solid var(--line); border-radius: 999px; background: var(--paper); color: var(--muted); white-space: nowrap; font-size: 12px; line-height: 18px; opacity: .7; animation: inspiration-float var(--float-duration) ease-in-out var(--float-delay) infinite alternate; transition: translate .28s cubic-bezier(.22, 1, .36, 1), scale .28s cubic-bezier(.22, 1, .36, 1), opacity .25s, color .25s, background-color .25s, border-color .25s, box-shadow .25s; }
 .inspiration-page.is-gathering .inspiration-field { pointer-events: none; }
-.inspiration-page.is-gathering .inspiration-float { left: 50%; top: 50%; opacity: 0; scale: .72; animation-play-state: paused; transition: left .52s cubic-bezier(.22, 1, .36, 1), top .52s cubic-bezier(.22, 1, .36, 1), translate .28s cubic-bezier(.22, 1, .36, 1), scale .52s cubic-bezier(.22, 1, .36, 1), opacity .42s ease; }
+.inspiration-page.is-gathering .inspiration-float { translate: calc(-50% + var(--gather-x, 0px)) calc(-50% + var(--gather-y, 0px)); opacity: 0; scale: .72; animation-play-state: paused; transition: translate .72s cubic-bezier(.22, 1, .36, 1) var(--gather-delay, 0ms), scale .72s cubic-bezier(.22, 1, .36, 1) var(--gather-delay, 0ms), opacity .52s ease var(--gather-delay, 0ms); }
 .inspiration-float.topic { min-height: 40px; padding-left: 18px; font-size: 14px; letter-spacing: -.15px; }
 .inspiration-float.quiet { opacity: .48; font-size: 11px; }
 .inspiration-float.featured { opacity: .9; background: var(--soft); color: var(--ink); }
 .inspiration-float svg { position: absolute; right: 12px; width: 12px; height: 12px; opacity: 0; transform: translateX(-4px); transition: opacity .2s, transform .2s; }
-.inspiration-float:hover, .inspiration-float:focus-visible { z-index: 2; opacity: 1; color: var(--accent); border-color: var(--accent); background: var(--blue-soft); box-shadow: 0 4px 18px #00000005; animation-play-state: paused; }
+.inspiration-field:has(.inspiration-float:hover, .inspiration-float:focus-visible) .inspiration-float:not(:hover, :focus-visible) { opacity: .42; animation-play-state: paused; }
+.inspiration-float:hover, .inspiration-float:focus-visible { z-index: 2; scale: 1.04; opacity: 1; color: var(--accent); border-color: var(--accent); background: var(--blue-soft); box-shadow: 0 4px 18px #00000008; animation-play-state: paused; }
 .inspiration-float:hover svg, .inspiration-float:focus-visible svg { opacity: 1; transform: translateX(0); }
 .inspiration-float:focus, .search-stage:has(.inspiration-form:focus-within) .inspiration-float { animation-play-state: paused; }
 @keyframes inspiration-float { from { transform: translate3d(0, 0, 0); } to { transform: translate3d(var(--float-x), var(--float-y), 0); } }
@@ -234,7 +235,7 @@ main { flex: 1 0 auto; width: 100%; padding-top: 48px; padding-bottom: 24px; }
 .inspiration-empty { border: 1px solid var(--line); border-radius: 18px; background: var(--paper); }
 .inspiration-empty h2 { margin-bottom: 12px; font-size: 15px; }
 .inspiration-empty p { margin: 0 0 22px; color: var(--muted); font-size: 12px; line-height: 20px; }
-.has-results .search-stage { min-height: 380px; padding-top: 70px; padding-bottom: 70px; }
+.has-results .search-stage { height: 220px; min-height: 0; padding-top: 38px; padding-bottom: 32px; }
 .has-results .inspiration-float { display: none; }
 .inspiration-page.is-gathering .inspiration-float { display: inline-flex !important; }
 @media (max-width: 1000px) {
