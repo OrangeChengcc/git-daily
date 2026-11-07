@@ -66,6 +66,7 @@ func TestPublicRouteContract(t *testing.T) {
 		"DELETE /api/v1/me/favorites/",
 		"DELETE /api/v1/me/favorites",
 		"POST /api/v1/me/favorites/sync",
+		"GET /api/v1/me/favorites/projects",
 		"GET /api/v1/projects/:owner/:repo",
 		"GET /api/v1/projects/:owner/:repo/readme-media",
 		"GET /api/stats",

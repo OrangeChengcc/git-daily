@@ -283,6 +283,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/me/favorites/projects": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 获取当前用户收藏的项目资料，按收藏时间倒序，不访问 GitHub */
+        get: operations["listMyFavoriteProjects"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/me/favorites": {
         parameters: {
             query?: never;
@@ -418,6 +435,9 @@ export interface components {
         AuthResponse: {
             user: components["schemas"]["User"] | null;
             loginEnabled: boolean;
+        };
+        FavoriteProjectsResponse: {
+            projects: components["schemas"]["Project"][];
         };
         FavoritesResponse: {
             /** @description 按收藏时间倒序，最新收藏在前 */
@@ -1215,6 +1235,44 @@ export interface operations {
                 };
             };
             /** @description README 媒体暂时不可用 */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    listMyFavoriteProjects: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 仅返回当前用户收藏的项目资料，空收藏返回空数组 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FavoriteProjectsResponse"];
+                };
+            };
+            /** @description 需要登录 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description 收藏项目或登录服务暂时不可用 */
             503: {
                 headers: {
                     [name: string]: unknown;

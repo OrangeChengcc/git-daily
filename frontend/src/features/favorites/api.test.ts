@@ -1,10 +1,29 @@
 import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
 import { ApiError } from "@/lib/api/request";
-import { addFavorite, FavoritesError, getFavorites, removeFavorite, syncFavorites } from "./api";
+import { addFavorite, FavoritesError, getFavoriteProjects, getFavorites, removeFavorite, syncFavorites } from "./api";
 
 const originalFetch = globalThis.fetch;
 afterEach(() => { globalThis.fetch = originalFetch; });
+
+test("favorite project details use the private endpoint and retain catalog presentation", async () => {
+  globalThis.fetch = async (input) => {
+    assert.equal(input, "/api/v1/me/favorites/projects");
+    return Response.json({ projects: [{ id: "old/name", githubName: "renamed", description: "saved", language: "Go", stars: 42 }] });
+  };
+  const projects = await getFavoriteProjects();
+  assert.equal(projects[0].id, "old/name");
+  assert.equal(projects[0].displayName, "renamed");
+  globalThis.fetch = async () => Response.json({ projects: [] });
+  assert.deepEqual(await getFavoriteProjects(), []);
+});
+
+test("malformed favorite project details cannot replace the catalog", async () => {
+  for (const payload of [null, {}, { projects: [null] }, { projects: [{ id: 123 }] }]) {
+    globalThis.fetch = async () => Response.json(payload);
+    await assert.rejects(getFavoriteProjects(), (error: unknown) => error instanceof ApiError && error.kind === "invalid_response");
+  }
+});
 
 test("stored and synchronized favorites preserve backend order and accept empty lists", async () => {
   const calls: [unknown, string | undefined][] = [];

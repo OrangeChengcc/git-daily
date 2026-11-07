@@ -420,6 +420,29 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+  /api/v1/me/favorites/projects:
+    get:
+      operationId: listMyFavoriteProjects
+      summary: 获取当前用户收藏的项目资料，按收藏时间倒序，不访问 GitHub
+      responses:
+        '200':
+          description: 仅返回当前用户收藏的项目资料，空收藏返回空数组
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FavoriteProjectsResponse'
+        '401':
+          description: 需要登录
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: 收藏项目或登录服务暂时不可用
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
   /api/v1/me/favorites:
     get:
       operationId: listMyFavorites
@@ -784,6 +807,14 @@ components:
             - $ref: '#/components/schemas/User'
         loginEnabled:
           type: boolean
+    FavoriteProjectsResponse:
+      type: object
+      required: [projects]
+      properties:
+        projects:
+          type: array
+          items:
+            $ref: '#/components/schemas/Project'
     FavoritesResponse:
       type: object
       required: [projectIds]

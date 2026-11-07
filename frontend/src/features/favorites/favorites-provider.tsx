@@ -36,7 +36,7 @@ export function useFavorites() {
     return Promise.resolve(false);
   }, [store, userId]);
   return {
-    ids: snapshot.ids, saved: snapshot.saved, loading: snapshot.loading,
+    ids: snapshot.ids, saved: snapshot.saved, loading: snapshot.loading, ready: snapshot.ready,
     error: snapshot.issue ? messages[snapshot.issue] : "",
     refresh: store.refresh, toggle,
   };

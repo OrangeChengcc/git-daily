@@ -10,6 +10,25 @@ function deferred<T>() {
   return { promise, resolve, reject };
 }
 
+test("stored favorites become ready while GitHub synchronization is still pending", async () => {
+  const sync = deferred<string[]>();
+  const started = deferred<void>();
+  const store = new FavoritesStore("alice", {
+    read: async () => ["a/one"], sync: async () => { started.resolve(); return sync.promise; },
+  });
+  assert.equal(store.getSnapshot().ready, false);
+  const loading = store.initialize();
+  await started.promise;
+  assert.equal(store.getSnapshot().ready, true);
+  assert.equal(store.getSnapshot().loading, true);
+  assert.deepEqual(store.getSnapshot().ids, ["a/one"]);
+  sync.reject(new Error("GitHub unavailable"));
+  await loading;
+  assert.equal(store.getSnapshot().ready, true);
+  store.cancel();
+  assert.equal(store.getSnapshot().ready, false);
+});
+
 test("a failed write rolls back only its project and preserves another successful write", async () => {
   const first = deferred<void>();
   const store = new FavoritesStore("alice", { add: async (id) => { if (id === "a/one") await first.promise; } });

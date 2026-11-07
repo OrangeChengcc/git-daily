@@ -175,7 +175,7 @@ func Run(ctx context.Context, cfg config.Config, mode Mode) error {
 	starService := stars.NewService(tokenRepository, oauth, starClient)
 	repositoryStar := site.NewStarHandler(login, site.NewStarService(starService, siteRepository), cfg.AppBaseURL)
 	favoriteSync := favorites.NewSyncService(favoriteRepository, starService, repository, projectCache)
-	favoriteHandler := favorites.NewHandler(favorites.NewService(favoriteRepository, favoriteSync), login, cfg.AppBaseURL)
+	favoriteHandler := favorites.NewHandler(favorites.NewService(favoriteRepository, favoriteSync, repository), login, cfg.AppBaseURL)
 
 	if err := pool.WithContext(ctx).Exec("SELECT 1 FROM daily_recommendations LIMIT 0").Error; err != nil {
 		return fmt.Errorf("daily recommendation schema unavailable; run make db-migrate")

@@ -11,6 +11,7 @@ import (
 	"gitdaily/api/internal/auth"
 	"gitdaily/api/internal/github"
 	"gitdaily/api/internal/httpx"
+	"gitdaily/api/internal/projects"
 
 	"github.com/gin-gonic/gin"
 )
@@ -36,12 +37,35 @@ func (h *Handler) RegisterRoutes(r *gin.RouterGroup) {
 	r.PUT("/", h.Add)
 	r.DELETE("/", h.Remove)
 	r.POST("/sync", h.Sync)
+	r.GET("/projects", h.ListProjects)
 	// Both forms are part of the existing mounted-root contract.
 	if r.BasePath() != "/" {
 		r.GET("", h.List)
 		r.PUT("", h.Add)
 		r.DELETE("", h.Remove)
 	}
+}
+
+func (h *Handler) ListProjects(c *gin.Context) {
+	user, err := h.currentUser(c.Writer, c.Request)
+	if err != nil {
+		h.authError(c.Writer, err)
+		return
+	}
+	result, err := h.service.ListProjects(c.Request.Context(), user.ID)
+	if err != nil {
+		h.respond(c.Writer, http.StatusServiceUnavailable, ErrorResponse{Error: "收藏项目暂时不可用"})
+		return
+	}
+	items := make([]projects.ProjectResponse, 0, len(result.Projects))
+	for _, project := range result.Projects {
+		items = append(items, projects.NewProjectResponse(project))
+	}
+	h.respond(c.Writer, http.StatusOK, ProjectListResponse{Projects: items})
+}
+
+type ProjectListResponse struct {
+	Projects []projects.ProjectResponse `json:"projects"`
 }
 
 func (h *Handler) List(c *gin.Context) {

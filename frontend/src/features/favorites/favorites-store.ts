@@ -1,7 +1,7 @@
 import { addFavorite, FavoritesError, getFavorites, removeFavorite, syncFavorites } from "./api";
 
 type FavoriteIssue = "reauthorization_required" | "permission_denied" | "load_failed" | "write_failed";
-type Snapshot = { ids: string[]; saved: Set<string>; loading: boolean; issue: FavoriteIssue | null };
+type Snapshot = { ids: string[]; saved: Set<string>; loading: boolean; ready: boolean; issue: FavoriteIssue | null };
 type Dependencies = {
   read: (signal: AbortSignal) => Promise<string[]>;
   sync: (signal: AbortSignal) => Promise<string[]>;
@@ -12,7 +12,7 @@ type Dependencies = {
 // Each user owns a store. Reads preserve intervening edits; a failed write rolls
 // back only its own project, so concurrent operations cannot erase each other.
 export class FavoritesStore {
-  private snapshot: Snapshot = { ids: [], saved: new Set(), loading: false, issue: null };
+  private snapshot: Snapshot = { ids: [], saved: new Set(), loading: false, ready: false, issue: null };
   private listeners = new Set<() => void>();
   private dependencies: Dependencies;
   private epoch = 0;
@@ -76,6 +76,7 @@ export class FavoritesStore {
         const ids = await load(controller.signal);
         if (epoch !== this.epoch) return;
         this.merge(ids, startedAt);
+        this.publish({ ready: true });
       }
     }).catch((error: unknown) => {
       if (epoch !== this.epoch) return;
@@ -130,6 +131,6 @@ export class FavoritesStore {
     this.writes.clear();
     this.changes.clear();
     this.initialized = false;
-    this.publish({ ids: [], saved: new Set(), loading: false, issue: null });
+    this.publish({ ids: [], saved: new Set(), loading: false, ready: false, issue: null });
   };
 }

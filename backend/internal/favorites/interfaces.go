@@ -5,12 +5,17 @@ import (
 	"time"
 
 	"gitdaily/api/internal/github"
+	"gitdaily/api/internal/projects"
 )
 
 type Store interface {
 	List(context.Context, string) ([]string, error)
 	Add(context.Context, string, string) error
 	Remove(context.Context, string, string) error
+}
+
+type ProjectReader interface {
+	ProjectsByIDs(context.Context, []string) ([]projects.Project, error)
 }
 
 type SyncStore interface {

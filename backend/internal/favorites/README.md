@@ -30,6 +30,8 @@
 
 入口为 `/api/v1/me/favorites`，子路径 `/sync` 支持手动同步。Handler 校验 Origin、请求体和会话，把可信用户 ID 传给 Service；Service 不接触 Cookie、SQL 或 OAuth 明文 Token。
 
+`GET /api/v1/me/favorites/projects` 只返回当前会话用户收藏的项目资料，按收藏时间排序，响应 `Cache-Control: no-store`。Service 先读取用户自己的收藏编号，再通过 Catalog 的 `ProjectsByIDs` 批量补齐资料；空收藏不查询 Catalog，目录返回顺序不影响收藏顺序，缺失条目被略过。这个读取流程不调用 GitHub，也不读取全站项目；前端用返回的收藏资料进行搜索与每页 15 条展示。
+
 GitHub 已成功接受 Star 操作后再更新本地关系；完整同步成功后才删除本轮不再存在的收藏。已有项目按稳定 GitHub ID 关联，新项目导入后失效项目列表缓存。Token 刷新、撤销和上游操作由独立 `stars.Service` 完成。
 
 `internal/app/jobs.go` 启动周期同步，间隔为 `SYNC_INTERVAL`。同步使用 Star 服务锁协调站内操作，全量同步失败保留已有关系；上游限流、网络错误与授权失效保持区别。
