@@ -55,7 +55,7 @@ internal/
 └── description/         中文简介生成任务及其 Repository/Client
 ```
 
-子包通过根包的业务模型和 Catalog 能力协作；`project_catalog` 的公共 GORM 映射仍只定义在 `projects`，业务包的 Repository 负责各自锁、名单和任务存储。
+子包通过根包的业务模型和 Catalog 能力协作；项目资料的 GORM 映射只定义在 `projects`；00031 起直接读取项目表，00033 删除 `project_catalog` 兼容视图，业务包的 Repository 负责各自锁、名单和任务存储。
 
 HTTP 业务模块统一从 `handler.go` 阅读 HTTP 输入、输出、解析和转换。请求包括 Body、Query、Path、Header 和 Cookie；无 Body 不代表没有输入。完全无参数的接口直接调用 Service，不创建空结构。纯内部业务模块（如 `stars`）没有 HTTP 入口，因此不创建 HTTP DTO；没有数据库的 `site` 不创建表映射和 Repository。模块 README 的文件阅读地图列出实际存在的职责。
 
@@ -175,7 +175,7 @@ Repository 接收 `*gorm.DB`，通过 `WithContext` 传播超时。各模块的 
 
 `search/handler.go` 调用 `service.go`，请求由 `handler.go` 解析，业务层完成关键词/语义融合与降级后返回 `SearchResult`，Handler 转为 `SearchResponse`。`repository.go` 转换 GORM 存储数据为搜索业务模型，`cache.go` 处理查询向量缓存，`embedding.go` 处理外部模型协议。
 
-索引由 `scheduler.go` 调用 `index_service.go`；Repository 在事务中检查任务领取版本和源内容，再发布向量，保持过期任务不能覆盖新内容的约束。
+索引由 `projecttasks/scheduler.go` 调用 `search/index_service.go`；Repository 在事务中检查任务领取版本和源内容，再发布向量，保持过期任务不能覆盖新内容的约束。
 
 ## 新增功能步骤
 
@@ -215,3 +215,9 @@ go test -race ./...
 5. `cache.go` / `store.go`：查看缓存、会话存储协议与转换；在客户端文件中查看上游协议与转换。
 6. 回到 `handler.go`：确认业务结果如何变成对外 JSON。
 7. 后台链路单独阅读对应子包的 `scheduler.go` → `sync_service.go`，避免将页面读取与同步流程混在一起。
+
+## 项目任务统一调度
+
+`internal/projecttasks` 是项目任务业务模块，统一 metadata/readme/description/search 的持久状态、领取租约、退避和调度。`app/jobs.go` 配置各类型通道，四个原业务模块保留单批 Service 和结果发布 Repository。触发规则由 00030 数据库迁移维护，源写入与请求下游处于同一事务。模块不放入 platform，也不提供 HTTP DTO。详见 [项目统一任务](project-tasks.md)。
+
+资料、README、Trending、Top100 的 GitHub 限流协调由 `github.SyncPause` 业务契约承担，`app.configureGitHubPause` 向客户端和四个服务注入同一个进程内实例。Store/Repository 不再读写暂停，任务状态与跨实例互斥保持原有实现。

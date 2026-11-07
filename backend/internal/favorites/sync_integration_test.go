@@ -87,11 +87,11 @@ func TestFavoritesImportReusesExistingMetadataIntegration(t *testing.T) {
 	}
 	var checked *time.Time
 	var next time.Time
-	if err := pool.QueryRow(ctx, "SELECT last_checked_at,next_check_at FROM project_sync_state WHERE project_id=$1", id).Scan(&checked, &next); err != nil || checked != nil || next.After(time.Now()) {
+	if err := pool.QueryRow(ctx, "SELECT last_succeeded_at,next_run_at FROM project_tasks WHERE task_type='metadata' AND project_id=$1", id).Scan(&checked, &next); err != nil || checked != nil || next.After(time.Now()) {
 		t.Fatal("new favorite needs full metadata check", checked, next, err)
 	}
 	var readmeTasks int
-	if err := pool.QueryRow(ctx, "SELECT count(*) FROM project_readme_sync_state WHERE project_id=$1", id).Scan(&readmeTasks); err != nil || readmeTasks != 1 {
+	if err := pool.QueryRow(ctx, "SELECT count(*) FROM project_tasks WHERE task_type='readme' AND project_id=$1", id).Scan(&readmeTasks); err != nil || readmeTasks != 1 {
 		t.Fatal("new favorite needs README task", readmeTasks, err)
 	}
 	// A reused old repository path must never be mistaken for the known ID.

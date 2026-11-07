@@ -4,6 +4,7 @@ import (
 	"time"
 
 	"gitdaily/api/internal/projects"
+	"gitdaily/api/internal/projecttasks"
 )
 
 type ReadmeDetail struct {
@@ -25,6 +26,7 @@ type MediaItem struct {
 }
 
 type SyncCandidate struct {
+	Claim        projecttasks.Claim
 	ID           string
 	Repository   string
 	FailureCount int32

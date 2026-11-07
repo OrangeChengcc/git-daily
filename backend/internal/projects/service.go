@@ -2,11 +2,13 @@ package projects
 
 import (
 	"context"
+	"gitdaily/api/internal/github"
 	"log/slog"
 	"time"
 )
 
 type Service struct {
+	pause           github.SyncPause
 	store           Store
 	github          GitHubClient
 	cache           ProjectCache
@@ -17,7 +19,7 @@ type Service struct {
 }
 
 func NewService(store Store, client GitHubClient, cache ProjectCache) *Service {
-	return &Service{store: store, github: client, cache: cache, batchSize: 50, checkInterval: 24 * time.Hour, requestInterval: 300 * time.Millisecond, now: time.Now}
+	return &Service{pause: &github.Pause{}, store: store, github: client, cache: cache, batchSize: 50, checkInterval: 24 * time.Hour, requestInterval: 300 * time.Millisecond, now: time.Now}
 }
 
 func (s *Service) List(ctx context.Context) (ListResult, error) {
@@ -49,4 +51,11 @@ func (s *Service) List(ctx context.Context) (ListResult, error) {
 
 func (s *Service) Configure(batchSize int32, checkInterval time.Duration) {
 	s.batchSize, s.checkInterval = batchSize, checkInterval
+}
+
+// UsePause configures the shared pause before starting background workers.
+func (s *Service) UsePause(pause github.SyncPause) {
+	if pause != nil {
+		s.pause = pause
+	}
 }

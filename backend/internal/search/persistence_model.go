@@ -20,53 +20,6 @@ type projectSearchDocumentRow struct {
 
 func (projectSearchDocumentRow) TableName() string { return "project_search_documents" }
 
-type projectSearchIndexJobRow struct {
-	ID              int64              `gorm:"column:id;primaryKey"`
-	ProjectID       string             `gorm:"column:project_id"`
-	ContentHash     string             `gorm:"column:content_hash"`
-	EmbeddingModel  string             `gorm:"column:embedding_model"`
-	PipelineVersion string             `gorm:"column:pipeline_version"`
-	Status          string             `gorm:"column:status"`
-	Attempts        int32              `gorm:"column:attempts"`
-	AvailableAt     pgtype.Timestamptz `gorm:"column:available_at;type:timestamptz"`
-	LockedAt        pgtype.Timestamptz `gorm:"column:locked_at;type:timestamptz"`
-	LastError       pgtype.Text        `gorm:"column:last_error;type:text"`
-	CreatedAt       pgtype.Timestamptz `gorm:"column:created_at;type:timestamptz;autoCreateTime:false;autoUpdateTime:false"`
-	FinishedAt      pgtype.Timestamptz `gorm:"column:finished_at;type:timestamptz"`
-	SearchText      string             `gorm:"column:search_text"`
-}
-
-func (projectSearchIndexJobRow) TableName() string { return "project_search_index_jobs" }
-
-type claimProjectSearchIndexJobsParams struct {
-	Model     string
-	Pipeline  string
-	BatchSize int32
-}
-
-type claimProjectSearchIndexJobsRow struct {
-	ID              int64  `gorm:"column:id"`
-	ProjectID       string `gorm:"column:project_id"`
-	SearchText      string `gorm:"column:search_text"`
-	ContentHash     string `gorm:"column:content_hash"`
-	EmbeddingModel  string `gorm:"column:embedding_model"`
-	PipelineVersion string `gorm:"column:pipeline_version"`
-	Attempts        int32  `gorm:"column:attempts"`
-}
-
-type countCurrentSearchDocumentsParams struct {
-	EmbeddingModel  pgtype.Text
-	PipelineVersion string
-}
-
-type enqueueProjectSearchIndexParams struct {
-	ProjectID       string
-	SearchText      string
-	ContentHash     string
-	EmbeddingModel  string
-	PipelineVersion string
-}
-
 type getProjectSearchDocumentRow struct {
 	ProjectID       string             `gorm:"column:project_id"`
 	SearchText      string             `gorm:"column:search_text"`
@@ -106,23 +59,6 @@ type listSearchSourcesRow struct {
 	Readme            string         `gorm:"column:readme"`
 }
 
-type lockSearchIndexJobParams struct {
-	ID       int64
-	Attempts int32
-}
-
-type markProjectSearchIndexFailedParams struct {
-	ID         int64
-	Attempts   int32
-	RetryDelay pgtype.Interval
-	LastError  pgtype.Text
-}
-
-type markProjectSearchIndexSucceededParams struct {
-	ID       int64
-	Attempts int32
-}
-
 type searchKeywordCandidatesRow struct {
 	ProjectID    string  `gorm:"column:project_id"`
 	KeywordScore float64 `gorm:"column:keyword_score"`
@@ -146,4 +82,9 @@ type upsertProjectSearchDocumentParams struct {
 	EmbeddingModel  pgtype.Text
 	PipelineVersion string
 	Embedding       string
+}
+
+type countCurrentSearchDocumentsParams struct {
+	EmbeddingModel  pgtype.Text
+	PipelineVersion string
 }

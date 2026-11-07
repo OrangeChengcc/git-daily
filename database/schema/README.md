@@ -1,5 +1,13 @@
 # 表结构与版本迁移
 
+`00032_drop_github_pause_controls.sql` 删除 github_api_sync_control 与 readme_sync_control，暂停由四类 GitHub 同步服务共用进程内实例。任务状态和业务内容不修改；重启清空暂停，独立进程互不共享。Down 恢复两张初始为空的暂停状态表，不恢复原截止时间。
+
+`00033_drop_project_catalog.sql` 删除已无业务依赖的 project_catalog 兼容视图；业务代码和当前测试直接读取 projects，历史迁移定义保留。Up 可重复执行，不使用 CASCADE；Down 恢复直接读取 projects 的旧视图。
+
+`00031_merge_project_description.sql` 将 enrichment 的 description 逐字迁入 projects.description（NOT NULL DEFAULT ''），移除独立简介表及时间戳，重建项目生成/搜索触发器并保留全部任务状态。project_catalog 成为项目表的兼容视图。Down 保留当前简介并恢复独立表，原时间戳不能恢复；升级前完整备份。
+
+`00030_unify_project_tasks.sql` 将 metadata/readme/description/search 四类调度迁至 `project_tasks`，业务内容保持独立。迁移旧到期计划、失败与待执行请求后移除三张旧任务状态表及 enrichment 任务字段。数据库触发器在源内容事务中请求下游任务，支持租约令牌、请求合并和失败重试。升级前备份并停止旧后端；完整字段和回退限制见 [项目统一任务](../../docs/project-tasks.md)。
+
 `00025_daily_recommendations.sql` 保存每日发布的固定项目名单与顺序，使用北京时间日期、连续位置和稳定 `projects.id`。主键及唯一约束防止当期位置或项目重复，项目删除受限，项目/日期索引用于 30 天冷却。生成锁与事务发布由推荐 Repository 维护。Down 只删除推荐历史，不修改项目及收藏。完整规则见 [每日推荐](../../docs/daily-recommendations.md)。
 
 `00026_project_description_jobs.sql` 将项目简介与单项目生成任务合并到 `project_enrichments`。删除历史生成版本字段，新增 pending/processing/ready/failed/skipped 状态、重试次数、可领取时间、锁定时间和错误信息。任务只填充空简介，项目名称、GitHub 原始简介和 Topics 由 Go worker 批量提交给配置的 DeepSeek API；不保存 README、原始模型响应或生成历史。

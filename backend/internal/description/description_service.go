@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"gitdaily/api/internal/projecttasks"
 	"log/slog"
 	"strings"
 	"time"
@@ -14,17 +15,25 @@ func (s *Service) ProcessBatch(ctx context.Context) (int, error) {
 	if s.generator == nil {
 		return 0, nil
 	}
-	if err := s.store.EnsureDescriptionJobs(ctx); err != nil {
-		return 0, err
-	}
 	jobs, err := s.store.ClaimDescriptionJobs(ctx, s.batchSize)
 	if err != nil || len(jobs) == 0 {
 		return 0, err
 	}
+	claims := make([]projecttasks.Claim, len(jobs))
+	for i, j := range jobs {
+		claims[i] = j.Claim
+	}
+	defer func() {
+		releaseCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer cancel()
+		if err := s.store.Release(releaseCtx, claims); err != nil {
+			slog.Warn("release description tasks failed", "error", err)
+		}
+	}()
 	eligible := make([]DescriptionJob, 0, len(jobs))
 	for _, job := range jobs {
 		if strings.TrimSpace(job.Name) == "" && strings.TrimSpace(job.GitHubDescription) == "" && len(job.Topics) == 0 {
-			if err := s.store.MarkDescriptionSkipped(ctx, job.ProjectID, job.Attempts, "项目资料不足"); err != nil {
+			if err := s.store.MarkDescriptionSkipped(ctx, job, "项目资料不足"); err != nil {
 				return 0, err
 			}
 			continue
@@ -37,7 +46,7 @@ func (s *Service) ProcessBatch(ctx context.Context) (int, error) {
 	results, generateErr := s.generator.Generate(ctx, eligible)
 	if generateErr != nil {
 		for _, job := range eligible {
-			if err := s.store.MarkDescriptionFailed(ctx, job.ProjectID, job.Attempts, retryDelay(job.Attempts), generateErr.Error()); err != nil {
+			if err := s.store.MarkDescriptionFailed(ctx, job, projecttasks.RetryDelay(projecttasks.Description, job.Attempts), generateErr.Error()); err != nil {
 				return 0, errors.Join(generateErr, err)
 			}
 		}
@@ -51,7 +60,7 @@ func (s *Service) ProcessBatch(ctx context.Context) (int, error) {
 		if !ok {
 			err := fmt.Errorf("missing description result for %s", job.ProjectID)
 			failures = append(failures, err)
-			if markErr := s.store.MarkDescriptionFailed(ctx, job.ProjectID, job.Attempts, retryDelay(job.Attempts), err.Error()); markErr != nil {
+			if markErr := s.store.MarkDescriptionFailed(ctx, job, projecttasks.RetryDelay(projecttasks.Description, job.Attempts), err.Error()); markErr != nil {
 				failures = append(failures, markErr)
 			}
 			continue
@@ -60,7 +69,7 @@ func (s *Service) ProcessBatch(ctx context.Context) (int, error) {
 		if description == "" {
 			err := fmt.Errorf("empty description result for %s", job.ProjectID)
 			failures = append(failures, err)
-			if markErr := s.store.MarkDescriptionFailed(ctx, job.ProjectID, job.Attempts, retryDelay(job.Attempts), err.Error()); markErr != nil {
+			if markErr := s.store.MarkDescriptionFailed(ctx, job, projecttasks.RetryDelay(projecttasks.Description, job.Attempts), err.Error()); markErr != nil {
 				failures = append(failures, markErr)
 			}
 			continue
@@ -68,12 +77,12 @@ func (s *Service) ProcessBatch(ctx context.Context) (int, error) {
 		if !validDescription(description) {
 			err := fmt.Errorf("invalid description result for %s", job.ProjectID)
 			failures = append(failures, err)
-			if markErr := s.store.MarkDescriptionFailed(ctx, job.ProjectID, job.Attempts, retryDelay(job.Attempts), err.Error()); markErr != nil {
+			if markErr := s.store.MarkDescriptionFailed(ctx, job, projecttasks.RetryDelay(projecttasks.Description, job.Attempts), err.Error()); markErr != nil {
 				failures = append(failures, markErr)
 			}
 			continue
 		}
-		changed, err := s.store.MarkDescriptionReady(ctx, job.ProjectID, job.Attempts, description)
+		changed, err := s.store.MarkDescriptionReady(ctx, job, description)
 		if err != nil {
 			failures = append(failures, err)
 			continue
@@ -86,45 +95,6 @@ func (s *Service) ProcessBatch(ctx context.Context) (int, error) {
 		completed++
 	}
 	return completed, errors.Join(failures...)
-}
-
-func (s *Service) RunScheduler(ctx context.Context, interval time.Duration) {
-	if s.generator == nil {
-		slog.Info("description generator disabled; DESCRIPTION_API_KEY is empty")
-		return
-	}
-	if interval <= 0 {
-		interval = 5 * time.Minute
-	}
-	for ctx.Err() == nil {
-		completed, err := s.ProcessBatch(ctx)
-		if err != nil && ctx.Err() == nil {
-			slog.Warn("description generation batch incomplete", "error", err)
-		}
-		wait := interval
-		if err == nil && completed > 0 {
-			// Drain the backlog without waiting for the polling interval between
-			// successful batches. The client still limits each request to one batch.
-			wait = time.Second
-		}
-		timer := time.NewTimer(wait)
-		select {
-		case <-ctx.Done():
-			timer.Stop()
-			return
-		case <-timer.C:
-		}
-	}
-}
-
-func retryDelay(attempts int32) time.Duration {
-	if attempts < 1 {
-		attempts = 1
-	}
-	if attempts > 6 {
-		attempts = 6
-	}
-	return time.Duration(1<<(attempts-1)) * time.Minute
 }
 
 func validDescription(value string) bool {

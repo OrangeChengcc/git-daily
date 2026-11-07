@@ -136,7 +136,7 @@ func TestReadmeRenderPostgresIntegration(t *testing.T) {
 	// Unchanged Markdown on a new commit must update media URLs and fetched_at.
 	reader := &readmeReader{readme: github.README{Content: content, CommitSHA: strings.Repeat("b", 40), Path: "docs/README.md"}}
 	sync := NewService(store, reader, nil)
-	if _, err := pool.Exec(ctx, `UPDATE project_readme_sync_state SET next_check_at=now()-interval '1 hour'`); err != nil {
+	if _, err := pool.Exec(ctx, `UPDATE project_tasks SET next_run_at=now()-interval '1 hour' WHERE task_type='readme'`); err != nil {
 		t.Fatal(err)
 	}
 	if err := sync.SyncReadmes(ctx); err != nil {

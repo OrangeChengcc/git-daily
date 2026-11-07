@@ -30,14 +30,14 @@ HTTP 模块统一从 `handler.go` 阅读请求、响应和转换；Service 返�
 | 模块 | HTTP 入口 | 业务入口 | 存储 / 外部依赖 | 调度入口 |
 | --- | --- | --- | --- | --- |
 | 用户认证 `auth` | `handler.go` | `service.go` | `repository.go`、`store.go`、`token_repository.go`、`github.go` | 无 |
-| 项目资料 `projects` | `handler.go` | `service.go`、`sync_service.go` | `repository.go`、`sync_repository.go`、`cache.go` | `scheduler.go` |
+| 项目资料 `projects` | `handler.go` | `service.go`、`sync_service.go` | `repository.go`、`sync_repository.go`、`cache.go` | `projecttasks/scheduler.go`、`app/jobs.go` |
 | 官网 Trending `trending` | `trending/handler.go` | `trending/service.go`、`sync_service.go` | `trending/repository.go`、`cache.go`、项目 Catalog、GitHub 客户端 | `trending/scheduler.go` |
 | Top100 `top100` | `top100/handler.go` | `top100/service.go`、`sync_service.go` | `top100/repository.go`、`cache.go`、项目 Catalog、GitHub 客户端 | `top100/scheduler.go` |
 | 每日推荐 `daily` | `daily/handler.go` | `daily/service.go`、`sync_service.go` | `daily/repository.go`、`persistence_model.go`、`queries.go`、`cache.go` | `daily/scheduler.go` |
 | 中文简介 `description` | 无 HTTP | `description_service.go` | `description_repository.go`、`description_persistence_model.go`、生成客户端 | `app/jobs.go` |
 | 用户收藏 `favorites` | `handler.go` | `service.go`、`sync_service.go` | `repository.go`、项目写入接口、Star 服务 | `scheduler.go` |
-| 项目详情 / README `readme` | `handler.go` | `service.go`、`sync_service.go` | `repository.go`、项目读取接口、GitHub 客户端 | `scheduler.go` |
-| 搜索 `search` | `handler.go` | `service.go`、`index_service.go` | `repository.go`、`cache.go`、`embedding.go` | `scheduler.go` |
+| 项目详情 / README `readme` | `handler.go` | `service.go`、`sync_service.go` | `repository.go`、项目读取接口、GitHub 客户端 | `projecttasks/scheduler.go`、`app/jobs.go` |
+| 搜索 `search` | `handler.go` | `service.go`、`index_service.go` | `repository.go`、`cache.go`、`embedding.go` | `projecttasks/scheduler.go`、`app/jobs.go` |
 | 站点仓库 `site` | `handler.go`、`star_handler.go` | `service.go`、`star_service.go` | `cache.go`、GitHub 仓库接口、Star 服务 | 公开总数按请求检查新鲜度 |
 | 用户 GitHub Star `stars` | 无 | `service.go` | 认证 Token 接口、GitHub Star 客户端 | 由调用方触发 |
 | 网站统计 `statistics` | `handler.go` | `service.go` | `repository.go` | 无 |
@@ -55,3 +55,5 @@ go test -race ./...
 ```
 
 设置 `TEST_DATABASE_URL`、`TEST_REDIS_ADDR`（以及需要时的 `TEST_REDIS_PASSWORD`）可启用现有隔离集成测试。它们创建独立 schema 和带唯一前缀的 Redis Key；不迁移业务库、不清空 Redis。浏览器 README 测试夹具需额外显式启用，不属于默认测试运行。
+
+项目资料、README、简介与搜索调度统一到 `internal/projecttasks`，四类任务各自独立通道，状态与手动入口见 [项目统一任务](../docs/project-tasks.md)。`cmd/project-tasks` 提供 list / request / run，旧单次命令保留。

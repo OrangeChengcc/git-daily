@@ -14,7 +14,7 @@
 | `persistence_model.go` | 私有 GORM 表映射、查询参数与结果投影 |
 | `queries.go` | 模块私有 SQL/GORM 查询实现 |
 | `cache.go` | 缓存读写、私有 JSON 格式及业务类型转换 |
-| `scheduler.go` | 后台执行时机、取消和重试等待 |
+| `../projecttasks/scheduler.go` | 共享后台调度、取消和连续批处理 |
 
 灵感的表与查询投影在 `inspiration_persistence_model.go`，查询实现仍在 `inspiration_queries.go`。
 
@@ -25,7 +25,7 @@
 | `/api/v1/search`、`/api/v1/search/inspirations` | `handler.go` |
 | 查询向量、关键词与语义融合、降级 | `service.go` |
 | 增量索引与任务处理 | `index_service.go` |
-| 每分钟索引调度 | `scheduler.go` |
+| 每分钟检查到期任务、启动校准 | `../projecttasks/scheduler.go`、`../app/jobs.go` |
 | GORM、任务锁、版本检查与事务发布 | `repository.go` |
 | Redis 查询向量缓存 | `cache.go` |
 | Embedding HTTP 协议 | `embedding.go` |
@@ -43,3 +43,5 @@ Service 只依赖 Store、ProjectReader、QueryCache 和 Embedder。模型不可
 ## 模块内的模型与查询
 
 索引任务、向量文档、灵感及查询投影由 `persistence_model.go`、`inspiration_persistence_model.go` 私有定义，查询在 `queries.go` 和 `inspiration_queries.go`。项目详情通过 `ProjectReader` 业务接口注入，Service 保留检索排序，不导入项目存储模型。
+
+00030 将索引任务迁至 `project_tasks`（search）。文本变更事务内入队，启动执行一次全量校准；发布前校验租约令牌与源内容，领取时跳过已有相同向量。任务不再保存输入快照或历史，成功文档继续保留。详见 [项目统一任务](../../../docs/project-tasks.md)。

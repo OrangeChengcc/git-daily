@@ -3,11 +3,13 @@ package trending
 import (
 	"context"
 	"fmt"
+	"gitdaily/api/internal/github"
 	"sync"
 	"time"
 )
 
 type OfficialTrendingService struct {
+	pause        github.SyncPause
 	repository   OfficialTrendingStore
 	github       GitHubClient
 	source       OfficialTrendingClient
@@ -24,7 +26,7 @@ func validPeriod(period string) bool {
 }
 
 func NewOfficialTrendingService(repository OfficialTrendingStore, client GitHubClient, source OfficialTrendingClient, cache TrendingCache, projectCache ProjectCache, interval time.Duration) *OfficialTrendingService {
-	return &OfficialTrendingService{repository: repository, github: client, source: source, cache: cache, projectCache: projectCache, interval: interval, boards: map[string]TrendingResult{}, failed: map[string]bool{}}
+	return &OfficialTrendingService{pause: &github.Pause{}, repository: repository, github: client, source: source, cache: cache, projectCache: projectCache, interval: interval, boards: map[string]TrendingResult{}, failed: map[string]bool{}}
 }
 
 func (s *OfficialTrendingService) List(ctx context.Context, period string) (TrendingResult, error) {
@@ -52,4 +54,11 @@ func (s *OfficialTrendingService) List(ctx context.Context, period string) (Tren
 	}
 	result.Unavailable = result.Unavailable || failed || time.Since(*result.UpdatedAt) > 2*s.interval
 	return result, nil
+}
+
+// UsePause configures the shared pause before starting background workers.
+func (s *OfficialTrendingService) UsePause(pause github.SyncPause) {
+	if pause != nil {
+		s.pause = pause
+	}
 }

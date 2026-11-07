@@ -58,6 +58,18 @@ type Client struct {
 	baseURL string
 	token   string
 	http    *http.Client
+	pause   SyncPause
+}
+
+// UsePause configures the process pause before requests start. OAuth clients
+// are separate and do not use this background credential's pause.
+func (c *Client) UsePause(pause SyncPause) { c.pause = pause }
+
+func (c *Client) rateLimited(until time.Time) error {
+	if c.pause != nil {
+		c.pause.Extend(until)
+	}
+	return &RateLimitError{RetryAt: until}
 }
 
 func NewClient(baseURL, token string) *Client {
@@ -246,6 +258,11 @@ func (c *Client) getJSON(ctx context.Context, path string, result any, maxBytes 
 }
 
 func (c *Client) getJSONVersion(ctx context.Context, path string, result any, maxBytes int64, version string) error {
+	if c.pause != nil {
+		if until := c.pause.Until(); until.After(time.Now()) {
+			return &RateLimitError{RetryAt: until}
+		}
+	}
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, c.baseURL+path, nil)
 	if err != nil {
 		return fmt.Errorf("create GitHub request")
@@ -269,7 +286,7 @@ func (c *Client) getJSONVersion(ctx context.Context, path string, result any, ma
 		if seconds, err := strconv.Atoi(response.Header.Get("Retry-After")); err == nil {
 			retryAt = time.Now().Add(time.Duration(seconds+1) * time.Second)
 		}
-		return &RateLimitError{RetryAt: retryAt}
+		return c.rateLimited(retryAt)
 	}
 	// GitHub secondary limits can return 403 without Retry-After and with
 	// primary quota still available. A permissions 403 remains a normal error.
@@ -280,7 +297,7 @@ func (c *Client) getJSONVersion(ctx context.Context, path string, result any, ma
 		_ = json.NewDecoder(io.LimitReader(response.Body, 64<<10)).Decode(&payload)
 		message := strings.ToLower(payload.Message)
 		if strings.Contains(message, "secondary rate limit") || strings.Contains(message, "abuse detection") || strings.Contains(message, "api rate limit exceeded") {
-			return &RateLimitError{RetryAt: time.Now().Add(3 * time.Minute)}
+			return c.rateLimited(time.Now().Add(3 * time.Minute))
 		}
 	}
 	if response.StatusCode != http.StatusOK {

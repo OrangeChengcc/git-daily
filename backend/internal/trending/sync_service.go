@@ -22,10 +22,7 @@ func (s *OfficialTrendingService) Sync(ctx context.Context) error {
 		return nil
 	}
 	defer release()
-	paused, err := s.repository.SyncPausedUntil(ctx)
-	if err != nil {
-		return err
-	}
+	paused := s.pause.Until()
 	if paused.After(time.Now()) {
 		return &github.RateLimitError{RetryAt: paused}
 	}
@@ -67,7 +64,11 @@ func (s *OfficialTrendingService) Sync(ctx context.Context) error {
 					case <-ticker.C:
 					}
 					var repo github.Repository
-					repo, err = s.github.GetRepository(ctx, entry.Repository)
+					if paused := s.pause.Until(); paused.After(time.Now()) {
+						err = &github.RateLimitError{RetryAt: paused}
+					} else {
+						repo, err = s.github.GetRepository(ctx, entry.Repository)
+					}
 					if err != nil {
 						break
 					}
@@ -109,9 +110,7 @@ func (s *OfficialTrendingService) Sync(ctx context.Context) error {
 		slog.Warn("official GitHub Trending refresh failed", "period", period, "error", err)
 		var limited *github.RateLimitError
 		if errors.As(err, &limited) {
-			if pauseErr := s.repository.PauseSync(ctx, limited.RetryAt); pauseErr != nil {
-				failures = append(failures, pauseErr)
-			}
+			s.pause.Extend(limited.RetryAt)
 			break
 		}
 	}

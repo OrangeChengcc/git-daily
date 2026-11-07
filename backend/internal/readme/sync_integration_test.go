@@ -83,9 +83,9 @@ func TestReadmeScheduleMigrationIntegration(t *testing.T) {
 	}
 	var count, distinctHours int
 	var valid bool
-	if err := pool.QueryRow(ctx, `SELECT count(*),count(DISTINCT date_trunc('hour',next_check_at)),
- bool_and(status='ready' AND last_checked_at IS NOT NULL AND next_check_at>=now()-interval '1 minute' AND next_check_at<now()+interval '7 days')
- FROM project_readme_sync_state WHERE project_id LIKE 'old/%'`).Scan(&count, &distinctHours, &valid); err != nil || count != 3000 || distinctHours < 160 || !valid {
+	if err := pool.QueryRow(ctx, `SELECT count(*),count(DISTINCT date_trunc('hour',next_run_at)),
+ bool_and(status='ready' AND last_succeeded_at IS NOT NULL AND next_run_at>=now()-interval '1 minute' AND next_run_at<now()+interval '7 days')
+ FROM project_tasks WHERE task_type='readme' AND project_id LIKE 'old/%'`).Scan(&count, &distinctHours, &valid); err != nil || count != 3000 || distinctHours < 160 || !valid {
 		t.Fatal("existing snapshots must be spread across seven days", count, distinctHours, valid, err)
 	}
 	state, err := newQueries(testutil.GORM(t, pool)).GetReadmeSyncState(ctx, "new/project")
@@ -95,7 +95,7 @@ func TestReadmeScheduleMigrationIntegration(t *testing.T) {
 	if _, err := pool.Exec(ctx, `INSERT INTO projects(id) VALUES('favorite/new'),('trending/new')`); err != nil {
 		t.Fatal(err)
 	}
-	if err := pool.QueryRow(ctx, `SELECT count(*) FROM project_readme_sync_state WHERE project_id IN ('favorite/new','trending/new') AND status='pending' AND next_check_at<=now()`).Scan(&count); err != nil || count != 2 {
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM project_tasks WHERE task_type='readme' AND project_id IN ('favorite/new','trending/new') AND status='pending' AND next_run_at<=now()`).Scan(&count); err != nil || count != 2 {
 		t.Fatal("new imports need immediate tasks", count, err)
 	}
 	if _, err := provider.Up(ctx); err != nil {
@@ -172,7 +172,7 @@ func TestReadmeSyncHTTPIntegration(t *testing.T) {
 		return row
 	}
 	due := func(id string) {
-		exec(`UPDATE project_readme_sync_state SET next_check_at=$2 WHERE project_id=$1`, id, now.Add(-time.Second))
+		exec(`UPDATE project_tasks SET next_run_at=$2 WHERE task_type='readme' AND project_id=$1`, id, now.Add(-time.Second))
 	}
 	if err := service.SyncReadmes(ctx); err != nil {
 		t.Fatal(err)
@@ -256,7 +256,7 @@ func TestReadmeSyncHTTPIntegration(t *testing.T) {
 		t.Fatal("network failure resurrected missing README")
 	}
 	// Third consecutive failure backs off to six hours.
-	exec(`UPDATE project_readme_sync_state SET failure_count=2 WHERE project_id='c/failure'`)
+	exec(`UPDATE project_tasks SET failure_count=2 WHERE task_type='readme' AND project_id='c/failure'`)
 	due("c/failure")
 	if err := service.SyncReadmes(ctx); err == nil {
 		t.Fatal("failure expected")
@@ -264,23 +264,24 @@ func TestReadmeSyncHTTPIntegration(t *testing.T) {
 	if got := state("c/failure"); got.FailureCount != 3 || !got.NextCheckAt.Time.Equal(now.Add(6*time.Hour)) {
 		t.Fatal(got)
 	}
-	// A new service/process still observes the persisted upstream pause.
+	// A second service using the same process pause skips upstream requests.
 	failureStatus.Store(429)
 	due("c/failure")
 	if err := service.SyncReadmes(ctx); err == nil {
 		t.Fatal("rate limit expected")
 	}
-	pause, err := store.queries.GetReadmeSyncPause(ctx)
-	if err != nil || !pause.Valid || !pause.Time.After(now) {
-		t.Fatal(pause, err)
+	pause := service.pause.Until()
+	if !pause.After(now) {
+		t.Fatal(pause)
 	}
 	other := NewService(store, github.NewClient(upstream.URL, ""), nil)
+	other.UsePause(service.pause)
 	other.now = service.now
 	beforeCalls = calls.Load()
 	if err := other.SyncReadmes(ctx); err != nil || calls.Load() != beforeCalls {
-		t.Fatal("restart bypassed rate-limit pause", err)
+		t.Fatal("shared pause was ignored", err)
 	}
-	now = pause.Time.Add(time.Second)
+	now = pause.Add(time.Second)
 	failureStatus.Store(200)
 	goodStatus.Store(200)
 	if err := service.SyncReadmes(ctx); err != nil {
@@ -314,10 +315,11 @@ func TestReadmeSyncLockAndInitializationIntegration(t *testing.T) {
 	reader := &readmeReader{readme: github.README{Content: "# Initial", CommitSHA: strings.Repeat("a", 40), Path: "README.md"}}
 	service := NewService(store, reader, nil)
 	service.Configure(1, 7*24*time.Hour)
-	release, acquired, err := store.TryLock(ctx, 714203504)
+	release, acquired, err := store.TryLock(ctx, 714203506)
 	if err != nil || !acquired {
 		t.Fatal(err)
 	}
+	defer release()
 	if err := service.SyncReadmes(ctx); err != nil || reader.calls != 0 {
 		t.Fatal("competing worker must skip", err)
 	}
@@ -328,7 +330,7 @@ func TestReadmeSyncLockAndInitializationIntegration(t *testing.T) {
 	if err := service.InitializeReadmes(ctx); err != nil || reader.calls != 2 {
 		t.Fatal("initialization must be resumable and idempotent", reader.calls, err)
 	}
-	if _, err := pool.Exec(ctx, `UPDATE project_readme_sync_state SET next_check_at=now()-interval '1 hour'`); err != nil {
+	if _, err := pool.Exec(ctx, `UPDATE project_tasks SET next_run_at=now()-interval '1 hour' WHERE task_type='readme'`); err != nil {
 		t.Fatal(err)
 	}
 	if err := service.InitializeReadmes(ctx); err != nil || reader.calls != 2 {

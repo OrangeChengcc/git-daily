@@ -16,3 +16,5 @@
 | `scheduler.go` | 启动同步和周期重试 |
 
 `repository.go` 是 Trending 的存储入口，负责榜单 advisory lock，并把项目 Catalog 操作委托给 `internal/projects`。`cache.go` 保留榜单 Redis wire format 与失效逻辑。HTTP 路径为 `GET /api/v1/trending?period=daily|weekly|monthly`。
+
+限流由 `UsePause` 注入的进程内 `github.SyncPause` 管理，与资料、README、Top100 共用。暂停不再由 Catalog 或数据库保存。见 [GitHub 共享暂停](../github/README.md)。

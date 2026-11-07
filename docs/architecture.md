@@ -17,16 +17,16 @@ Go 导入命令 → GitHub Search 按 Star 发现仓库 → 逐仓库 GET 完整
 浏览器 → Next.js 同源代理 → Go /api/v1/me/favorites → PostgreSQL user_favorites（按 starred_at/created_at 倒序）
 Go 周期任务 → GitHub /user/starred → PostgreSQL user_favorites（按 starred_at 对齐）
 README 同步 → GitHub README API → PostgreSQL project_readmes + project_readme_renders + 媒体外链
-项目/README 文本变化 → project_search_index_jobs → Embedding 生成 → project_search_documents
+项目/README/简介文本变化 → project_tasks(search) → Embedding 生成 → project_search_documents
 ```
 
 Go 查询接口不等待 GitHub。前端不再保存精选清单、分类定义或 GitHub 凭据，项目来自数据库；图标和颜色保留在 `frontend/src/features/projects/presentation.ts`。新仓库没有专属展示配置时使用默认样式。
 
 ## 持久化
 
-`database/schema/00001_projects.sql` 创建分类和项目表，`00002_selected_github_fields.sql` 调整为已确认的 23 个顶层 GitHub 字段，00003 恢复三个作者与许可证字段。00004 删除 name、fallback_language、position 并整理实际列顺序，00015 再拆出应用简介与分类，当前 projects 共 30 列，字段映射见 [数据库字段约定](database-fields.md)。项目表保存 GitHub 元数据、最近成功同步时间、最近尝试时间和同步失败状态；中文短介绍独立保存于 project_enrichments；00024 删除 tags / project_tags，读取视图只关联项目与简介。仓库路径作为主键兼容既有本地收藏；GitHub 数字 ID 作为唯一元数据标识。
+`database/schema/00001_projects.sql` 创建分类和项目表，`00002_selected_github_fields.sql` 调整为已确认的 23 个顶层 GitHub 字段，00003 恢复三个作者与许可证字段。00004 删除 name、fallback_language、position 并整理实际列顺序，00015 再拆出应用简介与分类，当前 projects 共 31 列，字段映射见 [数据库字段约定](database-fields.md)。项目表保存 GitHub 元数据、最近成功同步时间、最近尝试时间和同步失败状态；00031 将中文短介绍合并回 projects.description；00024 删除 tags / project_tags，当前兼容读取视图直接读取项目表。仓库路径作为主键兼容既有本地收藏；GitHub 数字 ID 作为唯一元数据标识。
 
-展示名称使用 github_name，缺失时前端从仓库路径推导。project_enrichments.description 保存中文短介绍，projects.github_description 保存原始简介，GitHub 同步不会覆盖前者。项目按 Star 数降序排列，空值最后，同分按 id 升序。
+展示名称使用 github_name，缺失时前端从仓库路径推导。projects.description 保存中文短介绍，projects.github_description 保存原始简介，GitHub 同步不会覆盖前者。项目按 Star 数降序排列，空值最后，同分按 id 升序。
 
 不预置项目清单；00024 已删除应用分类与标签功能。新数据库的项目表为空，重复初始化不会新增项目，也不会删除或覆盖已有项目及同步结果。表结构由 goose 管理，搜索弹幕单独初始化。查询通过 GORM 执行，常规 CRUD 使用查询构建器，存储模型与复杂 SQL 由各业务模块维护，`platform` 只管理连接等基础设施；不再使用 sqlc 生成代码。
 
@@ -34,7 +34,7 @@ Go 查询接口不等待 GitHub。前端不再保存精选清单、分类定义�
 
 - Go 启动及每 15 分钟检查项目资料到期任务，最多 50 项；成功后 24 小时再查，使用 `PROJECT_POLL_INTERVAL / PROJECT_CHECK_INTERVAL / PROJECT_BATCH_SIZE`。`make sync` 只处理一批到期任务。
 - 项目元数据定时任务只刷新已有仓库；手动 make import-projects 默认按 Star 发现和导入 1000 个仓库；cmd/import-projects 支持最多 10000 项并自动按 Star 区间拆分搜索。空表时该任务不请求 GitHub；官网 Trending 任务独立获取榜单并补齐对应仓库资料。
-- 单次 GitHub 请求超时 10 秒，资料同步批次上限 10 分钟；按数据库到期队列顺序处理，优先首次未尝试项目。失败 1h/6h 退避，明确限流持久暂停，不批量标记未处理项目失败。
+- 单次 GitHub 请求超时 10 秒，资料同步批次上限 10 分钟；按数据库到期队列顺序处理，优先首次未尝试项目。失败 1h/6h 退避，明确限流时在进程内共享暂停，不批量标记未处理项目失败。
 - 导入需要配置 GitHub Token，搜索公开、非 Fork、至少 10000 Star 的项目，保留已归档仓库。默认两个并发详情请求、全局 300 毫秒请求间隔；失败重试与限流等待由导入命令处理。
 - 搜索结果仅用于发现，入库数据来自逐仓库 GET 的完整元数据；按 GitHub ID 去重，原 id 与中文简介保留，新项目完整入库后进入简介生成队列。路径复用冲突拒绝覆盖。
 - 搜索页、所选详情字段与导入摘要保存在被忽略的 backend/.local/import-high-stars；同目录重跑可续传，重新获取最新数据时使用新 checkpoint 目录。
@@ -64,7 +64,7 @@ GET /api/v1/trending 只读取快照；period 接受 daily/weekly/monthly，默�
 
 ## 尚未加入
 
-项目管理后台和更大规模的任务队列尚未实现。主题等浏览器偏好沿用 localStorage；收藏需要登录，GitHub Star 列表同步到 user_favorites，独立 Star 服务负责 OAuth Token 刷新和 GitHub Star 写入，当前使用 `public_repo offline_access`；访问令牌 8 小时过期，令牌在 PostgreSQL 中 AES-GCM 加密。README 原文、预渲染 HTML 和外部媒体链接保存在 PostgreSQL，媒体文件不下载；项目简介生成使用名称、GitHub description 和 topics，独立任务状态并入 project_enrichments。项目发现与导入通过手动 Go 命令提供，定时任务同时负责刷新已入库项目、简介任务、README 和已授权用户的 Star 列表。
+项目管理后台和更大规模的任务队列尚未实现。主题等浏览器偏好沿用 localStorage；收藏需要登录，GitHub Star 列表同步到 user_favorites，独立 Star 服务负责 OAuth Token 刷新和 GitHub Star 写入，当前使用 `public_repo offline_access`；访问令牌 8 小时过期，令牌在 PostgreSQL 中 AES-GCM 加密。README 原文、预渲染 HTML 和外部媒体链接保存在 PostgreSQL，媒体文件不下载；项目简介生成使用名称、GitHub description 和 topics，任务状态统一保存在 project_tasks。项目发现与导入通过手动 Go 命令提供，定时任务同时负责刷新已入库项目、简介任务、README 和已授权用户的 Star 列表。
 
 ## 用户登录
 
@@ -106,8 +106,12 @@ Top100 排名仅存于 Redis 的 `gitdaily:top100:v1:current`，内容为有序�
 00020 起 README 使用独立到期调度：`README_POLL_INTERVAL=1h`、`README_CHECK_INTERVAL=168h`、`README_BATCH_SIZE=50`。已有快照错峰，新导入项目由触发器创建立即到期任务。单 worker、数据库互斥锁、失败 1h/6h 退避和共享限流暂停；相同正文哈希、来源及渲染版本只更新检查状态。确认无 README 返回 missing，网络失败保留旧快照。预渲染过滤明确赞助/捐赠/贡献者章节及独立头像墙，媒体清单从过滤后 HTML 生成；技术 Support、Contributing 和项目 Logo 保留。详见 [README 模块说明](../backend/internal/readme/README.md)。
 
 
-00021 / 00023 将项目资料接入 `project_sync_state` 每日错峰计划，资料不变仅更新检查状态，一批最多失效一次项目缓存。Trending 对未到期项目（含失败退避）复用旧资料，收藏只为新项目写一次预览，完整资料获取/导入推进同一计划。`github_api_sync_control` 为使用后台凭据的项目资料、README、Trending、Top100 提供跨实例限流暂停，用户 OAuth 收藏请求保持独立。详见 [项目模块](../backend/internal/projects/README.md)。
+00021 / 00023 将项目资料接入 `project_sync_state` 每日错峰计划，资料不变仅更新检查状态，一批最多失效一次项目缓存。Trending 对未到期项目（含失败退避）复用旧资料，收藏只为新项目写一次预览，完整资料获取/导入推进同一计划。00032 起使用后台凭据的资料、README、Trending、Top100 共用进程内 `github.Pause`，两张 control 表删除；暂停不跨重启或实例，用户 OAuth 收藏请求保持独立。详见 [项目模块](../backend/internal/projects/README.md)。
 
 ## 项目混合搜索
 
 搜索页通过 Next.js 同源代理调用 Go `/api/v1/search`，组合仓库名称/关键词召回与 pgvector 余弦召回，按加权 RRF 排序。SiliconFlow Qwen3-Embedding-4B 使用固定 1024 维，索引任务增量处理现有项目及 README，查询向量缓存到 Redis；模型故障回退关键词。灵感内容通过 `/api/v1/search/inspirations` 从数据库读取。部署、接口及任务一致性见 [混合搜索](hybrid-search.md)。
+
+## 项目统一任务（00030）
+
+项目资料、README、简介、搜索共用 `project_tasks`、领取租约、重试与 Scheduler，业务内容留在各自模块。数据库事务触发下游请求，四类通道独立调度；后台启动做一次搜索校准，文本变更按事件增量处理。原资料和 README 检查间隔、GitHub 限流暂停及前端 HTTP 字段保持兼容。字段、触发点、CLI 与升级步骤见 [项目统一任务](project-tasks.md)。

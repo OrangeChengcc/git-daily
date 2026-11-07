@@ -3,15 +3,16 @@ package description
 import (
 	"context"
 	"errors"
+	"gitdaily/api/internal/projecttasks"
 	"time"
 )
 
 type DescriptionStore interface {
-	EnsureDescriptionJobs(context.Context) error
+	Release(context.Context, []projecttasks.Claim) error
 	ClaimDescriptionJobs(context.Context, int32) ([]DescriptionJob, error)
-	MarkDescriptionReady(context.Context, string, int32, string) (bool, error)
-	MarkDescriptionFailed(context.Context, string, int32, time.Duration, string) error
-	MarkDescriptionSkipped(context.Context, string, int32, string) error
+	MarkDescriptionReady(context.Context, DescriptionJob, string) (bool, error)
+	MarkDescriptionFailed(context.Context, DescriptionJob, time.Duration, string) error
+	MarkDescriptionSkipped(context.Context, DescriptionJob, string) error
 }
 
 type DescriptionGenerator interface {

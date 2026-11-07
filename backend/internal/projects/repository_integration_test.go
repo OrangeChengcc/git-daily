@@ -243,7 +243,7 @@ func TestPostgresRedisIntegration(t *testing.T) {
 	if err := store.MarkSyncFailed(ctx, first.ID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := pool.Exec(ctx, "UPDATE project_sync_state SET next_check_at=now()-interval '1 second'"); err != nil {
+	if _, err := pool.Exec(ctx, "UPDATE project_tasks SET next_run_at=now()-interval '1 second' WHERE task_type='metadata'"); err != nil {
 		t.Fatal(err)
 	}
 	if err := service.Sync(ctx); err != nil {
@@ -275,7 +275,7 @@ func TestPostgresRedisIntegration(t *testing.T) {
 		t.Fatal("seeds must preserve synchronized data", err)
 	}
 
-	if _, err := pool.Exec(ctx, "UPDATE project_sync_state SET next_check_at=now()-interval '1 second'"); err != nil {
+	if _, err := pool.Exec(ctx, "UPDATE project_tasks SET next_run_at=now()-interval '1 second' WHERE task_type='metadata'"); err != nil {
 		t.Fatal(err)
 	}
 	failureService := NewService(store, &fakeGitHub{err: errors.New("upstream offline")}, cache)
@@ -393,7 +393,7 @@ func TestPostgresRedisIntegration(t *testing.T) {
 	if err != nil || !inserted {
 		t.Fatal("new import must atomically insert full metadata", err)
 	}
-	if _, err := pool.Exec(ctx, `INSERT INTO project_enrichments(project_id,description) VALUES ('test/imported','AI 中文总结')`); err != nil {
+	if _, err := pool.Exec(ctx, `UPDATE projects SET description='AI 中文总结' WHERE id='test/imported'`); err != nil {
 		t.Fatal(err)
 	}
 	imported.FullName, imported.Name = "renamed/imported", "renamed"
@@ -403,7 +403,7 @@ func TestPostgresRedisIntegration(t *testing.T) {
 	}
 	var savedID, savedDescription, savedPath string
 	var savedStars int64
-	if err := pool.QueryRow(ctx, "SELECT id, description, github_full_name, stars FROM project_catalog WHERE github_id=10001").Scan(&savedID, &savedDescription, &savedPath, &savedStars); err != nil || savedID != "test/imported" || savedDescription != "AI 中文总结" || savedPath != "renamed/imported" || savedStars != 1234 {
+	if err := pool.QueryRow(ctx, "SELECT id, description, github_full_name, stars FROM projects WHERE github_id=10001").Scan(&savedID, &savedDescription, &savedPath, &savedStars); err != nil || savedID != "test/imported" || savedDescription != "AI 中文总结" || savedPath != "renamed/imported" || savedStars != 1234 {
 		t.Fatal("reimport must preserve stable ID, Chinese summary while refreshing metadata", err)
 	}
 	imported.ID, imported.FullName = 10002, "test/imported"

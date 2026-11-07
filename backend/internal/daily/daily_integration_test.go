@@ -108,7 +108,7 @@ func TestDailyPostgresEligibilityCooldownAndAtomicity(t *testing.T) {
 		"UPDATE projects SET visibility='private' WHERE id='pool/private'",
 		"UPDATE projects SET synced_at=NULL WHERE id='pool/unsynced'",
 		"UPDATE projects SET github_description='  ' WHERE id IN ('pool/no-description','pool/curated')",
-		"INSERT INTO project_enrichments(project_id,description) VALUES ('pool/curated','curated introduction')",
+		"UPDATE projects SET description='curated introduction' WHERE id='pool/curated'",
 		"UPDATE projects SET stars=999 WHERE id='pool/low'",
 		"UPDATE projects SET sync_failed=true WHERE id='pool/stale'",
 		"INSERT INTO daily_recommendations VALUES ('2026-10-06',1,'pool/old31'),('2026-10-07',1,'pool/old30'),('2026-11-05',1,'pool/yesterday')",

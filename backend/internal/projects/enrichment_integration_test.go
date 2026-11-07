@@ -111,12 +111,19 @@ INSERT INTO user_favorites(user_id,project_id)
 	if scalar(`SELECT ((SELECT count(*) FROM user_favorites) + (SELECT count(*) FROM project_readmes) + (SELECT count(*) FROM project_search_documents))::text`) != "3" {
 		t.Fatal("migration lost dependent data")
 	}
-	store := NewRepository(testutil.GORM(t, pool))
-	empty, err := store.GetProject(ctx, "test/empty")
+	database := testutil.GORM(t, pool)
+	// Historical schemas use the compatibility view. Current repositories read
+	// projects.description directly after migration 00031.
+	readHistoricalProject := func(id string) (Project, error) {
+		var row projectCatalogRow
+		err := database.Table("project_catalog").Select("id, description, topics").Where("id=?", id).Take(&row).Error
+		return projectFromRow(row), err
+	}
+	empty, err := readHistoricalProject("test/empty")
 	if err != nil || empty.Description != "" {
 		t.Fatalf("missing enrichment must not hide a project: %+v, %v", empty, err)
 	}
-	manual, err := store.GetProject(ctx, "test/manual")
+	manual, err := readHistoricalProject("test/manual")
 	if err != nil || manual.Description != "原有中文简介" || !reflect.DeepEqual(manual.Topics, []string{"github-topic"}) {
 		t.Fatalf("original introductions and GitHub topics must survive: %+v, %v", manual, err)
 	}
@@ -131,15 +138,9 @@ INSERT INTO project_search_index_jobs(project_id,content_hash,embedding_model,se
 	retained := scalar(`SELECT jsonb_agg(to_jsonb(p) ORDER BY id)::text FROM projects p`)
 	enrichments := scalar(`SELECT jsonb_agg(jsonb_build_object('project_id', e.project_id, 'description', e.description) ORDER BY e.project_id)::text FROM project_enrichments e`)
 	for range 2 {
-		if _, err := provider.Up(ctx); err != nil {
+		if _, err := provider.UpTo(ctx, 24); err != nil {
 			t.Fatal(err)
 		}
-	}
-	if scalar(`SELECT count(*)::text FROM project_enrichments WHERE status='ready' AND description IN ('原有中文简介','已有 AI 简介')`) != "2" {
-		t.Fatal("existing introductions must become ready enrichments")
-	}
-	if scalar(`SELECT count(*)::text FROM project_enrichments WHERE status='pending' AND project_id='test/empty'`) != "1" {
-		t.Fatal("empty introductions must become pending generation work")
 	}
 	if scalar(`SELECT (to_regclass(current_schema() || '.tags') IS NULL AND to_regclass(current_schema() || '.project_tags') IS NULL)::text`) != "true" {
 		t.Fatal("application tag tables must be removed")
@@ -153,7 +154,7 @@ INSERT INTO project_search_index_jobs(project_id,content_hash,embedding_model,se
 	if scalar(`SELECT ((SELECT count(*) FROM project_search_documents) + (SELECT count(*) FROM project_search_index_jobs))::text`) != "0" {
 		t.Fatal("search indexes containing removed labels must be invalidated")
 	}
-	got, err := store.GetProject(ctx, "test/manual")
+	got, err := readHistoricalProject("test/manual")
 	if err != nil || got.Description != manual.Description || !reflect.DeepEqual(got.Topics, manual.Topics) {
 		t.Fatalf("current read model lost introduction or GitHub topics: %+v, %v", got, err)
 	}
@@ -181,7 +182,7 @@ INSERT INTO project_search_index_jobs(project_id,content_hash,embedding_model,se
 		t.Fatal(err)
 	}
 	exec(`DELETE FROM projects WHERE id='test/manual'`)
-	if scalar(`SELECT count(*)::text FROM project_enrichments WHERE project_id='test/manual'`) != "0" {
-		t.Fatal("project deletion must still cascade to enrichment")
+	if scalar(`SELECT count(*)::text FROM project_tasks WHERE project_id='test/manual'`) != "0" {
+		t.Fatal("project deletion must still cascade to tasks")
 	}
 }

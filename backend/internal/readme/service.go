@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"gitdaily/api/internal/github"
 	"regexp"
 	"time"
 
@@ -11,6 +12,7 @@ import (
 )
 
 type Service struct {
+	pause         github.SyncPause
 	store         Store
 	projects      ProjectReader
 	github        GitHubReader
@@ -20,7 +22,7 @@ type Service struct {
 }
 
 func NewService(store Store, githubReader GitHubReader, projectStore ProjectReader) *Service {
-	return &Service{store: store, github: githubReader, projects: projectStore, batchSize: 50, checkInterval: 7 * 24 * time.Hour, now: time.Now}
+	return &Service{pause: &github.Pause{}, store: store, github: githubReader, projects: projectStore, batchSize: 50, checkInterval: 7 * 24 * time.Hour, now: time.Now}
 }
 
 func (s *Service) Configure(batchSize int32, checkInterval time.Duration) {
@@ -54,3 +56,10 @@ func (s *Service) Media(ctx context.Context, id string) (MediaResult, error) {
 }
 
 var projectIDPattern = regexp.MustCompile(`^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$`)
+
+// UsePause configures the shared pause before starting background workers.
+func (s *Service) UsePause(pause github.SyncPause) {
+	if pause != nil {
+		s.pause = pause
+	}
+}

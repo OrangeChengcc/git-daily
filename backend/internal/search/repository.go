@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"gitdaily/api/internal/projecttasks"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgtype"
@@ -73,21 +74,52 @@ func (r *Repository) Versions(ctx context.Context) ([]DocumentVersion, error) {
 	return items, err
 }
 
+// Refresh is a reconciliation path (startup/model change/manual command).
+// Content changes normally enqueue search transactionally via database triggers.
 func (r *Repository) Enqueue(ctx context.Context, j IndexJob) error {
-	return r.queries.EnqueueProjectSearchIndex(ctx, enqueueProjectSearchIndexParams{ProjectID: j.ProjectID, SearchText: j.SearchText, ContentHash: j.ContentHash, EmbeddingModel: j.EmbeddingModel, PipelineVersion: j.PipelineVersion})
+	return r.database.WithContext(ctx).Exec(`UPDATE project_tasks SET status='pending',next_run_at=now(),
+ requested_seq=requested_seq+1,updated_at=now() WHERE project_id=? AND task_type='search'
+ AND status NOT IN ('pending','processing','failed')`, j.ProjectID).Error
 }
-
+func (r *Repository) Release(ctx context.Context, claims []projecttasks.Claim) error {
+	return projecttasks.NewRepository(r.database).Release(ctx, claims)
+}
 func (r *Repository) Claim(ctx context.Context, model, pipeline string, size int32) ([]IndexJob, error) {
-	rows, err := r.queries.ClaimProjectSearchIndexJobs(ctx, claimProjectSearchIndexJobsParams{Model: model, Pipeline: pipeline, BatchSize: size})
-	items := make([]IndexJob, 0, len(rows))
-	for _, v := range rows {
-		items = append(items, IndexJob(v))
+	claims, err := projecttasks.NewRepository(r.database).Claim(ctx, projecttasks.Search, time.Now(), size, false)
+	if err != nil {
+		return nil, err
 	}
-	return items, err
+	jobs := make([]IndexJob, 0, len(claims))
+	for _, c := range claims {
+		src, err := r.queries.GetSearchSource(ctx, c.ProjectID)
+		if err == sql.ErrNoRows {
+			if err := projecttasks.NewRepository(r.database).Complete(ctx, c, projecttasks.Completion{Status: "skipped", Result: "excluded"}); err != nil {
+				return nil, projecttasks.ReleaseAfterError(ctx, r, claims, err)
+			}
+			continue
+		}
+		if err != nil {
+			return nil, projecttasks.ReleaseAfterError(ctx, r, claims, err)
+		}
+		text, hash := document(sourceFromRow(listSearchSourcesRow(src)))
+		// Content can change and revert within the debounce window. Avoid paying for
+		// a vector that already matches the canonical document.
+		doc, docErr := r.queries.GetProjectSearchDocument(ctx, c.ProjectID)
+		if docErr != nil && docErr != sql.ErrNoRows {
+			return nil, projecttasks.ReleaseAfterError(ctx, r, claims, docErr)
+		}
+		if docErr == nil && doc.ContentHash == hash && doc.EmbeddingModel.String == model && doc.PipelineVersion == pipeline && doc.Embedding != "" {
+			if err := projecttasks.NewRepository(r.database).Complete(ctx, c, projecttasks.Completion{Result: "unchanged"}); err != nil {
+				return nil, projecttasks.ReleaseAfterError(ctx, r, claims, err)
+			}
+			continue
+		}
+		jobs = append(jobs, IndexJob{Claim: c, ProjectID: c.ProjectID, SearchText: text, ContentHash: hash, EmbeddingModel: model, PipelineVersion: pipeline, Attempts: c.FailureCount + 1})
+	}
+	return jobs, nil
 }
-
 func (r *Repository) Fail(ctx context.Context, j IndexJob, delay time.Duration, reason string) error {
-	return r.queries.MarkProjectSearchIndexFailed(ctx, markProjectSearchIndexFailedParams{ID: j.ID, Attempts: j.Attempts, RetryDelay: pgtype.Interval{Microseconds: delay.Microseconds(), Valid: true}, LastError: textValue(reason)})
+	return projecttasks.NewRepository(r.database).Fail(ctx, j.Claim, time.Now().Add(delay), reason)
 }
 
 func (r *Repository) Publish(ctx context.Context, job IndexJob, vector []float32) error {
@@ -100,17 +132,12 @@ func (r *Repository) Publish(ctx context.Context, job IndexJob, vector []float32
 		return err
 	}
 	defer tx.Rollback()
-	// Serialize publication for a project, including different content versions.
-	if err := tx.Exec("SELECT pg_advisory_xact_lock(hashtext('gitdaily:search:' || current_schema()), hashtext(?::text))", job.ProjectID).Error; err != nil {
+	tasks := projecttasks.NewRepository(tx)
+	owned, err := tasks.Lock(ctx, job.Claim)
+	if err != nil || !owned {
 		return err
 	}
 	q := r.queries.WithTx(tx)
-	if _, err := q.LockSearchIndexJob(ctx, lockSearchIndexJobParams{ID: job.ID, Attempts: job.Attempts}); err != nil {
-		if err == sql.ErrNoRows {
-			return nil
-		}
-		return err
-	}
 	src, err := q.GetSearchSource(ctx, job.ProjectID)
 	if err != nil && err != sql.ErrNoRows {
 		return err
@@ -121,8 +148,12 @@ func (r *Repository) Publish(ctx context.Context, job IndexJob, vector []float32
 			return err
 		}
 	}
-	// Obsolete source jobs are discarded; the next refresh enqueues the new source.
-	if err := q.MarkProjectSearchIndexSucceeded(ctx, markProjectSearchIndexSucceededParams{ID: job.ID, Attempts: job.Attempts}); err != nil {
+	if err != nil || hash != job.ContentHash {
+		if err := tasks.Request(ctx, job.ProjectID, projecttasks.Search); err != nil {
+			return err
+		}
+	}
+	if err := tasks.Complete(ctx, job.Claim, projecttasks.Completion{Result: "ready"}); err != nil {
 		return err
 	}
 	return tx.Commit().Error

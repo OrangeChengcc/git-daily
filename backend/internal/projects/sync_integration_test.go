@@ -16,6 +16,7 @@ import (
 	"gitdaily/api/internal/testutil"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/jackc/pgx/v5/stdlib"
 	"github.com/pressly/goose/v3"
@@ -62,10 +63,18 @@ func projectSyncDatabase(t *testing.T) (*pgxpool.Pool, *goose.Provider) {
 	return pool, provider
 }
 
-func projectSyncState(t *testing.T, pool *pgxpool.Pool, id string) projectSyncStateRow {
+type syncStateSnapshot struct {
+	ProjectID       string
+	NextCheckAt     pgtype.Timestamptz
+	LastCheckedAt   pgtype.Timestamptz
+	LastAttemptedAt pgtype.Timestamptz
+	FailureCount    int32
+}
+
+func projectSyncState(t *testing.T, pool *pgxpool.Pool, id string) syncStateSnapshot {
 	t.Helper()
-	var state projectSyncStateRow
-	err := pool.QueryRow(context.Background(), "SELECT project_id,next_check_at,last_checked_at,last_attempted_at,failure_count FROM project_sync_state WHERE project_id=$1", id).Scan(&state.ProjectID, &state.NextCheckAt, &state.LastCheckedAt, &state.LastAttemptedAt, &state.FailureCount)
+	var state syncStateSnapshot
+	err := pool.QueryRow(context.Background(), "SELECT project_id,next_run_at,last_succeeded_at,last_attempted_at,failure_count FROM project_tasks WHERE task_type='metadata' AND project_id=$1", id).Scan(&state.ProjectID, &state.NextCheckAt, &state.LastCheckedAt, &state.LastAttemptedAt, &state.FailureCount)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -94,7 +103,7 @@ func TestProjectDailyScheduleMigrationIntegration(t *testing.T) {
 	}
 	var count, hours int
 	var valid bool
-	if err := pool.QueryRow(ctx, `SELECT count(*),count(DISTINCT date_trunc('hour',next_check_at)),bool_and(last_checked_at IS NOT NULL AND next_check_at>=now()-interval '1 minute' AND next_check_at<now()+interval '24 hours') FROM project_sync_state WHERE project_id LIKE 'old/%'`).Scan(&count, &hours, &valid); err != nil || count != 3000 || hours < 24 || !valid {
+	if err := pool.QueryRow(ctx, `SELECT count(*),count(DISTINCT date_trunc('hour',next_run_at)),bool_and(last_succeeded_at IS NOT NULL AND next_run_at>=now()-interval '1 minute' AND next_run_at<now()+interval '24 hours') FROM project_tasks WHERE task_type='metadata' AND project_id LIKE 'old/%'`).Scan(&count, &hours, &valid); err != nil || count != 3000 || hours < 24 || !valid {
 		t.Fatal(count, hours, valid, err)
 	}
 	state := projectSyncState(t, pool, "new/project")
@@ -167,7 +176,7 @@ func TestProjectDailyHTTPIntegration(t *testing.T) {
 	now := time.Now().UTC().Add(time.Second)
 	service.now = func() time.Time { return now }
 	// Explicit ordering makes the renamed repository the first due candidate.
-	exec("UPDATE project_sync_state SET next_check_at=$2 WHERE project_id=$1", "stable/original", now.Add(-time.Hour))
+	exec("UPDATE project_tasks SET next_run_at=$2 WHERE task_type='metadata' AND project_id=$1", "stable/original", now.Add(-time.Hour))
 	if err := service.Sync(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -183,9 +192,9 @@ func TestProjectDailyHTTPIntegration(t *testing.T) {
 		t.Fatal(project, err)
 	}
 	// Defer the other task so the following requests target only the first.
-	exec("UPDATE project_sync_state SET next_check_at=$1 WHERE project_id='later/project'", now.Add(48*time.Hour))
+	exec("UPDATE project_tasks SET next_run_at=$1 WHERE task_type='metadata' AND project_id='later/project'", now.Add(48*time.Hour))
 	due := func() {
-		exec("UPDATE project_sync_state SET next_check_at=$1 WHERE project_id='stable/original'", now.Add(-time.Second))
+		exec("UPDATE project_tasks SET next_run_at=$1 WHERE task_type='metadata' AND project_id='stable/original'", now.Add(-time.Second))
 	}
 	xmin := func() string {
 		t.Helper()
@@ -234,27 +243,24 @@ func TestProjectDailyHTTPIntegration(t *testing.T) {
 	if err != nil || *project.Stars != 501 {
 		t.Fatal("failure overwrote good metadata", project, err)
 	}
-	// A shared pause survives recreation, without counting rate limits as failures.
+	// Services in the same process share memory, without counting limits as failures.
 	status.Store(429)
 	due()
 	before := calls.Load()
 	if err := service.Sync(ctx); err == nil {
 		t.Fatal("expected rate limit")
 	}
-	paused, err := store.SyncPausedUntil(ctx)
-	if err != nil || !paused.After(now) {
-		t.Fatal(paused, err)
+	paused := service.pause.Until()
+	if !paused.After(now) {
+		t.Fatal(paused)
 	}
 	other := NewService(store, github.NewClient(upstream.URL, ""), cache)
+	other.UsePause(service.pause)
 	other.Configure(1, 24*time.Hour)
 	other.requestInterval = 0
 	other.now = service.now
 	if err := other.Sync(ctx); err != nil || calls.Load() != before+1 {
-		t.Fatal("persisted pause ignored", err, calls.Load())
-	}
-	readmePause, pauseErr := newQueries(testutil.GORM(t, pool)).GetProjectSyncPause(ctx)
-	if pauseErr != nil || !readmePause.Time.Equal(paused) {
-		t.Fatal("README and metadata must share API pause", readmePause, pauseErr)
+		t.Fatal("shared memory pause ignored", err, calls.Load())
 	}
 	if projectSyncState(t, pool, "stable/original").FailureCount != 3 {
 		t.Fatal("rate limit should not count as a project failure")

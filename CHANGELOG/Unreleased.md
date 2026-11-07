@@ -1,5 +1,33 @@
 # 未发布
 
+## Caddy 部署配置（2026-11-07）
+
+- 新增 Caddyfile，将 API 和健康检查代理到 Go，其余请求代理到 Next.js，使用自动 HTTPS。
+- 补充域名、OAuth 回调、可信代理及生产服务启动说明。
+
+## GitHub 限流改为共享内存暂停（2026-11-07）
+
+- 00032 删除 github_api_sync_control 和 readme_sync_control；资料、README、Trending、Top100 与后台客户端共用进程内 Pause，保留限流跳过和任务释放行为。
+- 并发更新只延长暂停，重启清空；Store/Repository 移除暂停 SQL，project_tasks 的持久化调度不变。
+- 增加跨模块暂停、逐请求检查、并发更新及迁移保留任务状态测试。
+
+## 删除项目兼容视图（2026-11-07）
+
+- 新增 00033 删除无业务依赖的 project_catalog，当前查询与测试直接读取 projects。历史迁移及对应历史结构验证保留。
+
+## 简介合并到项目表（2026-11-07）
+
+- 00031 将 project_enrichments.description 迁入 projects.description，删除独立表及简介时间戳，保留统一任务状态和业务内容。
+- 列表、详情、榜单、每日推荐和搜索直接读取 projects；更新生成器和事务触发逻辑，仍只补空简介，GitHub 同步不覆盖站内简介。
+- 保留 project_catalog 兼容视图，覆盖升级/回退重升、简介保留、自动入队及过期任务发布验证。
+
+## 项目统一任务（2026-11-07）
+
+- 00030 将项目资料、README、简介和搜索的状态合并为 project_tasks，保留业务内容与原调度计划，project_enrichments 仅保存简介及时间戳。
+- 共用领取租约、失败退避和 Scheduler，各类通道独立；事务触发下游，处理中收到的新请求保留，旧 worker 无法写回。
+- 新增 project-tasks list/request/run 统一运维入口；搜索改为文本变更触发与启动校准，相同内容跳过向量 API。
+- 保持简介仅补空值、名称 + GitHub description + topics 输入、必要英文术语及每批 20 项规则。
+
 ## 灵感搜索交互调整（2026-11-07）
 
 - 灵感词条从实际位置向搜索框聚拢，增加错峰动画和悬停强调，移除鼠标避让效果。

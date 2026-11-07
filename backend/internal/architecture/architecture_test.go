@@ -14,7 +14,7 @@ import (
 // Check source files rather than package imports: each business package contains
 // both application code and its adapters, but their responsibilities stay distinct.
 func TestLayerBoundaries(t *testing.T) {
-	modules := []string{"auth", "favorites", "projects", "readme", "search", "site", "stars", "statistics", "daily", "trending", "top100", "description"}
+	modules := []string{"auth", "favorites", "projects", "readme", "search", "site", "stars", "statistics", "daily", "trending", "top100", "description", "projecttasks"}
 	for _, module := range modules {
 		entries, err := os.ReadDir(filepath.Join("..", module))
 		if err != nil {

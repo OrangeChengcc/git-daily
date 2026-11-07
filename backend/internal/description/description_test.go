@@ -3,6 +3,7 @@ package description
 import (
 	"context"
 	"encoding/json"
+	"gitdaily/api/internal/projecttasks"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
@@ -15,27 +16,27 @@ type fakeDescriptionStore struct {
 	ready       map[string]string
 	failed      []string
 	skipped     []string
-	ensured     bool
+	released    bool
 	invalidated int
 }
 
-func (f *fakeDescriptionStore) EnsureDescriptionJobs(context.Context) error {
-	f.ensured = true
+func (f *fakeDescriptionStore) Release(context.Context, []projecttasks.Claim) error {
+	f.released = true
 	return nil
 }
 func (f *fakeDescriptionStore) ClaimDescriptionJobs(context.Context, int32) ([]DescriptionJob, error) {
 	return f.jobs, nil
 }
-func (f *fakeDescriptionStore) MarkDescriptionReady(_ context.Context, id string, _ int32, value string) (bool, error) {
-	f.ready[id] = value
+func (f *fakeDescriptionStore) MarkDescriptionReady(_ context.Context, job DescriptionJob, value string) (bool, error) {
+	f.ready[job.ProjectID] = value
 	return true, nil
 }
-func (f *fakeDescriptionStore) MarkDescriptionFailed(_ context.Context, id string, _ int32, _ time.Duration, _ string) error {
-	f.failed = append(f.failed, id)
+func (f *fakeDescriptionStore) MarkDescriptionFailed(_ context.Context, job DescriptionJob, _ time.Duration, _ string) error {
+	f.failed = append(f.failed, job.ProjectID)
 	return nil
 }
-func (f *fakeDescriptionStore) MarkDescriptionSkipped(_ context.Context, id string, _ int32, _ string) error {
-	f.skipped = append(f.skipped, id)
+func (f *fakeDescriptionStore) MarkDescriptionSkipped(_ context.Context, job DescriptionJob, _ string) error {
+	f.skipped = append(f.skipped, job.ProjectID)
 	return nil
 }
 
@@ -75,8 +76,8 @@ func TestServiceProcessesOnlyUsableJobs(t *testing.T) {
 	if err == nil {
 		t.Fatal("invalid model output should be reported")
 	}
-	if completed != 1 || !store.ensured {
-		t.Fatalf("unexpected processing result: completed=%d ensured=%v", completed, store.ensured)
+	if completed != 1 || !store.released {
+		t.Fatalf("unexpected processing result: completed=%d released=%v", completed, store.released)
 	}
 	if !reflect.DeepEqual(generator.seen, []DescriptionJob{{ProjectID: "owner/one", Name: "one", Attempts: 1}, {ProjectID: "owner/bad", Name: "bad", Attempts: 1}}) {
 		t.Fatalf("empty source was sent to the model: %+v", generator.seen)

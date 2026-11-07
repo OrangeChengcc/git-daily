@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"gitdaily/api/internal/platform/postgres"
+	"gitdaily/api/internal/projecttasks"
 
 	"github.com/jackc/pgx/v5/pgtype"
 	"gorm.io/gorm"
@@ -83,12 +84,25 @@ func saveSnapshot(ctx context.Context, queries *queries, projectID, sourceURL, c
 // SaveChecked publishes the snapshot and its seven-day schedule atomically.
 // Identical input and render version only change sync state, not content rows.
 func (r *Repository) SaveChecked(ctx context.Context, projectID, sourceURL, commitSHA, hash, content string, checkedAt, nextCheckAt time.Time) error {
+	return r.saveChecked(ctx, projectID, sourceURL, commitSHA, hash, content, checkedAt, nextCheckAt, nil)
+}
+func (r *Repository) SaveClaimed(ctx context.Context, c SyncCandidate, sourceURL, commitSHA, hash, content string, checkedAt, nextCheckAt time.Time) error {
+	return r.saveChecked(ctx, c.ID, sourceURL, commitSHA, hash, content, checkedAt, nextCheckAt, &c.Claim)
+}
+func (r *Repository) saveChecked(ctx context.Context, projectID, sourceURL, commitSHA, hash, content string, checkedAt, nextCheckAt time.Time, claim *projecttasks.Claim) error {
 	tx := r.database.WithContext(ctx).Begin()
 	err := tx.Error
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
+	tasks := projecttasks.NewRepository(tx)
+	if claim != nil {
+		owned, err := tasks.Lock(ctx, *claim)
+		if err != nil || !owned {
+			return err
+		}
+	}
 	queries := r.queries.WithTx(tx)
 	existing, err := queries.GetProjectReadmeDetail(ctx, getProjectReadmeDetailParams{ProjectID: projectID, RendererVersion: rendererVersion})
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
@@ -103,9 +117,11 @@ func (r *Repository) SaveChecked(ctx context.Context, projectID, sourceURL, comm
 			return err
 		}
 	}
-	if err := queries.CompleteReadmeCheck(ctx, completeReadmeCheckParams{
-		ProjectID: projectID, Status: "ready", CheckedAt: dateTime(checkedAt), NextCheckAt: dateTime(nextCheckAt),
-	}); err != nil {
+	if claim != nil {
+		if err := tasks.Complete(ctx, *claim, projecttasks.Completion{CheckedAt: checkedAt, Result: "ready", NextRunAt: &nextCheckAt}); err != nil {
+			return err
+		}
+	} else if err := tasks.CompleteExternal(ctx, projectID, projecttasks.Readme, checkedAt, nextCheckAt); err != nil {
 		return err
 	}
 	return tx.Commit().Error
@@ -224,31 +240,28 @@ func (r *Repository) RenderCandidates(ctx context.Context) ([]RenderCandidate, e
 	return items, err
 }
 
-func (r *Repository) SyncPausedUntil(ctx context.Context) (time.Time, error) {
-	v, err := r.queries.GetReadmeSyncPause(ctx)
-	if !v.Valid {
-		return time.Time{}, err
-	}
-	return v.Time, err
+func (r *Repository) Release(ctx context.Context, claims []projecttasks.Claim) error {
+	return projecttasks.NewRepository(r.database).Release(ctx, claims)
 }
-
 func (r *Repository) Candidates(ctx context.Context, due time.Time, size int32, initial bool) ([]SyncCandidate, error) {
-	rows, err := r.queries.ListReadmeCandidates(ctx, listReadmeCandidatesParams{DueAt: dateTime(due), BatchSize: size, InitialOnly: initial})
-	items := make([]SyncCandidate, 0, len(rows))
-	for _, v := range rows {
-		items = append(items, SyncCandidate(v))
+	claims, err := projecttasks.NewRepository(r.database).Claim(ctx, projecttasks.Readme, due, size, initial)
+	if err != nil {
+		return nil, err
 	}
-	return items, err
+	out := make([]SyncCandidate, 0, len(claims))
+	for _, c := range claims {
+		var row struct{ Repository string }
+		if err := r.database.WithContext(ctx).Raw("SELECT COALESCE(NULLIF(github_full_name,''),id) AS repository FROM projects WHERE id=?", c.ProjectID).Scan(&row).Error; err != nil {
+			return nil, projecttasks.ReleaseAfterError(ctx, r, claims, err)
+		}
+		out = append(out, SyncCandidate{Claim: c, ID: c.ProjectID, Repository: row.Repository, FailureCount: c.FailureCount})
+	}
+	return out, nil
+}
+func (r *Repository) CompleteClaim(ctx context.Context, c SyncCandidate, status string, checked, next time.Time) error {
+	return projecttasks.NewRepository(r.database).Complete(ctx, c.Claim, projecttasks.Completion{CheckedAt: checked, Result: status, NextRunAt: &next})
 }
 
-func (r *Repository) CompleteCheck(ctx context.Context, id, status string, checked, next time.Time) error {
-	return r.queries.CompleteReadmeCheck(ctx, completeReadmeCheckParams{ProjectID: id, Status: status, CheckedAt: dateTime(checked), NextCheckAt: dateTime(next)})
-}
-
-func (r *Repository) PauseSync(ctx context.Context, until time.Time) error {
-	return r.queries.PauseReadmeSync(ctx, dateTime(until))
-}
-
-func (r *Repository) FailCheck(ctx context.Context, id string, next time.Time) error {
-	return r.queries.FailReadmeCheck(ctx, failReadmeCheckParams{ProjectID: id, NextCheckAt: dateTime(next)})
+func (r *Repository) FailClaim(ctx context.Context, c SyncCandidate, next time.Time, reason string) error {
+	return projecttasks.NewRepository(r.database).Fail(ctx, c.Claim, next, reason)
 }

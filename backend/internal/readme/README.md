@@ -14,7 +14,7 @@
 | `persistence_model.go` | 私有 GORM 表映射、查询参数与结果投影 |
 | `queries.go` | 模块私有 SQL/GORM 查询实现 |
 | `errors.go` | 业务错误分类 |
-| `scheduler.go` | 后台执行时机、取消和重试等待 |
+| `../projecttasks/scheduler.go`、`../app/jobs.go` | 统一调度和通道装配 |
 
 迁移 00017 创建预渲染 HTML 表；00018 移除历史 AI 摘要流程；00019 创建独立同步状态表；00020 接入调度、状态回填、新项目触发器和共享限流暂停。
 
@@ -24,11 +24,11 @@
 - `README_CHECK_INTERVAL=168h`：获取成功或明确无 README 后，从本次完成时间起七天再检查。
 - `README_BATCH_SIZE=50`：每批最多 50 个，单 worker，以 300ms 间隔发起项目检查。新项目首次获取优先，其余按到期时间和 ID 排序。
 - 迁移将已有快照均匀散列到未来七天；未获取项目立即到期。所有项目新增路径（导入、收藏、Trending）由数据库触发器创建首次任务。
-- PostgreSQL 使用 `(next_check_at, project_id)` 索引选择到期任务，不扫描全部项目到 Go 内存。数据库 advisory lock 防止多个实例重复同步。
+- PostgreSQL 使用 `(task_type, next_run_at, project_id)` 索引选择到期任务，不扫描全部项目到 Go 内存。数据库 advisory lock 防止多个实例重复同步。
 - 连续前两次失败一小时后重试，第三次起六小时后重试；成功后清零。网络失败保留上次成功内容。
-- GitHub 限流将恢复时间持久化到 `github_api_sync_control`（00023 起与项目资料、Trending、Top100 共用，旧 `readme_sync_control` 保留兼容回退），所有 README worker 共用，重启仍有效，下一轮到期检查后恢复。
+- 00032 起 GitHub 限流由进程内共享 `github.Pause` 记录，资料、README、Trending、Top100 共用；两张 control 表删除。重启清空暂停，不同进程互不共享；到时间后在下一轮调度恢复。
 
-`project_readme_sync_state.status` 为 `pending / ready / missing / failed`；`last_checked_at` 是最近成功检查时间，正文未变或确认没有 README 都算成功。`failure_count` 记录连续失败次数。
+00030 起状态来自 `project_tasks` 的 readme 记录。`last_succeeded_at` 包括正文未变和确认无 README；`last_result=missing` 独立于执行状态，失败时仍保留最近的业务结果。对外 `readmeStatus` 继续使用 `pending / ready / missing / failed`，`failure_count` 记录连续失败次数。详见 [项目统一任务](../../../docs/project-tasks.md)。
 
 每次先获取默认分支真实 commit，再获取对应 README，通常两个 GitHub 请求，保证相对资源固定在同一版本。只有 commit 获取成功且 README 接口返回 404 才判定没有 README；仓库不存在、无权限、网络错误及限流不会误判为空。
 
@@ -70,7 +70,7 @@ cd backend
 TEST_DATABASE_URL=postgres://... go test -race ./internal/readme ./internal/github ./cmd/db
 ```
 
-集成测试覆盖 3000 项目错峰、迁移回滚重升、导入任务、批次上限、七天周期、内容幂等、失败退避、共享锁、持久限流、缺失后恢复、原文保留及 HTTP 详情和媒体返回。过滤测试覆盖标题层级/HTML 包装、技术文档保留与媒体一致性。
+集成测试覆盖 3000 项目错峰、迁移回滚重升、导入任务、批次上限、七天周期、内容幂等、失败退避、共享锁、进程内共享限流、缺失后恢复、原文保留及 HTTP 详情和媒体返回。过滤测试覆盖标题层级/HTML 包装、技术文档保留与媒体一致性。
 
 浏览器回归可启动隔离数据夹具：
 
@@ -89,7 +89,7 @@ API_BASE_URL=http://127.0.0.1:18080 ../node_modules/.bin/next start --hostname 1
 
 ## 分层阅读入口
 
-`handler.go` 适配详情与媒体 HTTP；`service.go` 组织查询，`sync_service.go` 处理同步、初始化和重渲染用例，`scheduler.go` 决定启动及周期执行时机。`interfaces.go` 定义存储、项目读取与 GitHub 能力，`model.go` 与 `errors.go` 定义业务结果和错误。`repository.go` 负责 GORM、事务、存储锁和行转换，Service 不接触 GORM 或连接池。
+`handler.go` 适配详情与媒体 HTTP；`service.go` 组织查询，`sync_service.go` 处理同步、初始化和重渲染用例，`../projecttasks/scheduler.go` 统一决定启动及周期执行时机。`interfaces.go` 定义存储、项目读取与 GitHub 能力，`model.go` 与 `errors.go` 定义业务结果和错误。`repository.go` 负责 GORM、事务、存储锁和行转换，Service 不接触 GORM 或连接池。
 
 统一格式见 [后端架构规范](../../../docs/backend-architecture.md)。
 

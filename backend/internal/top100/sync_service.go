@@ -17,9 +17,7 @@ func (s *Top100Service) Sync(ctx context.Context, force bool) (syncErr error) {
 	defer func() {
 		var limited *github.RateLimitError
 		if errors.As(syncErr, &limited) {
-			pauseCtx, done := context.WithTimeout(context.WithoutCancel(ctx), time.Second)
-			defer done()
-			syncErr = errors.Join(syncErr, s.store.PauseSync(pauseCtx, limited.RetryAt))
+			s.pause.Extend(limited.RetryAt)
 		}
 	}()
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
@@ -39,10 +37,7 @@ func (s *Top100Service) Sync(ctx context.Context, force bool) (syncErr error) {
 	if !force && err == nil && s.now().Sub(previous.FetchedAt) < top100Interval {
 		return nil
 	}
-	paused, err := s.store.SyncPausedUntil(ctx)
-	if err != nil {
-		return err
-	}
+	paused := s.pause.Until()
 	if paused.After(s.now()) {
 		return &github.RateLimitError{RetryAt: paused}
 	}
@@ -99,6 +94,9 @@ func (s *Top100Service) Sync(ctx context.Context, force bool) (syncErr error) {
 			timer.Stop()
 			return ctx.Err()
 		case <-timer.C:
+		}
+		if paused := s.pause.Until(); paused.After(s.now()) {
+			return &github.RateLimitError{RetryAt: paused}
 		}
 		repo, err := s.github.GetRepository(ctx, candidate.FullName)
 		if err != nil {

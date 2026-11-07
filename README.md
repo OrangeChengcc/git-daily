@@ -159,7 +159,7 @@ go run ./cmd/import-projects -limit 1000 -checkpoint .local/import-high-stars-ne
 
 同步失败时只更新失败状态与尝试时间，保留上次成功的元数据。Redis 故障时查询回退 PostgreSQL。项目缓存使用版本化 key 避免并发请求回填已失效的数据，失效失败时由 TTL 限制旧数据存活时间。多实例同步通过 PostgreSQL advisory lock 互斥。
 
-资料同步批次上限为 10 分钟，优先首次获取，再按到期时间处理；失败自动退避。明确 GitHub 限流时持久化恢复时间并暂停后台 API 同步，不批量标记其他项目失败；已知仓库按 GitHub 数字 ID 获取，改名后保留应用 id。批量导入命令的运行上限为 90 分钟。
+资料同步批次上限为 10 分钟，优先首次获取，再按到期时间处理；失败自动退避。明确 GitHub 限流时在进程内共享暂停后台 API 同步，不批量标记其他项目失败；已知仓库按 GitHub 数字 ID 获取，改名后保留应用 id。批量导入命令的运行上限为 90 分钟。
 
 项目查询与 GitHub 元数据同步分开执行，收藏同步单独读取用户授权的 GitHub Star 列表。前端保留本地搜索、图标、配色和主题；收藏使用稳定项目标识，按 GitHub starred_at 排序，写回由独立 Star 服务处理。
 
@@ -204,7 +204,7 @@ docker build -f deploy/backend.Dockerfile -t gitdaily-api backend
 
 ## GitHub 字段存储
 
-目前保存 23 个选定的顶层 GitHub 字段，并提取 owner.login、owner.avatar_url 和许可证标识/名称到三个独立列，完整映射及列顺序见 [字段约定](docs/database-fields.md)。不保存原始 JSON 或完整嵌套对象。github_name 用于展示名称；中文短介绍保存在 project_enrichments.description，GitHub 原始简介保存在 projects.github_description。00024 已移除应用标签，GitHub topics 保留原样。简介生成只使用项目名称、GitHub 原始简介和 topics，不读取 README；后台配置 DeepSeek 后按批处理空简介，已有简介不会覆盖。详见 [项目补充内容](docs/project-enrichments.md)。
+目前保存 23 个选定的顶层 GitHub 字段，并提取 owner.login、owner.avatar_url 和许可证标识/名称到三个独立列，完整映射及列顺序见 [字段约定](docs/database-fields.md)。不保存原始 JSON 或完整嵌套对象。github_name 用于展示名称；中文短介绍保存在 projects.description，GitHub 原始简介保存在 projects.github_description。00024 已移除应用标签，GitHub topics 保留原样。简介生成只使用项目名称、GitHub 原始简介和 topics，不读取 README；后台配置 DeepSeek 后按批处理空简介，已有简介不会覆盖。详见 [项目补充内容](docs/project-enrichments.md)。
 
 字段筛选记录在迁移 `00002_selected_github_fields.sql`，作者与许可证的恢复记录在 `00003_restore_owner_and_license.sql`。已有数据库运行 `make db-migrate` 后执行 `make sync`；Go 与前端应同步更新。前端展示作者头像、许可证和订阅人数，头像失败时回退本地图标。
 
@@ -219,3 +219,5 @@ docker build -f deploy/backend.Dockerfile -t gitdaily-api backend
 
 
 全站 Star 前 3000 项可执行 `cd backend && go run ./cmd/import-projects -limit 3000 -query 'is:public fork:true' -skip-existing -checkpoint .local/import-top3000`。程序自动按 Star 区间拆分 GitHub 搜索上限，使用数字 ID 去重，已有完整项目跳过，保留原有业务数据；详见 [导入说明](backend/internal/projects/README.md)。
+
+项目资料、README、简介、搜索的同步生成已统一到 `project_tasks`，共用状态、租约、重试和调度入口。使用 `make project-tasks ARGS="--project owner/repo list"` 查看，触发点、字段和升级步骤见 [项目统一任务](docs/project-tasks.md)。

@@ -1,0 +1,133 @@
+package projecttasks
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"time"
+
+	"gorm.io/gorm"
+)
+
+type Repository struct{ db *gorm.DB }
+
+func NewRepository(db *gorm.DB) *Repository { return &Repository{db: db} }
+
+func (r *Repository) Claim(ctx context.Context, kind Kind, at time.Time, limit int32, initialOnly bool) ([]Claim, error) {
+	if !ValidKind(kind) || limit < 1 {
+		return nil, fmt.Errorf("invalid project task claim")
+	}
+	// Leases outlive the longest batch deadline (README: 30 minutes). A graceful
+	// stop releases unused leases immediately; crashes are recovered at expiry.
+	const q = `WITH due AS (
+ SELECT t.project_id FROM project_tasks t JOIN projects p ON p.id=t.project_id
+ WHERE t.task_type=? AND ((t.status <> 'processing' AND t.next_run_at <= ?)
+ OR (t.status='processing' AND t.lease_until <= now()))
+ AND (NOT ? OR (t.last_succeeded_at IS NULL AND t.failure_count=0))
+ AND (t.task_type <> 'description' OR (p.synced_at IS NOT NULL AND btrim(p.description)=''))
+ AND (t.task_type <> 'search' OR (NOT p.archived AND NOT p.disabled))
+ ORDER BY (t.last_attempted_at IS NULL AND t.failure_count=0) DESC,t.next_run_at NULLS LAST,t.project_id
+ FOR UPDATE OF t SKIP LOCKED LIMIT ?
+ ) UPDATE project_tasks t SET status='processing', next_run_at=NULL,
+ lease_until=now()+interval '35 minutes', claim_token=t.claim_token+1,
+ claimed_seq=t.requested_seq,last_attempted_at=now(),updated_at=now()
+ FROM due WHERE t.project_id=due.project_id AND t.task_type=?
+ RETURNING t.project_id,t.task_type,t.claim_token,t.claimed_seq,t.failure_count`
+	var rows []claimRow
+	if err := r.db.WithContext(ctx).Raw(q, kind, at, initialOnly, limit, kind).Scan(&rows).Error; err != nil {
+		return nil, err
+	}
+	out := make([]Claim, len(rows))
+	for i, v := range rows {
+		out[i] = Claim{v.ProjectID, Kind(v.TaskType), v.ClaimToken, v.ClaimedSeq, v.FailureCount}
+	}
+	return out, nil
+}
+
+// Lock must run in the same transaction as publishing the business result.
+func (r *Repository) Lock(ctx context.Context, c Claim) (bool, error) {
+	var row claimRow
+	result := r.db.WithContext(ctx).Raw(`SELECT project_id FROM project_tasks
+ WHERE project_id=? AND task_type=? AND status='processing' AND claim_token=?
+ AND lease_until>now() FOR UPDATE`, c.ProjectID, c.Kind, c.Token).Scan(&row)
+	return result.RowsAffected > 0, result.Error
+}
+
+func (r *Repository) Complete(ctx context.Context, c Claim, out Completion) error {
+	if out.CheckedAt.IsZero() {
+		out.CheckedAt = time.Now()
+	}
+	if out.Status == "" {
+		out.Status = "ready"
+	}
+	// A newer request survives completion. This also protects against content
+	// changes that arrived while an upstream API request was in flight.
+	return r.db.WithContext(ctx).Exec(`UPDATE project_tasks SET
+ status=CASE WHEN requested_seq>claimed_seq THEN 'pending' ELSE ? END,
+ next_run_at=CASE WHEN requested_seq>claimed_seq THEN COALESCE(next_run_at,now()) ELSE ? END,
+ last_attempted_at=?,last_succeeded_at=?,failure_count=0,last_error=NULL,last_result=?,lease_until=NULL,updated_at=now()
+ WHERE project_id=? AND task_type=? AND status='processing' AND claim_token=? AND lease_until>now()`,
+		out.Status, out.NextRunAt, out.CheckedAt, out.CheckedAt, out.Result, c.ProjectID, c.Kind, c.Token).Error
+}
+
+// CompleteExternal records full metadata obtained by an import/Trending path.
+// Callers already hold the Catalog metadata lock. Invalidate any prior lease.
+func (r *Repository) CompleteExternal(ctx context.Context, id string, kind Kind, checked time.Time, next time.Time) error {
+	return r.db.WithContext(ctx).Exec(`UPDATE project_tasks SET status='ready',next_run_at=?,
+ last_attempted_at=?,last_succeeded_at=?,failure_count=0,last_error=NULL,
+ last_result='ready',lease_until=NULL,claim_token=claim_token+1,updated_at=now()
+ WHERE project_id=? AND task_type=?`, next, checked, checked, id, kind).Error
+}
+
+func (r *Repository) Fail(ctx context.Context, c Claim, next time.Time, reason string) error {
+	message := []rune(reason)
+	if len(message) > 1000 {
+		message = message[:1000]
+	}
+	return r.db.WithContext(ctx).Exec(`UPDATE project_tasks SET
+ status=CASE WHEN requested_seq>claimed_seq THEN 'pending' ELSE 'failed' END,
+ next_run_at=CASE WHEN requested_seq>claimed_seq THEN LEAST(COALESCE(next_run_at,now()),?) ELSE ? END,
+ failure_count=failure_count+1,last_error=?,lease_until=NULL,updated_at=now()
+ WHERE project_id=? AND task_type=? AND status='processing' AND claim_token=? AND lease_until>now()`, next, next, string(message), c.ProjectID, c.Kind, c.Token).Error
+}
+
+func (r *Repository) Release(ctx context.Context, claims []Claim) error {
+	var errs []error
+	for _, c := range claims {
+		err := r.db.WithContext(ctx).Exec(`UPDATE project_tasks SET status='pending',next_run_at=COALESCE(next_run_at,now()),
+ lease_until=NULL,updated_at=now() WHERE project_id=? AND task_type=? AND status='processing' AND claim_token=?`, c.ProjectID, c.Kind, c.Token).Error
+		if err != nil {
+			errs = append(errs, err)
+		}
+	}
+	return errors.Join(errs...)
+}
+
+func (r *Repository) Request(ctx context.Context, id string, kind Kind) error {
+	if !ValidKind(kind) {
+		return fmt.Errorf("unknown project task type %q", kind)
+	}
+	return r.db.WithContext(ctx).Exec(`SELECT request_project_task(?, ?, now())`, id, kind).Error
+}
+
+func (r *Repository) List(ctx context.Context, id string) ([]Task, error) {
+	var rows []taskRow
+	q := r.db.WithContext(ctx).Table("project_tasks").Order("project_id, task_type")
+	if id != "" {
+		q = q.Where("project_id=?", id)
+	}
+	if err := q.Find(&rows).Error; err != nil {
+		return nil, err
+	}
+	out := make([]Task, len(rows))
+	for i, v := range rows {
+		out[i] = Task{v.ProjectID, Kind(v.TaskType), v.Status, v.NextRunAt, v.LastAttemptedAt, v.LastSucceededAt, v.FailureCount, v.LastError, v.LastResult, v.LeaseUntil}
+	}
+	return out, nil
+}
+
+func (r *Repository) IsCurrent(ctx context.Context, c Claim) (bool, error) {
+	var current bool
+	err := r.db.WithContext(ctx).Raw("SELECT requested_seq=? FROM project_tasks WHERE project_id=? AND task_type=?", c.RequestedSeq, c.ProjectID, c.Kind).Row().Scan(&current)
+	return current, err
+}

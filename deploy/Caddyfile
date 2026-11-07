@@ -1,0 +1,19 @@
+# Replace this hostname with the public DNS name of the GitDaily site.
+# Caddy obtains and renews the HTTPS certificate automatically when the DNS
+# record points to this server and ports 80/443 are reachable from the internet.
+gitdaily.example.com {
+	encode zstd gzip
+
+	# Browser API calls stay on the public origin, while Go remains private on
+	# loopback. This also keeps the OAuth callback and session cookie same-origin.
+	@backend path /api/* /healthz /readyz
+	handle @backend {
+		reverse_proxy 127.0.0.1:8080
+	}
+
+	# All non-API requests are handled by the Next.js production server.
+	handle {
+		reverse_proxy 127.0.0.1:8766
+	}
+
+}

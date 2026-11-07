@@ -2,7 +2,6 @@ package trending
 
 import (
 	"context"
-	"time"
 
 	"gitdaily/api/internal/github"
 	"gitdaily/api/internal/platform/postgres"
@@ -28,10 +27,6 @@ func (r *Repository) TryTrendingSyncLock(ctx context.Context) (func(), bool, err
 	return postgres.TrySessionLock(ctx, r.database, 714203503)
 }
 
-func (r *Repository) SyncPausedUntil(ctx context.Context) (time.Time, error) {
-	return r.catalog.SyncPausedUntil(ctx)
-}
-
 func (r *Repository) TrySyncLock(ctx context.Context) (func(), bool, error) {
 	return r.catalog.TrySyncLock(ctx)
 }
@@ -46,10 +41,6 @@ func (r *Repository) ImportRepositoryIfChanged(ctx context.Context, repo github.
 
 func (r *Repository) TrendingProject(ctx context.Context, id int64) (projects.Project, error) {
 	return r.catalog.GetProjectByGitHubID(ctx, id)
-}
-
-func (r *Repository) PauseSync(ctx context.Context, until time.Time) error {
-	return r.catalog.PauseSync(ctx, until)
 }
 
 var _ OfficialStore = (*Repository)(nil)

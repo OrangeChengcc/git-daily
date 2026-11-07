@@ -2,13 +2,16 @@ package app
 
 import (
 	"context"
+	"errors"
 	"sync"
+	"time"
 
 	"gitdaily/api/internal/config"
 	projectdaily "gitdaily/api/internal/daily"
 	"gitdaily/api/internal/description"
 	"gitdaily/api/internal/favorites"
 	"gitdaily/api/internal/projects"
+	"gitdaily/api/internal/projecttasks"
 	"gitdaily/api/internal/readme"
 	"gitdaily/api/internal/search"
 	projecttop100 "gitdaily/api/internal/top100"
@@ -28,25 +31,24 @@ func startJobs(ctx context.Context, cfg config.Config, service *projects.Service
 		}()
 	}
 	initialTrendingDone := make(chan struct{})
-	start(func() {
-		select {
-		case <-workerCtx.Done():
-			return
-		case <-initialTrendingDone:
-		}
-		service.RunScheduler(workerCtx, cfg.ProjectPollInterval)
-	})
 	start(func() { official.RunScheduler(workerCtx, initialTrendingDone) })
 	start(func() { favoriteSync.RunScheduler(workerCtx, cfg.SyncInterval) })
-	start(func() { readmeService.RunScheduler(workerCtx, cfg.ReadmePollInterval) })
 	start(func() { top100.RunScheduler(workerCtx) })
 	start(func() { daily.RunDailyScheduler(workerCtx) })
+	lanes := []projecttasks.Lane{
+		{Kind: projecttasks.Metadata, Interval: cfg.ProjectPollInterval, Timeout: 10 * time.Minute, StartAfter: initialTrendingDone, Run: func(ctx context.Context) (int, error) { return 0, service.Sync(ctx) }},
+		{Kind: projecttasks.Readme, Interval: cfg.ReadmePollInterval, Timeout: 30 * time.Minute, Run: func(ctx context.Context) (int, error) {
+			renderErr := readmeService.RenderReadmes(ctx)
+			return 0, errors.Join(renderErr, readmeService.SyncReadmes(ctx))
+		}},
+	}
 	if cfg.DescriptionAPIKey != "" {
-		start(func() { descriptionService.RunScheduler(workerCtx, cfg.DescriptionPollInterval) })
+		lanes = append(lanes, projecttasks.Lane{Kind: projecttasks.Description, Interval: cfg.DescriptionPollInterval, Timeout: 2 * time.Minute, Drain: true, Run: descriptionService.ProcessBatch})
 	}
 	if cfg.EmbeddingAPIKey != "" {
-		start(func() { searchService.RunScheduler(workerCtx) })
+		lanes = append(lanes, projecttasks.Lane{Kind: projecttasks.Search, Interval: time.Minute, Timeout: 5 * time.Minute, Drain: true, Prepare: searchService.Refresh, Run: searchService.ProcessBatch})
 	}
+	start(func() { projecttasks.RunScheduler(workerCtx, lanes) })
 	return func() {
 		stopWorker()
 		workers.Wait()

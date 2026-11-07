@@ -2,6 +2,7 @@ package search
 
 import (
 	"gitdaily/api/internal/projects"
+	"gitdaily/api/internal/projecttasks"
 )
 
 type Hit struct {
@@ -38,7 +39,7 @@ type DocumentVersion struct {
 }
 
 type IndexJob struct {
-	ID              int64
+	Claim           projecttasks.Claim
 	ProjectID       string
 	SearchText      string
 	ContentHash     string

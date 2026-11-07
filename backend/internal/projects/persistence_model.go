@@ -82,29 +82,7 @@ type projectCatalogRow struct {
 	Description       string             `gorm:"column:description"`
 }
 
-func (projectCatalogRow) TableName() string { return "project_catalog" }
-
-type projectSyncStateRow struct {
-	ProjectID       string             `gorm:"column:project_id;primaryKey"`
-	NextCheckAt     pgtype.Timestamptz `gorm:"column:next_check_at;type:timestamptz"`
-	LastCheckedAt   pgtype.Timestamptz `gorm:"column:last_checked_at;type:timestamptz"`
-	LastAttemptedAt pgtype.Timestamptz `gorm:"column:last_attempted_at;type:timestamptz"`
-	FailureCount    int32              `gorm:"column:failure_count"`
-}
-
-func (projectSyncStateRow) TableName() string { return "project_sync_state" }
-
-type completeProjectCheckParams struct {
-	CheckedAt   pgtype.Timestamptz
-	NextCheckAt pgtype.Timestamptz
-	ProjectID   string
-}
-
-type failProjectCheckParams struct {
-	CheckedAt   pgtype.Timestamptz
-	NextCheckAt pgtype.Timestamptz
-	ProjectID   string
-}
+func (projectCatalogRow) TableName() string { return "projects" }
 
 type findProjectForImportParams struct {
 	GithubID       int64

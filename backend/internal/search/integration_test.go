@@ -89,9 +89,13 @@ func TestHybridSearchPostgres(t *testing.T) {
 		}
 	}
 	must(s.Refresh(ctx))
+	_, err = pool.Exec(ctx, "UPDATE project_tasks SET next_run_at=now() WHERE task_type='search' AND status<>'processing' AND next_run_at IS NOT NULL")
+	must(err)
 	must(s.Refresh(ctx))
+	_, err = pool.Exec(ctx, "UPDATE project_tasks SET next_run_at=now() WHERE task_type='search' AND status<>'processing' AND next_run_at IS NOT NULL")
+	must(err)
 	var count int
-	must(pool.QueryRow(ctx, "SELECT count(*) FROM project_search_index_jobs").Scan(&count))
+	must(pool.QueryRow(ctx, "SELECT count(*) FROM project_tasks WHERE task_type='search'").Scan(&count))
 	if count != 2 {
 		t.Fatal("duplicate tasks", count)
 	}
@@ -101,8 +105,10 @@ func TestHybridSearchPostgres(t *testing.T) {
 		t.Fatal("jobs not claimed")
 	}
 	must(s.Refresh(ctx))
+	_, err = pool.Exec(ctx, "UPDATE project_tasks SET next_run_at=now() WHERE task_type='search' AND status<>'processing' AND next_run_at IS NOT NULL")
+	must(err)
 	var state string
-	must(pool.QueryRow(ctx, "SELECT status FROM project_search_index_jobs WHERE id=$1", jobs[0].ID).Scan(&state))
+	must(pool.QueryRow(ctx, "SELECT status FROM project_tasks WHERE task_type='search' AND project_id=$1", jobs[0].ProjectID).Scan(&state))
 	if state != "processing" {
 		t.Fatal("refresh reset an active lease")
 	}
@@ -134,6 +140,8 @@ func TestHybridSearchPostgres(t *testing.T) {
 	mustExec := func(query string, args ...any) { t.Helper(); _, err := pool.Exec(ctx, query, args...); must(err) }
 	mustExec("UPDATE projects SET github_description='Browser new features' WHERE id='microsoft/playwright'")
 	must(s.Refresh(ctx))
+	_, err = pool.Exec(ctx, "UPDATE project_tasks SET next_run_at=now() WHERE task_type='search' AND status<>'processing' AND next_run_at IS NOT NULL")
+	must(err)
 	jobs, err = s.store.Claim(ctx, embed.Model(), Pipeline, 2)
 	must(err)
 	if len(jobs) != 1 {
@@ -148,16 +156,18 @@ func TestHybridSearchPostgres(t *testing.T) {
 		t.Fatal("obsolete embedding replaced good index")
 	}
 	must(s.Refresh(ctx))
+	_, err = pool.Exec(ctx, "UPDATE project_tasks SET next_run_at=now() WHERE task_type='search' AND status<>'processing' AND next_run_at IS NOT NULL")
+	must(err)
 	jobs, err = s.store.Claim(ctx, embed.Model(), Pipeline, 2)
 	must(err)
 	if len(jobs) != 1 {
 		t.Fatal("missing latest job")
 	}
 	old := jobs[0]
-	mustExec("UPDATE project_search_index_jobs SET locked_at=now()-interval '6 minutes' WHERE id=$1", old.ID)
+	mustExec("UPDATE project_tasks SET lease_until=now()-interval '1 second' WHERE task_type='search' AND project_id=$1", old.ProjectID)
 	jobs, err = s.store.Claim(ctx, embed.Model(), Pipeline, 2)
 	must(err)
-	if len(jobs) != 1 || jobs[0].Attempts != old.Attempts+1 {
+	if len(jobs) != 1 || jobs[0].Claim.Token != old.Claim.Token+1 {
 		t.Fatal("stale lease not recovered")
 	}
 	must(s.publish(ctx, old, testVector(1)))

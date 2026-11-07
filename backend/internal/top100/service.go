@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"gitdaily/api/internal/github"
 	"time"
 )
 
@@ -15,6 +16,7 @@ const (
 )
 
 type Top100Service struct {
+	pause           github.SyncPause
 	store           Store
 	boards          BoardStore
 	github          Client
@@ -24,7 +26,7 @@ type Top100Service struct {
 }
 
 func NewTop100Service(store Store, client Client, boards BoardStore, cache ProjectCache) *Top100Service {
-	return &Top100Service{store: store, github: client, boards: boards, cache: cache, now: time.Now, requestInterval: 300 * time.Millisecond}
+	return &Top100Service{pause: &github.Pause{}, store: store, github: client, boards: boards, cache: cache, now: time.Now, requestInterval: 300 * time.Millisecond}
 }
 
 // Reads never access GitHub or recalculate ranks from the project pool.
@@ -66,4 +68,11 @@ func (s *Top100Service) List(ctx context.Context, page int) (Top100Result, error
 		result.Projects = append(result.Projects, Top100Project{Project: project, Rank: start + index + 1})
 	}
 	return result, nil
+}
+
+// UsePause configures the shared pause before starting background workers.
+func (s *Top100Service) UsePause(pause github.SyncPause) {
+	if pause != nil {
+		s.pause = pause
+	}
 }

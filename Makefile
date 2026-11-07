@@ -1,4 +1,4 @@
-.PHONY: dev dev-frontend dev-backend dev-web dev-api build build-frontend build-backend build-web build-api check deps-up deps-down deps-status docker-deps-up docker-deps-down db-init db-migrate db-seed sync sync-trending sync-top100 generate-daily generate-descriptions render-readmes sync-readmes initialize-readmes import-projects generate generate-api
+.PHONY: dev dev-frontend dev-backend dev-web dev-api build build-frontend build-backend build-web build-api check deps-up deps-down deps-status docker-deps-up docker-deps-down db-init db-migrate db-seed sync sync-trending sync-top100 generate-daily generate-descriptions render-readmes sync-readmes initialize-readmes import-projects generate generate-api project-tasks
 
 dev: dev-frontend
 
@@ -89,3 +89,7 @@ generate-api:
 .PHONY: index-search
 index-search:
 	cd backend && go run ./cmd/index-search
+
+.PHONY: project-tasks
+project-tasks:
+	cd backend && go run ./cmd/project-tasks $(ARGS)

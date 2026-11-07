@@ -37,11 +37,11 @@
 
 ## 项目自身字段
 
-projects 保留应用 id、synced_at、sync_attempted_at 和 sync_failed，共 4 个身份或同步状态字段；加上 26 个 GitHub 来源字段，共 30 列。00015 将中文短介绍移至 project_enrichments.description；00024 删除应用标签表和关联。
+projects 保留应用 id、synced_at、sync_attempted_at 和 sync_failed，共 4 个身份或同步状态字段；加上 26 个 GitHub 来源字段及站内 description，共 31 列。00015 曾拆出简介，00031 合并回 projects.description 并删除 enrichment 表；00024 删除应用标签表和关联。
 
 00004 已删除 name、fallback_language、position。github_name 同时作为展示名称；尚未获取名称时，前端从 github_full_name 或 id 提取仓库名。language 为空时接口显示“未指定语言”。项目按 stars 降序排列，空值最后，同分按 id 升序。
 
-project_enrichments.description 保存中文短介绍及其单项目生成任务状态；projects.github_description 保存仓库作者的原始简介。GitHub 同步不更新已有应用简介。简介生成只使用项目名称、GitHub 原始简介和 topics，不读取 README；生成器只填充空简介，任务失败按退避时间重试，不保存模型版本或生成历史。
+projects.description 保存中文短介绍；生成调度自 00030 起存于 project_tasks；projects.github_description 保存仓库作者的原始简介。GitHub 同步不更新已有应用简介。简介生成只使用项目名称、GitHub 原始简介和 topics，不读取 README；生成器只填充空简介，任务失败按退避时间重试，不保存模型版本或生成历史。
 
 应用 id 保持稳定，以兼容浏览器已有收藏；github_id 保存 GitHub 数字身份，github_full_name 保存接口返回的当前仓库路径。前端使用 html_url 构造仓库链接，通过 owner.login 展示作者，并在缺失时回退到 fullName 路径。作者头像仅允许 GitHub 头像域名的 HTTPS URL，加载失败时回退本地图标。
 
@@ -61,7 +61,7 @@ Star History 及其增长统计已由迁移 00029 移除。当前 Trending 页�
 
 当前 Redis 项目缓存为 gitdaily:projects:v6:，避免命中仍包含旧 name 和旧排序的响应。不清空共享 Redis 中其他应用的数据。
 
-## 当前物理列顺序（00015）
+## 当前物理列顺序（00031）
 
 以下各组从上到下、组内从左到右排列；数据库管理工具刷新表结构后即可看到实际顺序。
 
@@ -75,6 +75,7 @@ Star History 及其增长统计已由迁移 00029 移除。当前 Trending 页�
 | 链接 | html_url、homepage、clone_url、ssh_url |
 | GitHub 时间 | github_created_at、github_updated_at、pushed_at |
 | 本地同步状态 | synced_at、sync_attempted_at、sync_failed |
+| 站内内容 | description（NOT NULL，默认空字符串） |
 
 00004 在 goose 事务中锁表、复制保留字段并替换表，恢复主键、GitHub ID 唯一约束、分类外键、检查约束及分类索引。github_name 已有值时优先保留，仅在其为空或空字符串时承接旧 name。已有 id、分类、中文简介及其他保留字段保持不变。
 
@@ -123,3 +124,9 @@ Star History 及其增长统计已由迁移 00029 移除。当前 Trending 页�
 - 1000 条记录均已逐项核对全部 26 个 GitHub 字段与获取详情一致，包含订阅人数、作者、许可证、HTTPS/SSH 克隆地址。无重复 GitHub ID，所有项目均有成功同步时间。
 - API 返回 1000 条、unavailable=false，前端渲染 1000 个项目，排序与原有显示调整保持正常。
 - 备份位于 backend/.local/backups/gitdaily-before-high-stars-import-20261031-210009.dump；检查点与结果位于 backend/.local/import-high-stars，summary.json 和 verification.json 保存本次统计及核验结果，均不提交到 Git。
+
+## 项目统一调度（00030）
+
+`project_tasks` 以 `(project_id, task_type)` 为主键，统一 metadata、readme、description、search 四类任务。原资料、README 状态表与搜索任务表删除，enrichment 只保留 project_id、description、created_at、updated_at。完整字段及触发规则见 [项目统一任务](project-tasks.md)。业务内容、HTML、媒体和向量继续独立保存。
+
+00031 将简介字段合并回 projects，简介独立创建/更新时间移除，任务仍使用 project_tasks；详见 [简介存储及回退限制](project-enrichments.md)。

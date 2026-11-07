@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"gitdaily/api/internal/github"
+	"gitdaily/api/internal/projecttasks"
 	"gitdaily/api/internal/testutil"
 
 	"github.com/jackc/pgx/v5/pgtype"
@@ -17,7 +18,6 @@ import (
 type fakeStore struct {
 	rows       []projectCatalogRow
 	candidates []listProjectSyncCandidatesRow
-	paused     time.Time
 	err        error
 	locked     bool
 	saves      int
@@ -62,18 +62,15 @@ func (s *fakeStore) ListSyncCandidates(ctx context.Context, due time.Time, size 
 	return items, err
 }
 
-func (s *fakeStore) SaveChecked(context.Context, string, github.Repository, time.Time, time.Time) (bool, error) {
+func (s *fakeStore) SaveClaimed(context.Context, SyncCandidate, github.Repository, time.Time, time.Time) (bool, error) {
 	s.saves++
 	return true, nil
 }
 
-func (s *fakeStore) RecordSyncFailure(context.Context, string, time.Time, time.Time) (bool, error) {
+func (s *fakeStore) FailClaimed(context.Context, SyncCandidate, time.Time, time.Time, string) (bool, error) {
 	s.failures++
 	return true, nil
 }
-
-func (s *fakeStore) SyncPausedUntil(context.Context) (time.Time, error) { return s.paused, nil }
-func (s *fakeStore) PauseSync(_ context.Context, until time.Time) error { s.paused = until; return nil }
 
 type fakeGitHub struct {
 	err   error
@@ -248,3 +245,5 @@ func TestLicenseLabel(t *testing.T) {
 		})
 	}
 }
+
+func (s *fakeStore) Release(context.Context, []projecttasks.Claim) error { return nil }

@@ -2,7 +2,6 @@ package top100
 
 import (
 	"context"
-	"time"
 
 	"gitdaily/api/internal/github"
 	"gitdaily/api/internal/platform/postgres"
@@ -42,14 +41,6 @@ func (r *Repository) TryTop100SyncLock(ctx context.Context) (func(), bool, error
 
 func (r *Repository) TrySyncLock(ctx context.Context) (func(), bool, error) {
 	return r.catalog.TrySyncLock(ctx)
-}
-
-func (r *Repository) SyncPausedUntil(ctx context.Context) (time.Time, error) {
-	return r.catalog.SyncPausedUntil(ctx)
-}
-
-func (r *Repository) PauseSync(ctx context.Context, until time.Time) error {
-	return r.catalog.PauseSync(ctx, until)
 }
 
 var _ Store = (*Repository)(nil)

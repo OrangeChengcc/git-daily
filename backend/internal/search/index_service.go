@@ -3,6 +3,7 @@ package search
 import (
 	"context"
 	"fmt"
+	"gitdaily/api/internal/projecttasks"
 	"log/slog"
 	"time"
 )
@@ -39,6 +40,17 @@ func (s *Service) ProcessBatch(ctx context.Context) (int, error) {
 	if err != nil || len(jobs) == 0 {
 		return 0, err
 	}
+	claims := make([]projecttasks.Claim, len(jobs))
+	for i, j := range jobs {
+		claims[i] = j.Claim
+	}
+	defer func() {
+		releaseCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer cancel()
+		if err := s.store.Release(releaseCtx, claims); err != nil {
+			slog.Warn("release search tasks failed", "error", err)
+		}
+	}()
 	inputs := make([]string, len(jobs))
 	for i, j := range jobs {
 		inputs[i] = j.SearchText
@@ -46,12 +58,19 @@ func (s *Service) ProcessBatch(ctx context.Context) (int, error) {
 	vectors, embedErr := s.embed.Embed(ctx, inputs)
 	if embedErr != nil {
 		for _, j := range jobs {
-			delay := time.Duration(1<<min(int(j.Attempts), 8)) * time.Minute
+			delay := projecttasks.RetryDelay(projecttasks.Search, j.Attempts)
 			if err := s.store.Fail(ctx, j, delay, embedErr.Error()); err != nil {
 				return 0, err
 			}
 		}
 		return 0, embedErr
+	}
+	if len(vectors) != len(jobs) {
+		err := fmt.Errorf("embedding result count mismatch")
+		for _, j := range jobs {
+			_ = s.store.Fail(ctx, j, time.Minute, err.Error())
+		}
+		return 0, err
 	}
 	for i, j := range jobs {
 		if err := s.publish(ctx, j, vectors[i]); err != nil {

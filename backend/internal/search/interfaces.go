@@ -5,9 +5,11 @@ import (
 	"time"
 
 	"gitdaily/api/internal/projects"
+	"gitdaily/api/internal/projecttasks"
 )
 
 type Store interface {
+	Release(context.Context, []projecttasks.Claim) error
 	Keywords(context.Context, string) ([]KeywordCandidate, error)
 	CountDocuments(context.Context, string, string) (int64, error)
 	Vectors(context.Context, []float32, string, string) ([]VectorCandidate, error)

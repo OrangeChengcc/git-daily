@@ -5,15 +5,15 @@ import (
 	"time"
 
 	"gitdaily/api/internal/github"
+	"gitdaily/api/internal/projecttasks"
 )
 
 type Store interface {
 	ListProjects(context.Context) ([]ProjectRecord, error)
 	ListSyncCandidates(context.Context, time.Time, int32) ([]SyncCandidate, error)
-	SaveChecked(context.Context, string, github.Repository, time.Time, time.Time) (bool, error)
-	RecordSyncFailure(context.Context, string, time.Time, time.Time) (bool, error)
-	SyncPausedUntil(context.Context) (time.Time, error)
-	PauseSync(context.Context, time.Time) error
+	SaveClaimed(context.Context, SyncCandidate, github.Repository, time.Time, time.Time) (bool, error)
+	FailClaimed(context.Context, SyncCandidate, time.Time, time.Time, string) (bool, error)
+	Release(context.Context, []projecttasks.Claim) error
 	TrySyncLock(context.Context) (func(), bool, error)
 }
 

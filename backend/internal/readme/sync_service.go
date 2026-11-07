@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"gitdaily/api/internal/github"
+	"gitdaily/api/internal/projecttasks"
 )
 
 // RenderReadmes backfills existing snapshots and rebuilds outdated renderer
@@ -67,15 +68,12 @@ func (s *Service) syncBatch(ctx context.Context, initialOnly bool) (int, error) 
 	}
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Minute)
 	defer cancel()
-	release, acquired, err := s.store.TryLock(ctx, 714203504)
+	release, acquired, err := s.store.TryLock(ctx, 714203506)
 	if err != nil || !acquired {
 		return 0, err
 	}
 	defer release()
-	pausedUntil, err := s.store.SyncPausedUntil(ctx)
-	if err != nil {
-		return 0, err
-	}
+	pausedUntil := s.pause.Until()
 	if !pausedUntil.IsZero() && pausedUntil.After(s.now()) {
 		slog.Info("README sync paused by GitHub rate limit", "resume_at", pausedUntil)
 		return 0, nil
@@ -84,6 +82,17 @@ func (s *Service) syncBatch(ctx context.Context, initialOnly bool) (int, error) 
 	if err != nil {
 		return 0, err
 	}
+	claims := make([]projecttasks.Claim, len(candidates))
+	for i, c := range candidates {
+		claims[i] = c.Claim
+	}
+	defer func() {
+		releaseCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer cancel()
+		if err := s.store.Release(releaseCtx, claims); err != nil {
+			slog.Warn("release README tasks failed", "error", err)
+		}
+	}()
 	var failures []error
 	processed := 0
 	pace := time.NewTicker(300 * time.Millisecond)
@@ -97,6 +106,9 @@ func (s *Service) syncBatch(ctx context.Context, initialOnly bool) (int, error) 
 			return processed, ctx.Err()
 		case <-pace.C:
 		}
+		if paused := s.pause.Until(); paused.After(s.now()) {
+			return processed, &github.RateLimitError{RetryAt: paused}
+		}
 		readme, err := s.github.GetREADME(ctx, candidate.Repository)
 		if ctx.Err() != nil {
 			return processed, ctx.Err()
@@ -104,7 +116,7 @@ func (s *Service) syncBatch(ctx context.Context, initialOnly bool) (int, error) 
 		checkedAt := s.now()
 		processed++
 		if errors.Is(err, github.ErrNoREADME) {
-			err = s.store.CompleteCheck(ctx, candidate.ID, "missing", checkedAt, checkedAt.Add(s.checkInterval))
+			err = s.store.CompleteClaim(ctx, candidate, "missing", checkedAt, checkedAt.Add(s.checkInterval))
 			if err != nil {
 				failures = append(failures, err)
 			}
@@ -117,11 +129,11 @@ func (s *Service) syncBatch(ctx context.Context, initialOnly bool) (int, error) 
 				if !resumeAt.After(checkedAt) {
 					resumeAt = checkedAt.Add(time.Minute)
 				}
-				pauseErr := s.store.PauseSync(ctx, resumeAt)
-				return processed, errors.Join(append(failures, err, pauseErr)...)
+				s.pause.Extend(resumeAt)
+				return processed, errors.Join(append(failures, err)...)
 			}
 			failures = append(failures, fmt.Errorf("README fetch failed for %s: %w", candidate.ID, err))
-			if markErr := s.recordFailure(ctx, candidate, checkedAt); markErr != nil {
+			if markErr := s.recordFailure(ctx, candidate, checkedAt, err.Error()); markErr != nil {
 				failures = append(failures, markErr)
 			}
 			continue
@@ -129,9 +141,9 @@ func (s *Service) syncBatch(ctx context.Context, initialOnly bool) (int, error) 
 		hashBytes := sha256.Sum256([]byte(readme.Content))
 		hash := hex.EncodeToString(hashBytes[:])
 		sourceURL := "https://github.com/" + candidate.Repository + "/blob/" + readme.CommitSHA + "/" + readme.Path
-		if err := s.store.SaveChecked(ctx, candidate.ID, sourceURL, readme.CommitSHA, hash, readme.Content, checkedAt, checkedAt.Add(s.checkInterval)); err != nil {
+		if err := s.store.SaveClaimed(ctx, candidate, sourceURL, readme.CommitSHA, hash, readme.Content, checkedAt, checkedAt.Add(s.checkInterval)); err != nil {
 			failures = append(failures, fmt.Errorf("save README for %s: %w", candidate.ID, err))
-			if markErr := s.recordFailure(ctx, candidate, checkedAt); markErr != nil {
+			if markErr := s.recordFailure(ctx, candidate, checkedAt, err.Error()); markErr != nil {
 				failures = append(failures, markErr)
 			}
 		}
@@ -142,10 +154,7 @@ func (s *Service) syncBatch(ctx context.Context, initialOnly bool) (int, error) 
 	return processed, errors.Join(failures...)
 }
 
-func (s *Service) recordFailure(ctx context.Context, candidate SyncCandidate, checkedAt time.Time) error {
-	delay := time.Hour
-	if candidate.FailureCount >= 2 {
-		delay = 6 * time.Hour
-	}
-	return s.store.FailCheck(ctx, candidate.ID, checkedAt.Add(delay))
+func (s *Service) recordFailure(ctx context.Context, candidate SyncCandidate, checkedAt time.Time, reason string) error {
+	delay := projecttasks.RetryDelay(projecttasks.Readme, candidate.FailureCount+1)
+	return s.store.FailClaim(ctx, candidate, checkedAt.Add(delay), reason)
 }

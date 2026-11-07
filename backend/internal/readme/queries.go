@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"errors"
 
-	"github.com/jackc/pgx/v5/pgtype"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
@@ -21,20 +20,8 @@ func rowError(err error) error {
 	return err
 }
 
-func (q *queries) CompleteReadmeCheck(ctx context.Context, arg completeReadmeCheckParams) error {
-	return q.db.WithContext(ctx).Model(&projectReadmeSyncStateRow{}).Where("project_id = ?", arg.ProjectID).Updates(map[string]any{
-		"status": arg.Status, "last_checked_at": arg.CheckedAt, "next_check_at": arg.NextCheckAt, "failure_count": 0,
-	}).Error
-}
-
 func (q *queries) DeleteProjectReadmeMedia(ctx context.Context, projectID string) error {
 	return q.db.WithContext(ctx).Where("project_id = ?", projectID).Delete(&projectReadmeMediumRow{}).Error
-}
-
-func (q *queries) FailReadmeCheck(ctx context.Context, arg failReadmeCheckParams) error {
-	return q.db.WithContext(ctx).Model(&projectReadmeSyncStateRow{}).Where("project_id = ?", arg.ProjectID).Updates(map[string]any{
-		"status": gorm.Expr("CASE WHEN status = 'missing' THEN status ELSE 'failed' END"), "failure_count": gorm.Expr("failure_count + 1"), "next_check_at": arg.NextCheckAt,
-	}).Error
 }
 
 func (q *queries) GetProjectReadme(ctx context.Context, projectID string) (projectReadmeRow, error) {
@@ -50,7 +37,7 @@ LEFT JOIN project_readme_renders rendered
     ON rendered.project_id = r.project_id AND rendered.readme_hash = r.content_hash
     AND rendered.source_url = r.source_url AND rendered.renderer_version = (@p1)
 WHERE r.project_id = (@p2)
-AND NOT EXISTS (SELECT 1 FROM project_readme_sync_state s WHERE s.project_id = r.project_id AND s.status = 'missing')
+AND NOT EXISTS (SELECT 1 FROM project_tasks s WHERE s.project_id = r.project_id AND s.task_type='readme' AND s.last_result = 'missing')
 `
 
 func (q *queries) GetProjectReadmeDetail(ctx context.Context, arg getProjectReadmeDetailParams) (getProjectReadmeDetailRow, error) {
@@ -62,20 +49,15 @@ func (q *queries) GetProjectReadmeDetail(ctx context.Context, arg getProjectRead
 	return row, result.Error
 }
 
-const getReadmeSyncPause = `SELECT paused_until FROM github_api_sync_control WHERE singleton = true
-`
-
-func (q *queries) GetReadmeSyncPause(ctx context.Context) (pgtype.Timestamptz, error) {
-	row := q.db.WithContext(ctx).Raw(getReadmeSyncPause).Row()
-	var paused_until pgtype.Timestamptz
-	err := row.Scan(&paused_until)
-	return paused_until, err
-}
-
 func (q *queries) GetReadmeSyncState(ctx context.Context, projectID string) (projectReadmeSyncStateRow, error) {
 	var row projectReadmeSyncStateRow
-	err := q.db.WithContext(ctx).Where("project_id = ?", projectID).Take(&row).Error
-	return row, rowError(err)
+	result := q.db.WithContext(ctx).Raw(`SELECT CASE WHEN last_result='missing' THEN 'missing'
+ WHEN status='failed' THEN 'failed' WHEN last_succeeded_at IS NOT NULL THEN 'ready' ELSE 'pending' END AS status,next_run_at AS next_check_at,last_succeeded_at AS last_checked_at,failure_count
+ FROM project_tasks WHERE project_id=? AND task_type='readme'`, projectID).Scan(&row)
+	if result.Error == nil && result.RowsAffected == 0 {
+		return row, sql.ErrNoRows
+	}
+	return row, result.Error
 }
 
 func (q *queries) InsertProjectReadmeMedia(ctx context.Context, arg insertProjectReadmeMediaParams) error {
@@ -87,29 +69,13 @@ const listCurrentProjectReadmeMedia = `SELECT m.position, m.kind, m.url, m.alt_t
 FROM project_readme_media m
 JOIN project_readmes r ON r.project_id = m.project_id AND r.content_hash = m.readme_hash
 WHERE m.project_id = (@p1)
-AND NOT EXISTS (SELECT 1 FROM project_readme_sync_state s WHERE s.project_id = m.project_id AND s.status = 'missing')
+AND NOT EXISTS (SELECT 1 FROM project_tasks s WHERE s.project_id = m.project_id AND s.task_type='readme' AND s.last_result = 'missing')
 ORDER BY m.position
 `
 
 func (q *queries) ListCurrentProjectReadmeMedia(ctx context.Context, projectID string) ([]listCurrentProjectReadmeMediaRow, error) {
 	var items []listCurrentProjectReadmeMediaRow
 	result := q.db.WithContext(ctx).Raw(listCurrentProjectReadmeMedia, sql.Named("p1", projectID)).Scan(&items)
-	return items, result.Error
-}
-
-const listReadmeCandidates = `SELECT p.id, COALESCE(NULLIF(p.github_full_name, ''), p.id) AS repository,
-       s.failure_count
-FROM project_readme_sync_state s
-JOIN projects p ON p.id = s.project_id
-WHERE s.next_check_at <= (@p1)::timestamptz
-  AND (NOT (@p2)::boolean OR (s.last_checked_at IS NULL AND s.failure_count = 0))
-ORDER BY (s.last_checked_at IS NULL AND s.failure_count = 0) DESC, s.next_check_at, s.project_id
-LIMIT (@p3)
-`
-
-func (q *queries) ListReadmeCandidates(ctx context.Context, arg listReadmeCandidatesParams) ([]listReadmeCandidatesRow, error) {
-	var items []listReadmeCandidatesRow
-	result := q.db.WithContext(ctx).Raw(listReadmeCandidates, sql.Named("p1", arg.DueAt), sql.Named("p2", arg.InitialOnly), sql.Named("p3", arg.BatchSize)).Scan(&items)
 	return items, result.Error
 }
 
@@ -138,17 +104,6 @@ func (q *queries) LockProjectReadme(ctx context.Context, projectID string) (lock
 		return row, sql.ErrNoRows
 	}
 	return row, result.Error
-}
-
-const pauseReadmeSync = `WITH paused AS (
- UPDATE github_api_sync_control SET paused_until=GREATEST(paused_until,(@p1)::timestamptz)
- WHERE singleton=true RETURNING paused_until
-)
-UPDATE readme_sync_control SET paused_until=paused.paused_until FROM paused WHERE singleton=true
-`
-
-func (q *queries) PauseReadmeSync(ctx context.Context, pausedUntil pgtype.Timestamptz) error {
-	return q.db.WithContext(ctx).Exec(pauseReadmeSync, sql.Named("p1", pausedUntil)).Error
 }
 
 func (q *queries) UpsertProjectReadme(ctx context.Context, arg upsertProjectReadmeParams) error {

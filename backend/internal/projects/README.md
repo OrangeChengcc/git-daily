@@ -36,11 +36,11 @@ internal/
 | PROJECT_CHECK_INTERVAL | 24h | 一次完整成功检查后的间隔 |
 | PROJECT_BATCH_SIZE | 50 | 每批上限（1–500） |
 
-迁移回填 `project_sync_state`，已有成功项目均匀散列到未来 24 小时；未同步或失败项目立即到期。新增项目由触发器创建首次任务。数据库按 `(next_check_at, project_id)` 索引筛选，首次未尝试项目优先，再按到期时间处理，Go 不再全量读取并排序用于同步。单 worker 顺序处理，相邻项目间隔 300ms，每批超时 10 分钟，并使用现有跨实例数据库互斥锁。
+00021 迁移回填旧同步状态，00030 将其保留迁至 `project_tasks`（metadata），已有成功项目均匀散列到未来 24 小时；未同步或失败项目立即到期。新增项目由触发器创建首次任务。数据库按 `(task_type, next_run_at, project_id)` 索引筛选，首次未尝试项目优先，再按到期时间处理，Go 不再全量读取并排序用于同步。单 worker 顺序处理，相邻项目间隔 300ms，每批超时 10 分钟，并使用现有跨实例数据库互斥锁。
 
-完整获取成功后，从完成时刻起 24 小时再查；只有选定资料或失败标记变化才写 projects，其余仅更新同步状态。`project_sync_state.last_checked_at` 记录最近成功检查，`last_attempted_at` 包括失败，`failure_count` 连续失败后重置；`projects.synced_at` 保留最近一次资料发布的时间，正文不变时不更新。每批有公开资料/失败状态变化才统一失效一次列表缓存，重复失败不反复清缓存。
+完整获取成功后，从完成时刻起 24 小时再查；只有选定资料或失败标记变化才写 projects，其余仅更新同步状态。`project_tasks.last_succeeded_at` 记录最近成功检查，`last_attempted_at` 包括失败，`failure_count` 连续失败后重置；`projects.synced_at` 保留最近一次资料发布的时间，正文不变时不更新。每批有公开资料/失败状态变化才统一失效一次列表缓存，重复失败不反复清缓存。
 
-连续前两次失败一小时后重试，第三次起六小时后重试，保留最后成功数据；404 和无权限也不自动删除项目。限流不计入单项目失败。`github_api_sync_control` 记录使用后台 GitHub 凭据的共享暂停时间，项目资料、README、Trending、Top100 都会遵守；不与使用用户 OAuth 凭据的收藏关系请求混用。旧 `readme_sync_control` 同步保存暂停值，便于回退。
+连续前两次失败一小时后重试，第三次起六小时后重试，保留最后成功数据；404 和无权限也不自动删除项目。限流不计入单项目失败。00032 起使用进程内共享 `github.Pause` 保存后台 GitHub 暂停时间，资料、README、Trending、Top100 共用；两张 control 表删除。重启清空暂停，不同实例或 CLI 进程互不共享，不与用户 OAuth 收藏请求混用。
 
 各入口协作：
 
@@ -58,7 +58,7 @@ cd backend
 TEST_DATABASE_URL=postgres://... TEST_REDIS_ADDR=127.0.0.1:16380 go test -race ./internal/projects ./internal/favorites ./internal/readme
 ```
 
-数据库测试使用独立临时 schema，项目列表 Redis 测试使用独立 Key 前缀并清理，不访问运行服务的缓存。覆盖 3000 项错峰、迁移回退/重升、批次上限、时间推进、原始行 xmin 不变、内容/失败变化才清缓存、跨实例暂停、互斥、仓库转移及 Trending/收藏协作。
+数据库测试使用独立临时 schema，项目列表 Redis 测试使用独立 Key 前缀并清理，不访问运行服务的缓存。覆盖 3000 项错峰、迁移回退/重升、批次上限、时间推进、原始行 xmin 不变、内容/失败变化才清缓存、进程内共享暂停、跨实例互斥、仓库转移及 Trending/收藏协作。
 
 
 ## 获取全站 Star 前 3000 项
@@ -76,16 +76,20 @@ go run ./cmd/import-projects -limit 3000 -query 'is:public fork:true' \
 
 搜索页、最终 `selection-3000.json`、完整详情与 `summary.json` 保存在 checkpoint，重跑复用；获取最新排名请换新目录。GitHub 搜索在多次请求之间会变化，记录代表采集期间的排名，不是一个原子时间点的全站快照。
 
-00024 删除应用标签表及相关模型、查询和接口字段。`project_catalog` 只关联 GitHub 项目与独立简介；GitHub 原生 Topics 保留。项目缓存使用 v6，官网榜单缓存使用 v3。
+00024 删除应用标签表及相关模型、查询和接口字段。00024 时 `project_catalog` 关联 GitHub 项目与独立简介；00031 后它直接读取项目表，00033 删除该兼容视图；GitHub 原生 Topics 保留。项目缓存使用 v6，官网榜单缓存使用 v3。
 
 ## 项目中文简介生成（00026）
 
-`project_enrichments` 同时保存项目中文短简介和一个项目级任务状态。后台只处理 `description` 为空的项目，使用项目名称、`github_description` 和 GitHub `topics`，不读取 README。DeepSeek 生成要求为 5～10 个字符的中文短语（至少 2 个汉字），允许保留输入中的必要英文术语，如 Linux、GitHub、MCP；每个汉字或英文字母计为一个字符。服务端校验长度、字符集及空白/标点后才写入。
+00031 起 `projects.description` 保存中文短简介，enrichment 表删除；任务状态使用 `project_tasks`（description）。后台只处理 `description` 为空的项目，使用项目名称、`github_description` 和 GitHub `topics`，不读取 README。DeepSeek 生成要求为 5～10 个字符的中文短语（至少 2 个汉字），允许保留输入中的必要英文术语，如 Linux、GitHub、MCP；每个汉字或英文字母计为一个字符。服务端校验长度、字符集及空白/标点后才写入。
 
-默认使用 `DESCRIPTION_API_URL`、`DESCRIPTION_API_KEY`、`DESCRIPTION_MODEL`、`DESCRIPTION_POLL_INTERVAL=5m` 和 `DESCRIPTION_BATCH_SIZE=20`。批次失败按 1/2/4/8/16/32 分钟退避，worker 会回收超过五分钟未完成的任务。生成结果只写入空简介，已有人工简介保留；成功后失效项目列表缓存，搜索索引会在下一轮刷新中检测到简介变化。
+默认使用 `DESCRIPTION_API_URL`、`DESCRIPTION_API_KEY`、`DESCRIPTION_MODEL`、`DESCRIPTION_POLL_INTERVAL=5m` 和 `DESCRIPTION_BATCH_SIZE=20`。批次失败按 1/2/4/8/16/32 分钟退避，租约 35 分钟，正常停止主动释放未完成任务，崩溃后到期回收。生成结果只写入空简介，已有人工简介保留；成功后失效项目列表缓存，简介写入事务会请求搜索任务，约 30 秒后可以领取。
 
 启动后台 API 时自动运行；也可配置密钥后执行 `make generate-descriptions` 处理一批任务。没有 `DESCRIPTION_API_KEY` 时生成器保持关闭，项目读取和其他后台任务继续运行。
 
 ## 模块内的模型与查询
 
 项目资料 Catalog 的私有 GORM 类型由根包 `persistence_model.go` 维护，项目同步查询位于 `queries.go`。每日推荐的表模型和查询位于 `internal/daily`；中文简介任务模型位于 `internal/description`；Trending 和 Top100 没有自己的业务表，Repository 通过 Catalog 读取项目资料，Top100 排名存于 `top100/cache.go` 的 Redis JSON。业务用例、业务结果和缓存格式都归属各自直属包。`ProjectsByIDs` 只返回业务 `Project`，供搜索通过接口读取。
+
+项目资料、README、简介和搜索使用 [统一任务框架](../../../docs/project-tasks.md)，调度入口为 `internal/projecttasks/scheduler.go`，业务依旧通过各模块单批 Service 执行。
+
+00031 合并简介存储后，项目列表/详情、搜索、榜单和每日推荐均直接读取 projects。GitHub 写入字段清单不包含 description，简介生成只更新空值。项目表不保存简介的独立时间戳，完整迁移与恢复步骤见 [简介存储](../../../docs/project-enrichments.md)。

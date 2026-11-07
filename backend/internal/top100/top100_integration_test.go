@@ -64,7 +64,7 @@ func TestTop100RedisPostgresIntegration(t *testing.T) {
 		}
 	}
 	exec(`INSERT INTO projects(id,github_id,github_full_name,stars) VALUES ('stable/original',1,'old/path',3),('unlisted/popular',9999,'unlisted/popular',2000000)`)
-	exec(`INSERT INTO project_enrichments(project_id,description) VALUES ('stable/original','preserved introduction')`)
+	exec(`UPDATE projects SET description='preserved introduction' WHERE id='stable/original'`)
 	store := NewRepository(testutil.GORM(t, pool), nil)
 	client := &fakeTop100Client{result: top100Fixture()}
 	service := NewTop100Service(store, client, boards, nil)
@@ -86,7 +86,7 @@ func TestTop100RedisPostgresIntegration(t *testing.T) {
 	}
 	// Project updates must appear without changing the weekly board or its ordering.
 	exec(`UPDATE projects SET stars=1,github_name='new-name',github_full_name='new/path' WHERE id='stable/original'`)
-	exec(`UPDATE project_enrichments SET description='new introduction' WHERE project_id='stable/original'`)
+	exec(`UPDATE projects SET description='new introduction' WHERE id='stable/original'`)
 	updated, err := service.List(ctx, 1)
 	if err != nil || updated.Projects[0].ID != "stable/original" || *updated.Projects[0].Stars != 1 || *updated.Projects[0].GitHubName != "new-name" || updated.Projects[0].Description != "new introduction" || !updated.UpdatedAt.Equal(*board.UpdatedAt) {
 		t.Fatal("reads must join current metadata without sorting by current stars", updated, err)

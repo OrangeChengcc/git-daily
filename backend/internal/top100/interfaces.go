@@ -2,7 +2,6 @@ package top100
 
 import (
 	"context"
-	"time"
 
 	"gitdaily/api/internal/github"
 	"gitdaily/api/internal/projects"
@@ -14,8 +13,6 @@ type Store interface {
 	ImportRepository(context.Context, github.Repository) (bool, error)
 	TryTop100SyncLock(context.Context) (func(), bool, error)
 	TrySyncLock(context.Context) (func(), bool, error)
-	SyncPausedUntil(context.Context) (time.Time, error)
-	PauseSync(context.Context, time.Time) error
 }
 
 type Client interface {

@@ -53,20 +53,6 @@ type projectReadmeSyncStateRow struct {
 	Status       string `gorm:"column:status"`
 }
 
-func (projectReadmeSyncStateRow) TableName() string { return "project_readme_sync_state" }
-
-type completeReadmeCheckParams struct {
-	Status      string
-	CheckedAt   pgtype.Timestamptz
-	NextCheckAt pgtype.Timestamptz
-	ProjectID   string
-}
-
-type failReadmeCheckParams struct {
-	NextCheckAt pgtype.Timestamptz
-	ProjectID   string
-}
-
 type getProjectReadmeDetailParams struct {
 	RendererVersion string
 	ProjectID       string
@@ -100,18 +86,6 @@ type listCurrentProjectReadmeMediaRow struct {
 	AltText     pgtype.Text `gorm:"column:alt_text;type:text"`
 	Title       pgtype.Text `gorm:"column:title;type:text"`
 	Recommended bool        `gorm:"column:recommended"`
-}
-
-type listReadmeCandidatesParams struct {
-	DueAt       pgtype.Timestamptz
-	InitialOnly bool
-	BatchSize   int32
-}
-
-type listReadmeCandidatesRow struct {
-	ID           string `gorm:"column:id"`
-	Repository   string `gorm:"column:repository"`
-	FailureCount int32  `gorm:"column:failure_count"`
 }
 
 type listReadmeRenderCandidatesRow struct {

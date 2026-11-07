@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"gitdaily/api/internal/github"
+	"gitdaily/api/internal/projecttasks"
 )
 
 // Sync checks only a bounded due batch. Reads continue using saved metadata.
@@ -22,10 +23,7 @@ func (s *Service) Sync(ctx context.Context) error {
 		return err
 	}
 	defer release()
-	paused, err := s.store.SyncPausedUntil(ctx)
-	if err != nil {
-		return err
-	}
+	paused := s.pause.Until()
 	if paused.After(s.now()) {
 		return nil
 	}
@@ -33,6 +31,17 @@ func (s *Service) Sync(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	claims := make([]projecttasks.Claim, len(rows))
+	for i, row := range rows {
+		claims[i] = row.Claim
+	}
+	defer func() {
+		releaseCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer cancel()
+		if err := s.store.Release(releaseCtx, claims); err != nil {
+			slog.Warn("release metadata tasks failed", "error", err)
+		}
+	}()
 	dirty := false
 	defer func() {
 		if dirty && s.cache != nil {
@@ -57,6 +66,9 @@ func (s *Service) Sync(ctx context.Context) error {
 			case <-timer.C:
 			}
 		}
+		if paused := s.pause.Until(); paused.After(s.now()) {
+			return &github.RateLimitError{RetryAt: paused}
+		}
 		var repo github.Repository
 		if row.GitHubID > 0 {
 			repo, err = s.github.GetRepositoryByID(ctx, row.GitHubID)
@@ -69,7 +81,7 @@ func (s *Service) Sync(ctx context.Context) error {
 		checkedAt := s.now()
 		if err == nil {
 			var changed bool
-			changed, err = s.store.SaveChecked(ctx, row.ID, repo, checkedAt, checkedAt.Add(s.checkInterval))
+			changed, err = s.store.SaveClaimed(ctx, row, repo, checkedAt, checkedAt.Add(s.checkInterval))
 			dirty = dirty || changed
 		}
 		if err != nil {
@@ -79,14 +91,12 @@ func (s *Service) Sync(ctx context.Context) error {
 				if !resume.After(checkedAt) {
 					resume = checkedAt.Add(time.Minute)
 				}
-				return errors.Join(append(failures, err, s.store.PauseSync(ctx, resume))...)
+				s.pause.Extend(resume)
+				return errors.Join(append(failures, err)...)
 			}
 			failures = append(failures, fmt.Errorf("sync %s: %w", row.ID, err))
-			delay := time.Hour
-			if row.FailureCount >= 2 {
-				delay = 6 * time.Hour
-			}
-			changed, markErr := s.store.RecordSyncFailure(ctx, row.ID, checkedAt, checkedAt.Add(delay))
+			delay := projecttasks.RetryDelay(projecttasks.Metadata, row.FailureCount+1)
+			changed, markErr := s.store.FailClaimed(ctx, row, checkedAt, checkedAt.Add(delay), err.Error())
 			dirty = dirty || changed
 			if markErr != nil {
 				failures = append(failures, markErr)

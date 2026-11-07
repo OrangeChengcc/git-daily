@@ -27,7 +27,6 @@ type fakeTop100Store struct {
 	metadataAttempts       int
 	publishCalls           int
 	publishErr             error
-	paused                 time.Time
 	existing               map[int64]string
 	requestedIDs           []string
 }
@@ -69,12 +68,6 @@ func (f *fakeTop100Store) TryTop100SyncLock(context.Context) (func(), bool, erro
 func (f *fakeTop100Store) TrySyncLock(context.Context) (func(), bool, error) {
 	f.metadataAttempts++
 	return func() { f.unlocks++ }, !f.metadataLocked, nil
-}
-
-func (f *fakeTop100Store) SyncPausedUntil(context.Context) (time.Time, error) { return f.paused, nil }
-func (f *fakeTop100Store) PauseSync(_ context.Context, until time.Time) error {
-	f.paused = until
-	return nil
 }
 
 type fakeTop100Client struct {

@@ -6,6 +6,7 @@ import (
 
 	"gitdaily/api/internal/github"
 	"gitdaily/api/internal/projects"
+	"gitdaily/api/internal/projecttasks"
 )
 
 type GitHubReader interface {
@@ -22,10 +23,9 @@ type Store interface {
 	TryLock(context.Context, int32) (func(), bool, error)
 	RenderCandidates(context.Context) ([]RenderCandidate, error)
 	SaveRender(context.Context, RenderCandidate, string) error
-	SyncPausedUntil(context.Context) (time.Time, error)
 	Candidates(context.Context, time.Time, int32, bool) ([]SyncCandidate, error)
-	CompleteCheck(context.Context, string, string, time.Time, time.Time) error
-	PauseSync(context.Context, time.Time) error
-	FailCheck(context.Context, string, time.Time) error
-	SaveChecked(context.Context, string, string, string, string, string, time.Time, time.Time) error
+	CompleteClaim(context.Context, SyncCandidate, string, time.Time, time.Time) error
+	Release(context.Context, []projecttasks.Claim) error
+	FailClaim(context.Context, SyncCandidate, time.Time, string) error
+	SaveClaimed(context.Context, SyncCandidate, string, string, string, string, time.Time, time.Time) error
 }

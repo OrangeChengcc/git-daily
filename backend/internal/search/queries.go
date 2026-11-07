@@ -12,24 +12,6 @@ type queries struct{ db *gorm.DB }
 func newQueries(database *gorm.DB) *queries    { return &queries{db: database} }
 func (q *queries) WithTx(tx *gorm.DB) *queries { return newQueries(tx) }
 
-const claimProjectSearchIndexJobs = `UPDATE project_search_index_jobs SET status = 'processing', locked_at = now(), attempts = attempts + 1
-WHERE id IN (
-    SELECT j.id FROM project_search_index_jobs j
-    WHERE j.embedding_model = (@p1) AND j.pipeline_version = (@p2)
-      AND j.attempts < 8 AND j.search_text <> ''
-      AND ((j.status IN ('pending','failed') AND j.available_at <= now())
-        OR (j.status = 'processing' AND j.locked_at < now() - interval '5 minutes'))
-    ORDER BY j.available_at, j.id FOR UPDATE SKIP LOCKED LIMIT (@p3)
-)
-RETURNING id, project_id, search_text, content_hash, embedding_model, pipeline_version, attempts
-`
-
-func (q *queries) ClaimProjectSearchIndexJobs(ctx context.Context, arg claimProjectSearchIndexJobsParams) ([]claimProjectSearchIndexJobsRow, error) {
-	var items []claimProjectSearchIndexJobsRow
-	result := q.db.WithContext(ctx).Raw(claimProjectSearchIndexJobs, sql.Named("p1", arg.Model), sql.Named("p2", arg.Pipeline), sql.Named("p3", arg.BatchSize)).Scan(&items)
-	return items, result.Error
-}
-
 const countCurrentSearchDocuments = `SELECT count(*) FROM project_search_documents d JOIN projects p ON p.id = d.project_id
 WHERE d.embedding IS NOT NULL AND d.embedding_model = (@p1) AND d.pipeline_version = (@p2)
   AND NOT p.disabled AND NOT p.archived
@@ -40,20 +22,6 @@ func (q *queries) CountCurrentSearchDocuments(ctx context.Context, arg countCurr
 	var count int64
 	err := row.Scan(&count)
 	return count, err
-}
-
-const enqueueProjectSearchIndex = `INSERT INTO project_search_index_jobs (project_id, search_text, content_hash, embedding_model, pipeline_version)
-VALUES ((@p1), (@p2), (@p3), (@p4), (@p5))
-ON CONFLICT (project_id, content_hash, embedding_model, pipeline_version) DO UPDATE
-SET status = 'pending', available_at = now(), attempts = 0, finished_at = NULL, last_error = NULL
-WHERE project_search_index_jobs.status = 'succeeded'
-  AND NOT EXISTS (SELECT 1 FROM project_search_documents d
-    WHERE d.project_id = EXCLUDED.project_id AND d.content_hash = EXCLUDED.content_hash
-      AND d.embedding_model = EXCLUDED.embedding_model AND d.pipeline_version = EXCLUDED.pipeline_version)
-`
-
-func (q *queries) EnqueueProjectSearchIndex(ctx context.Context, arg enqueueProjectSearchIndexParams) error {
-	return q.db.WithContext(ctx).Exec(enqueueProjectSearchIndex, sql.Named("p1", arg.ProjectID), sql.Named("p2", arg.SearchText), sql.Named("p3", arg.ContentHash), sql.Named("p4", arg.EmbeddingModel), sql.Named("p5", arg.PipelineVersion)).Error
 }
 
 const getProjectSearchDocument = `SELECT project_id, search_text, embedding::text AS embedding, content_hash, embedding_model,
@@ -74,7 +42,7 @@ const getSearchSource = `SELECT p.id, COALESCE(p.github_full_name, p.id)::text A
        COALESCE(p.github_description, '')::text AS github_description,
        p.description, p.language, p.topics,
        COALESCE(left(r.content, 18000), '')::text AS readme
-FROM project_catalog p LEFT JOIN project_readmes r ON r.project_id = p.id
+FROM projects p LEFT JOIN project_readmes r ON r.project_id = p.id AND NOT EXISTS (SELECT 1 FROM project_tasks t WHERE t.project_id=p.id AND t.task_type='readme' AND t.last_result='missing')
 WHERE NOT p.disabled AND NOT p.archived AND p.id = (@p1)
 ORDER BY p.stars DESC NULLS LAST, p.id
 `
@@ -102,7 +70,7 @@ const listSearchSources = `SELECT p.id, COALESCE(p.github_full_name, p.id)::text
        COALESCE(p.github_description, '')::text AS github_description,
        p.description, p.language, p.topics,
        COALESCE(left(r.content, 18000), '')::text AS readme
-FROM project_catalog p LEFT JOIN project_readmes r ON r.project_id = p.id
+FROM projects p LEFT JOIN project_readmes r ON r.project_id = p.id AND NOT EXISTS (SELECT 1 FROM project_tasks t WHERE t.project_id=p.id AND t.task_type='readme' AND t.last_result='missing')
 WHERE NOT p.disabled AND NOT p.archived
 ORDER BY p.stars DESC NULLS LAST, p.id
 `
@@ -113,35 +81,6 @@ func (q *queries) ListSearchSources(ctx context.Context) ([]listSearchSourcesRow
 	return items, result.Error
 }
 
-const lockSearchIndexJob = `SELECT id FROM project_search_index_jobs
-WHERE id = (@p1) AND attempts = (@p2) AND status = 'processing'
-FOR UPDATE
-`
-
-func (q *queries) LockSearchIndexJob(ctx context.Context, arg lockSearchIndexJobParams) (int64, error) {
-	row := q.db.WithContext(ctx).Raw(lockSearchIndexJob, sql.Named("p1", arg.ID), sql.Named("p2", arg.Attempts)).Row()
-	var id int64
-	err := row.Scan(&id)
-	return id, err
-}
-
-const markProjectSearchIndexFailed = `UPDATE project_search_index_jobs SET status = 'failed', available_at = now() + (@p3)::interval,
-    locked_at = NULL, last_error = (@p4)
-WHERE id = (@p1) AND attempts = (@p2) AND status = 'processing'
-`
-
-func (q *queries) MarkProjectSearchIndexFailed(ctx context.Context, arg markProjectSearchIndexFailedParams) error {
-	return q.db.WithContext(ctx).Exec(markProjectSearchIndexFailed, sql.Named("p1", arg.ID), sql.Named("p2", arg.Attempts), sql.Named("p3", arg.RetryDelay), sql.Named("p4", arg.LastError)).Error
-}
-
-const markProjectSearchIndexSucceeded = `UPDATE project_search_index_jobs SET status = 'succeeded', finished_at = now(), locked_at = NULL, last_error = NULL
-WHERE id = (@p1) AND attempts = (@p2) AND status = 'processing'
-`
-
-func (q *queries) MarkProjectSearchIndexSucceeded(ctx context.Context, arg markProjectSearchIndexSucceededParams) error {
-	return q.db.WithContext(ctx).Exec(markProjectSearchIndexSucceeded, sql.Named("p1", arg.ID), sql.Named("p2", arg.Attempts)).Error
-}
-
 const searchKeywordCandidates = `SELECT p.id AS project_id,
     (CASE WHEN lower(p.id) = lower((@p1)::text) OR lower(p.github_name) = lower((@p1)::text) THEN 100
        WHEN starts_with(lower(p.github_name), lower((@p1)::text)) THEN 80
@@ -149,7 +88,7 @@ const searchKeywordCandidates = `SELECT p.id AS project_id,
      + CASE WHEN strpos(lower(COALESCE(p.github_description, '') || ' ' || p.description || ' ' || array_to_string(p.topics, ' ')), lower((@p1)::text)) > 0 THEN 10 ELSE 0 END
      + ts_rank_cd(to_tsvector('simple', COALESCE(d.search_text, p.id || ' ' || COALESCE(p.github_description, ''))), plainto_tsquery('simple', (@p1)))
     )::float8 AS keyword_score
-FROM project_catalog p LEFT JOIN project_search_documents d ON d.project_id = p.id
+FROM projects p LEFT JOIN project_search_documents d ON d.project_id = p.id
 WHERE NOT p.disabled AND NOT p.archived
   AND (strpos(lower(p.id), lower((@p1)::text)) > 0
     OR strpos(lower(p.github_name), lower((@p1)::text)) > 0

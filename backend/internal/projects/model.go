@@ -1,6 +1,7 @@
 package projects
 
 import (
+	"gitdaily/api/internal/projecttasks"
 	"time"
 )
 
@@ -48,6 +49,7 @@ type ProjectRecord struct {
 }
 
 type SyncCandidate struct {
+	Claim        projecttasks.Claim
 	ID           string
 	GitHubID     int64
 	Repository   string

@@ -501,7 +501,7 @@ export interface components {
         Project: {
             /** @description owner/repository，作为稳定的项目收藏标识 */
             id: string;
-            /** @description project_enrichments 中的中文短介绍；尚未生成时为空，GitHub 同步不会覆盖 */
+            /** @description projects.description 中的中文短介绍；尚未生成时为空，GitHub 同步不会覆盖 */
             description: string;
             language: string;
             /** Format: int64 */
