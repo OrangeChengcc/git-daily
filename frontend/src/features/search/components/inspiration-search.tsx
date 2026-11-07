@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { SiteHeader } from "@/components/layout/site-header";
 import { useSearchParams } from "next/navigation";
-import { Suspense, useEffect, useRef, useState, type CSSProperties, type FormEvent } from "react";
+import { Suspense, useEffect, useRef, useState, type CSSProperties, type FormEvent, type PointerEvent } from "react";
 import { Icon } from "@/components/ui/icon";
 import { SiteFooter } from "@/components/ui/site-footer";
 import { useFavorites } from "@/features/favorites/favorites-provider";
@@ -23,9 +23,14 @@ function SearchQuerySync({ onChange }: { onChange: (query: string) => void }) {
 
 export function InspirationSearch() {
   const [submitted, setSubmitted] = useState("");
+  const [gathering, setGathering] = useState(false);
   const inspirations = useSearchInspirations();
   const [query, setQuery] = useState(submitted);
   const inputRef = useRef<HTMLInputElement>(null);
+  const inspirationFieldRef = useRef<HTMLDivElement>(null);
+  const avoidanceFrame = useRef<number | null>(null);
+  const pointerPosition = useRef<{ x: number; y: number } | null>(null);
+  const gatherTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const { saved, toggle } = useFavorites();
   const [now, setNow] = useState(() => Date.now());
   const { loading, data, error, retry } = useProjectSearch(submitted);
@@ -37,6 +42,11 @@ export function InspirationSearch() {
   useEffect(() => {
     const timer = window.setInterval(() => setNow(Date.now()), 60_000);
     return () => window.clearInterval(timer);
+  }, []);
+
+  useEffect(() => () => {
+    if (avoidanceFrame.current !== null) cancelAnimationFrame(avoidanceFrame.current);
+    if (gatherTimer.current) clearTimeout(gatherTimer.current);
   }, []);
 
   async function toggleSaved(id: string) {
@@ -61,13 +71,32 @@ export function InspirationSearch() {
     return () => document.removeEventListener("keydown", onKeyDown);
   }, []);
 
-  function search(value: string) {
-    const next = value.trim().slice(0, 120);
-    setQuery(next);
+  function commitSearch(next: string) {
     if (next === submitted && next) retry();
     const url = new URL(window.location.href);
     if (next) url.searchParams.set("q", next); else url.searchParams.delete("q");
     if (url.href !== window.location.href) window.history.pushState(null, "", url.href);
+  }
+
+  function search(value: string, gather = true) {
+    const next = value.trim().slice(0, 120);
+    setQuery(next);
+    if (gatherTimer.current) {
+      clearTimeout(gatherTimer.current);
+      gatherTimer.current = null;
+    }
+    if (gather && next && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      resetInspirationAvoidance();
+      setGathering(true);
+      gatherTimer.current = setTimeout(() => {
+        gatherTimer.current = null;
+        setGathering(false);
+        commitSearch(next);
+      }, 520);
+      return;
+    }
+    setGathering(false);
+    commitSearch(next);
   }
 
   function submit(event: FormEvent<HTMLFormElement>) {
@@ -80,10 +109,47 @@ export function InspirationSearch() {
     inputRef.current?.focus({ preventScroll: true });
   }
 
+  function resetInspirationAvoidance() {
+    pointerPosition.current = null;
+    if (avoidanceFrame.current !== null) cancelAnimationFrame(avoidanceFrame.current);
+    avoidanceFrame.current = null;
+    inspirationFieldRef.current?.querySelectorAll<HTMLElement>(".inspiration-float").forEach((item) => {
+      item.style.setProperty("--avoid-x", "0px");
+      item.style.setProperty("--avoid-y", "0px");
+    });
+  }
+
+  function moveInspirationAvoidance(event: PointerEvent<HTMLDivElement>) {
+    if (event.pointerType !== "mouse") return;
+    pointerPosition.current = { x: event.clientX, y: event.clientY };
+    if (avoidanceFrame.current !== null) return;
+    avoidanceFrame.current = requestAnimationFrame(() => {
+      avoidanceFrame.current = null;
+      const pointer = pointerPosition.current;
+      if (!pointer) return;
+      const radius = 170;
+      inspirationFieldRef.current?.querySelectorAll<HTMLElement>(".inspiration-float").forEach((item) => {
+        const bounds = item.getBoundingClientRect();
+        const deltaX = bounds.left + bounds.width / 2 - pointer.x;
+        const deltaY = bounds.top + bounds.height / 2 - pointer.y;
+        const distance = Math.hypot(deltaX, deltaY);
+        if (distance === 0 || distance >= radius) {
+          item.style.setProperty("--avoid-x", "0px");
+          item.style.setProperty("--avoid-y", "0px");
+          return;
+        }
+        const strength = (1 - distance / radius) ** 2;
+        const offset = 28 * strength;
+        item.style.setProperty("--avoid-x", `${deltaX / distance * offset}px`);
+        item.style.setProperty("--avoid-y", `${deltaY / distance * offset}px`);
+      });
+    });
+  }
+
   return <>
     <Suspense fallback={null}><SearchQuerySync onChange={setSubmitted} /></Suspense>
     <SiteHeader active="search" prefetch={false} />
-    <main className={`inspiration-page${submitted ? " has-results" : ""}`}>
+    <main className={`inspiration-page${submitted ? " has-results" : ""}${gathering ? " is-gathering" : ""}`}>
       <section className="search-stage" aria-label="搜索与灵感">
         <div className="inspiration-center fade-in">
           <h1>从一个想法开始</h1>
@@ -94,7 +160,7 @@ export function InspirationSearch() {
             <button type="submit" className="inspiration-submit" aria-label="搜索"><Icon name="arrow" /></button>
           </form>
         </div>
-        <div className="inspiration-field" role="group" aria-label="灵感墙，点击词条搜索相关项目">
+        <div ref={inspirationFieldRef} className="inspiration-field" role="group" aria-label="灵感墙，点击词条搜索相关项目" onPointerMove={moveInspirationAvoidance} onPointerLeave={resetInspirationAvoidance}>
           {inspirations.map((item, index) => {
             const slot = inspirationPositions[index % inspirationPositions.length];
             return <button

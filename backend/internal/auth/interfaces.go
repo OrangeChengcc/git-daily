@@ -15,6 +15,9 @@ type Store interface {
 	SaveFlow(context.Context, string, string, Flow) error
 	ConsumeFlow(context.Context, string, string) (Flow, error)
 	SaveSession(context.Context, string, Session, time.Duration) error
+	// ReplaceSession saves the new session and revokes the previous one atomically.
+	// A failed write must leave the previous session intact.
+	ReplaceSession(context.Context, string, string, Session, time.Duration) error
 	GetSession(context.Context, string) (Session, error)
 	DeleteSession(context.Context, string) error
 }
@@ -35,6 +38,9 @@ type TokenRefresher interface {
 type TokenStore interface {
 	SaveGitHubToken(context.Context, string, GitHubToken) error
 	GetGitHubToken(context.Context, string) (GitHubToken, error)
+	// UpdateGitHubToken serializes read/update/save for one user across instances.
+	// The callback receives the latest token while its database row is locked.
+	UpdateGitHubToken(context.Context, string, func(GitHubToken) (GitHubToken, error)) (GitHubToken, error)
 	RevokeGitHubToken(context.Context, string) error
 	ListGitHubTokenUserIDs(context.Context) ([]string, error)
 }

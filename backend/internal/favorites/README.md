@@ -1,5 +1,21 @@
 # 用户收藏
 
+## 文件阅读地图
+
+按“HTTP 输入输出 → 业务流程 → 数据类型与依赖 → 存储实现”的顺序阅读：
+
+| 文件 | 职责 |
+| --- | --- |
+| `handler.go` | 收藏操作的 HTTP 输入输出、来源校验与会话解析接口 |
+| `service.go` | 业务用例、规则和依赖协调 |
+| `model.go` | 业务实体、输入和用例结果，不带 JSON/GORM 标签 |
+| `interfaces.go` | 业务依赖契约；只使用业务类型 |
+| `repository.go` | 数据库访问、存储类型转换和事务 |
+| `persistence_model.go` | 私有 GORM 表映射、查询参数与结果投影 |
+| `queries.go` | 模块私有 SQL/GORM 查询实现 |
+| `errors.go` | 业务错误分类 |
+| `scheduler.go` | 后台执行时机、取消和重试等待 |
+
 统一分层规则见 [后端架构规范](../../../docs/backend-architecture.md)。
 
 | 职责 | 文件 |
@@ -10,7 +26,7 @@
 | 启动与周期同步 | `scheduler.go` |
 | PostgreSQL 收藏与项目数据 | `repository.go` |
 | 业务数据、错误与依赖 | `model.go`、`errors.go`、`interfaces.go` |
-| HTTP 会话解析契约 | `http_interfaces.go` |
+| HTTP 会话解析契约 | `handler.go` |
 
 入口为 `/api/v1/me/favorites`，子路径 `/sync` 支持手动同步。Handler 校验 Origin、请求体和会话，把可信用户 ID 传给 Service；Service 不接触 Cookie、SQL 或 OAuth 明文 Token。
 
@@ -22,4 +38,4 @@ GitHub 已成功接受 Star 操作后再更新本地关系；完整同步成功�
 
 ## 模块内的模型与查询
 
-收藏行与查询参数位于 `persistence_model.go`，幂等写入、排序和同步清理查询位于 `queries.go`；HTTP 请求与响应分别位于 `request.go`、`response.go`。
+收藏行位于 `persistence_model.go`，查询参数位于 `persistence_model.go`，幂等写入、排序和同步清理查询位于 `queries.go`；HTTP 请求与响应分别位于 `handler.go`。

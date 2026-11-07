@@ -12,6 +12,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgtype"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 type TokenRepository struct {
@@ -71,6 +72,39 @@ func (r *TokenRepository) GetGitHubToken(ctx context.Context, userID string) (Gi
 	}
 	return GitHubToken{AccessToken: string(access), RefreshToken: string(refresh),
 		AccessTokenExpiresAt: timePointer(row.AccessTokenExpiresAt), RefreshTokenExpiresAt: timePointer(row.RefreshTokenExpiresAt), Scopes: row.Scopes}, nil
+}
+
+func (r *TokenRepository) UpdateGitHubToken(ctx context.Context, userID string, update func(GitHubToken) (GitHubToken, error)) (GitHubToken, error) {
+	id, err := parseUUID(userID)
+	if err != nil {
+		return GitHubToken{}, ErrNotFound
+	}
+	var updated GitHubToken
+	err = r.queries.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		// Keep the row locked throughout the upstream refresh and encrypted write.
+		// Sign-ins and revocations also take this row lock when writing.
+		var row userGithubTokenRow
+		if err := tx.Select("user_id").Clauses(clause.Locking{Strength: "UPDATE"}).Where("user_id = ?", id).Take(&row).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return ErrNotFound
+			}
+			return err
+		}
+		locked := &TokenRepository{queries: r.queries.WithTx(tx), key: r.key}
+		current, err := locked.GetGitHubToken(ctx, userID)
+		if err != nil {
+			return err
+		}
+		updated, err = update(current)
+		if err != nil {
+			return err
+		}
+		return locked.SaveGitHubToken(ctx, userID, updated)
+	})
+	if err != nil {
+		return GitHubToken{}, err
+	}
+	return updated, nil
 }
 
 func (r *TokenRepository) RevokeGitHubToken(ctx context.Context, userID string) error {

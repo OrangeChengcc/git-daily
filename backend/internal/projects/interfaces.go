@@ -23,7 +23,7 @@ type GitHubClient interface {
 }
 
 type ProjectCache interface {
-	Get(context.Context) (ListResponse, string, error)
-	Set(context.Context, ListResponse, string) error
+	Get(context.Context) (ListResult, string, error)
+	Set(context.Context, ListResult, string) error
 	Invalidate(context.Context) error
 }

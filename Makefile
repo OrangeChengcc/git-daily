@@ -1,4 +1,4 @@
-.PHONY: dev dev-frontend dev-backend dev-web dev-api build build-frontend build-backend build-web build-api check deps-up deps-down deps-status docker-deps-up docker-deps-down db-init db-migrate db-seed sync sync-stars sync-trending sync-top100 render-readmes sync-readmes initialize-readmes import-projects generate generate-api
+.PHONY: dev dev-frontend dev-backend dev-web dev-api build build-frontend build-backend build-web build-api check deps-up deps-down deps-status docker-deps-up docker-deps-down db-init db-migrate db-seed sync sync-trending sync-top100 generate-daily generate-descriptions render-readmes sync-readmes initialize-readmes import-projects generate generate-api
 
 dev: dev-frontend
 
@@ -57,14 +57,17 @@ db-seed:
 sync:
 	cd backend && go run ./cmd/api --sync-once
 
-sync-stars:
-	cd backend && go run ./cmd/api --sync-stars-once
-
 sync-trending:
 	cd backend && go run ./cmd/api --sync-trending-once
 
 sync-top100:
 	cd backend && go run ./cmd/api --sync-top100-once
+
+generate-daily:
+	cd backend && go run ./cmd/api --generate-daily-once
+
+generate-descriptions:
+	cd backend && go run ./cmd/api --generate-descriptions-once
 
 render-readmes:
 	cd backend && go run ./cmd/api --render-readmes-once

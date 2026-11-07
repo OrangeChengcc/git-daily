@@ -85,31 +85,26 @@ type projectCatalogRow struct {
 func (projectCatalogRow) TableName() string { return "project_catalog" }
 
 type projectEnrichmentRow struct {
-	ProjectID        string             `gorm:"column:project_id;primaryKey"`
-	Description      string             `gorm:"column:description"`
-	GeneratedAt      pgtype.Timestamptz `gorm:"column:generated_at;type:timestamptz"`
-	GeneratorVersion pgtype.Text        `gorm:"column:generator_version;type:text"`
-	// SHA-256 of the input used to generate the introduction; NULL for legacy curated content
-	SourceHash pgtype.Text        `gorm:"column:source_hash;type:text"`
-	UpdatedAt  pgtype.Timestamptz `gorm:"column:updated_at;type:timestamptz;autoCreateTime:false;autoUpdateTime:false"`
+	ProjectID   string             `gorm:"column:project_id;primaryKey"`
+	Description string             `gorm:"column:description"`
+	Status      string             `gorm:"column:status"`
+	Attempts    int32              `gorm:"column:attempts"`
+	AvailableAt pgtype.Timestamptz `gorm:"column:available_at;type:timestamptz"`
+	LockedAt    pgtype.Timestamptz `gorm:"column:locked_at;type:timestamptz"`
+	LastError   pgtype.Text        `gorm:"column:last_error;type:text"`
+	CreatedAt   pgtype.Timestamptz `gorm:"column:created_at;type:timestamptz;autoCreateTime:false;autoUpdateTime:false"`
+	UpdatedAt   pgtype.Timestamptz `gorm:"column:updated_at;type:timestamptz;autoCreateTime:false;autoUpdateTime:false"`
 }
 
 func (projectEnrichmentRow) TableName() string { return "project_enrichments" }
 
-type projectStarHistoryRow struct {
-	// Stable application project identifier
-	ProjectID string `gorm:"column:project_id;primaryKey"`
-	// API week value, preserved as a Unix timestamp in seconds; provider day boundaries are not guaranteed to align with UTC
-	WeekStart int64 `gorm:"column:week_start;primaryKey"`
-	// API total value: stars created during this week, not cumulative repository stars
-	WeeklyTotal int64 `gorm:"column:weekly_total"`
-	// API days array: seven nonnegative counts from Sunday through Saturday
-	DailyCounts pq.Int64Array `gorm:"column:daily_counts;type:bigint[]"`
-	// Time this weekly record was last fetched successfully; refresh by replacement, not addition
-	FetchedAt pgtype.Timestamptz `gorm:"column:fetched_at;type:timestamptz"`
+type descriptionJobRow struct {
+	ProjectID         string         `gorm:"column:project_id"`
+	Name              string         `gorm:"column:name"`
+	GitHubDescription string         `gorm:"column:github_description"`
+	Topics            pq.StringArray `gorm:"column:topics;type:text[]"`
+	Attempts          int32          `gorm:"column:attempts"`
 }
-
-func (projectStarHistoryRow) TableName() string { return "project_star_history" }
 
 type projectSyncStateRow struct {
 	ProjectID       string             `gorm:"column:project_id;primaryKey"`
@@ -120,97 +115,6 @@ type projectSyncStateRow struct {
 }
 
 func (projectSyncStateRow) TableName() string { return "project_sync_state" }
-
-type projectTrendingStatRow struct {
-	// Stable application project identifier
-	ProjectID string `gorm:"column:project_id;primaryKey"`
-	// Stars created in the latest provider calendar day; NULL means unavailable, zero means confirmed no growth
-	StarsToday pgtype.Int8 `gorm:"column:stars_today;type:bigint"`
-	// Stars created across the latest seven provider calendar days, including the current day
-	Stars7d pgtype.Int8 `gorm:"column:stars_7d;type:bigint"`
-	// Stars created across the latest thirty provider calendar days, including the current day
-	Stars30d pgtype.Int8 `gorm:"column:stars_30d;type:bigint"`
-	// Last successful calculation time; NULL before the first successful calculation
-	CalculatedAt pgtype.Timestamptz `gorm:"column:calculated_at;type:timestamptz"`
-	// Most recent star-history synchronization attempt time
-	SyncAttemptedAt pgtype.Timestamptz `gorm:"column:sync_attempted_at;type:timestamptz"`
-	// Whether the most recent attempt failed; failures must preserve previously successful totals
-	SyncFailed bool `gorm:"column:sync_failed"`
-}
-
-func (projectTrendingStatRow) TableName() string { return "project_trending_stats" }
-
-type top100EntryRow struct {
-	SnapshotID int64 `gorm:"column:snapshot_id;primaryKey"`
-	// Position in this snapshot, 1 through 100; metadata or Star updates do not change the rank
-	Rank int16 `gorm:"column:rank;primaryKey"`
-	// Stable projects.id; deletion is restricted to preserve ranking history
-	ProjectID string `gorm:"column:project_id"`
-}
-
-func (top100EntryRow) TableName() string { return "top100_entries" }
-
-type top100SnapshotRow struct {
-	ID int64 `gorm:"column:id;primaryKey"`
-	// Ranking provider or acquisition method; no project metadata is copied into the snapshot
-	Source string `gorm:"column:source"`
-	// Actual number of entries; the publisher validates count and contiguous ranks in the publishing transaction
-	ProjectCount int16 `gorm:"column:project_count"`
-	// Time this ranking was acquired from its source
-	FetchedAt pgtype.Timestamptz `gorm:"column:fetched_at;type:timestamptz"`
-	// NULL while unpublished; latest published_at, then id identifies the current board
-	PublishedAt pgtype.Timestamptz `gorm:"column:published_at;type:timestamptz"`
-}
-
-func (top100SnapshotRow) TableName() string { return "top100_snapshots" }
-
-type listStarSyncCandidatesRow struct {
-	Catalog projectCatalogRow `gorm:"embedded"`
-}
-
-type listTrendingProjectsRow struct {
-	Catalog   projectCatalogRow      `gorm:"embedded"`
-	Stats     projectTrendingStatRow `gorm:"embedded;embeddedPrefix:stats_"`
-	WeekStart int64                  `gorm:"column:week_start"`
-}
-
-type saveStarWeekParams struct {
-	ProjectID   string
-	WeekStart   int64
-	WeeklyTotal int64
-	DailyCounts []int64
-	FetchedAt   pgtype.Timestamptz
-}
-
-type saveTrendingStatsParams struct {
-	ProjectID    string
-	StarsToday   pgtype.Int8
-	Stars7d      pgtype.Int8
-	Stars30d     pgtype.Int8
-	CalculatedAt pgtype.Timestamptz
-}
-
-type createTop100SnapshotParams struct {
-	Source       string
-	ProjectCount int16
-	FetchedAt    pgtype.Timestamptz
-}
-
-type insertTop100EntryParams struct {
-	SnapshotID int64
-	Rank       int16
-	GithubID   pgtype.Int8
-}
-
-type listTop100EntriesParams struct {
-	SnapshotID int64
-	Offset     int32
-}
-
-type listTop100EntriesRow struct {
-	Rank    int16             `gorm:"column:rank"`
-	Catalog projectCatalogRow `gorm:"embedded"`
-}
 
 type completeProjectCheckParams struct {
 	CheckedAt   pgtype.Timestamptz

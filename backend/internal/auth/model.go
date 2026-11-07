@@ -5,22 +5,22 @@ import (
 )
 
 type User struct {
-	ID                 string    `json:"id"`
-	RegistrationNumber int64     `json:"registrationNumber"`
-	GitHubID           int64     `json:"githubId"`
-	GitHubLogin        string    `json:"githubLogin"`
-	DisplayName        *string   `json:"displayName"`
-	AvatarURL          *string   `json:"avatarUrl"`
-	CreatedAt          time.Time `json:"createdAt"`
-	UpdatedAt          time.Time `json:"updatedAt"`
-	LastLoginAt        time.Time `json:"lastLoginAt"`
+	ID                 string
+	RegistrationNumber int64
+	GitHubID           int64
+	GitHubLogin        string
+	DisplayName        *string
+	AvatarURL          *string
+	CreatedAt          time.Time
+	UpdatedAt          time.Time
+	LastLoginAt        time.Time
 }
 
 type Profile struct {
-	ID        int64   `json:"id"`
-	Login     string  `json:"login"`
-	Name      *string `json:"name"`
-	AvatarURL *string `json:"avatar_url"`
+	ID        int64
+	Login     string
+	Name      *string
+	AvatarURL *string
 }
 
 type GitHubToken struct {
@@ -41,14 +41,14 @@ func (t GitHubToken) HasScope(wanted string) bool {
 }
 
 type Flow struct {
-	Verifier string `json:"verifier"`
-	ReturnTo string `json:"returnTo"`
+	Verifier string
+	ReturnTo string
 }
 
 type Session struct {
-	UserID    string    `json:"userId"`
-	CreatedAt time.Time `json:"createdAt"`
-	ExpiresAt time.Time `json:"expiresAt"`
+	UserID    string
+	CreatedAt time.Time
+	ExpiresAt time.Time
 }
 
 type LoginStart struct {

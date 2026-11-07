@@ -41,6 +41,7 @@ export function DailyProjectCard({ project, className, inactive = false, onAnima
     <p className="daily-summary" title={summary || undefined}>{summary || "暂无项目简介"}</p>
     {githubDescription && githubDescription !== summary && <p className="daily-description">{githubDescription}</p>}
     <div className="daily-topics" aria-label="项目标签">
+      {(project.disabled || project.archived || !project.dataAvailable) && <span>{project.disabled ? "已禁用" : project.archived ? "已归档" : "资料暂不可用"}</span>}
       {(project.topics || []).slice(0, 3).map(topic => <span key={topic} title={topic}>{topic}</span>)}
     </div>
     <div className="daily-card-bottom">

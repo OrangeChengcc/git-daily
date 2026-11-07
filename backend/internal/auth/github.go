@@ -66,15 +66,7 @@ func (g *GitHubOAuth) RefreshToken(ctx context.Context, refreshToken string) (Gi
 		return GitHubToken{}, &githubAuthError{"token_refresh", "invalid_request", 0}
 	}
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	var token struct {
-		AccessToken           string `json:"access_token"`
-		RefreshToken          string `json:"refresh_token"`
-		AccessTokenExpiresIn  int64  `json:"expires_in"`
-		RefreshTokenExpiresIn int64  `json:"refresh_token_expires_in"`
-		Scope                 string `json:"scope"`
-		TokenType             string `json:"token_type"`
-		Error                 string `json:"error"`
-	}
+	var token githubTokenPayload
 	if err := g.request(req, &token, "token_refresh"); err != nil {
 		return GitHubToken{}, err
 	}
@@ -97,15 +89,7 @@ func (g *GitHubOAuth) AuthenticateWithToken(ctx context.Context, code, verifier 
 		return Profile{}, GitHubToken{}, &githubAuthError{"token_exchange", "invalid_request", 0}
 	}
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	var token struct {
-		AccessToken           string `json:"access_token"`
-		RefreshToken          string `json:"refresh_token"`
-		AccessTokenExpiresIn  int64  `json:"expires_in"`
-		RefreshTokenExpiresIn int64  `json:"refresh_token_expires_in"`
-		Scope                 string `json:"scope"`
-		TokenType             string `json:"token_type"`
-		Error                 string `json:"error"`
-	}
+	var token githubTokenPayload
 	if err := g.request(req, &token, "token_exchange"); err != nil {
 		return Profile{}, GitHubToken{}, err
 	}
@@ -127,25 +111,17 @@ func (g *GitHubOAuth) AuthenticateWithToken(ctx context.Context, code, verifier 
 	}
 	req.Header.Set("Authorization", "Bearer "+token.AccessToken)
 	req.Header.Set("X-GitHub-Api-Version", "2022-11-28")
-	var profile Profile
+	var profile githubProfile
 	if err := g.request(req, &profile, "user_profile"); err != nil {
 		return Profile{}, GitHubToken{}, err
 	}
 	if profile.ID <= 0 || strings.TrimSpace(profile.Login) == "" {
 		return Profile{}, GitHubToken{}, &githubAuthError{"user_profile", "invalid_profile", http.StatusOK}
 	}
-	return profile, tokenSet, nil
+	return Profile(profile), tokenSet, nil
 }
 
-func tokenSet(token struct {
-	AccessToken           string `json:"access_token"`
-	RefreshToken          string `json:"refresh_token"`
-	AccessTokenExpiresIn  int64  `json:"expires_in"`
-	RefreshTokenExpiresIn int64  `json:"refresh_token_expires_in"`
-	Scope                 string `json:"scope"`
-	TokenType             string `json:"token_type"`
-	Error                 string `json:"error"`
-}) GitHubToken {
+func tokenSet(token githubTokenPayload) GitHubToken {
 	var accessExpires, refreshExpires *time.Time
 	if token.AccessTokenExpiresIn > 0 {
 		expires := time.Now().UTC().Add(time.Duration(token.AccessTokenExpiresIn) * time.Second)
@@ -196,4 +172,21 @@ func (g *GitHubOAuth) request(req *http.Request, target any, stage string) error
 		return &githubAuthError{stage, networkReason(err, "invalid_response"), resp.StatusCode}
 	}
 	return nil
+}
+
+type githubProfile struct {
+	ID        int64   `json:"id"`
+	Login     string  `json:"login"`
+	Name      *string `json:"name"`
+	AvatarURL *string `json:"avatar_url"`
+}
+
+type githubTokenPayload struct {
+	AccessToken           string `json:"access_token"`
+	RefreshToken          string `json:"refresh_token"`
+	AccessTokenExpiresIn  int64  `json:"expires_in"`
+	RefreshTokenExpiresIn int64  `json:"refresh_token_expires_in"`
+	Scope                 string `json:"scope"`
+	TokenType             string `json:"token_type"`
+	Error                 string `json:"error"`
 }

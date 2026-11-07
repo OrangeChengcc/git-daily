@@ -2,24 +2,26 @@ package readme
 
 import (
 	"time"
+
+	"gitdaily/api/internal/projects"
 )
 
 type ReadmeDetail struct {
-	Content     string    `json:"content"`
-	HTML        *string   `json:"html"`
-	SourceURL   string    `json:"sourceUrl"`
-	CommitSHA   string    `json:"commitSha,omitempty"`
-	ContentHash string    `json:"contentHash"`
-	FetchedAt   time.Time `json:"fetchedAt"`
+	Content     string
+	HTML        *string
+	SourceURL   string
+	CommitSHA   string
+	ContentHash string
+	FetchedAt   time.Time
 }
 
 type MediaItem struct {
-	Position    int32  `json:"position"`
-	Kind        string `json:"kind"`
-	URL         string `json:"url"`
-	AltText     string `json:"altText,omitempty"`
-	Title       string `json:"title,omitempty"`
-	Recommended bool   `json:"recommended"`
+	Position    int32
+	Kind        string
+	URL         string
+	AltText     string
+	Title       string
+	Recommended bool
 }
 
 type SyncCandidate struct {
@@ -33,4 +35,14 @@ type RenderCandidate struct {
 	SourceURL   string
 	ContentHash string
 	Content     string
+}
+
+type DetailResult struct {
+	Project      projects.Project
+	Readme       *ReadmeDetail
+	ReadmeStatus string
+}
+
+type MediaResult struct {
+	Media []MediaItem
 }

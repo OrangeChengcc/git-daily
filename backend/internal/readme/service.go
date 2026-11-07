@@ -27,30 +27,30 @@ func (s *Service) Configure(batchSize int32, checkInterval time.Duration) {
 	s.batchSize, s.checkInterval = batchSize, checkInterval
 }
 
-func (s *Service) Detail(ctx context.Context, id string) (DetailResponse, error) {
+func (s *Service) Detail(ctx context.Context, id string) (DetailResult, error) {
 	if !projectIDPattern.MatchString(id) {
-		return DetailResponse{}, ErrInvalidProjectID
+		return DetailResult{}, ErrInvalidProjectID
 	}
 	project, err := s.projects.GetProject(ctx, id)
 	if errors.Is(err, projects.ErrNotFound) {
-		return DetailResponse{}, ErrProjectNotFound
+		return DetailResult{}, ErrProjectNotFound
 	}
 	if err != nil {
-		return DetailResponse{}, err
+		return DetailResult{}, err
 	}
 	readme, status, err := s.store.ReadDetail(ctx, project.ID)
 	if err != nil {
-		return DetailResponse{}, fmt.Errorf("%w: %v", ErrReadmeUnavailable, err)
+		return DetailResult{}, fmt.Errorf("%w: %v", ErrReadmeUnavailable, err)
 	}
-	return DetailResponse{Project: project, Readme: readme, ReadmeStatus: status}, nil
+	return DetailResult{Project: project, Readme: readme, ReadmeStatus: status}, nil
 }
 
-func (s *Service) Media(ctx context.Context, id string) (MediaResponse, error) {
+func (s *Service) Media(ctx context.Context, id string) (MediaResult, error) {
 	if !projectIDPattern.MatchString(id) {
-		return MediaResponse{}, ErrInvalidProjectID
+		return MediaResult{}, ErrInvalidProjectID
 	}
 	items, err := s.store.ReadMedia(ctx, id)
-	return MediaResponse{Media: items}, err
+	return MediaResult{Media: items}, err
 }
 
 var projectIDPattern = regexp.MustCompile(`^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$`)

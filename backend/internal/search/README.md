@@ -1,5 +1,23 @@
 # 项目搜索
 
+## 文件阅读地图
+
+按“HTTP 输入输出 → 业务流程 → 数据类型与依赖 → 存储实现”的顺序阅读：
+
+| 文件 | 职责 |
+| --- | --- |
+| `handler.go` | 搜索与灵感的 HTTP 输入输出、参数解析与响应转换 |
+| `service.go` | 业务用例、规则和依赖协调 |
+| `model.go` | 业务实体、输入和用例结果，不带 JSON/GORM 标签 |
+| `interfaces.go` | 业务依赖契约；只使用业务类型 |
+| `repository.go` | 数据库访问、存储类型转换和事务 |
+| `persistence_model.go` | 私有 GORM 表映射、查询参数与结果投影 |
+| `queries.go` | 模块私有 SQL/GORM 查询实现 |
+| `cache.go` | 缓存读写、私有 JSON 格式及业务类型转换 |
+| `scheduler.go` | 后台执行时机、取消和重试等待 |
+
+灵感的表与查询投影在 `inspiration_persistence_model.go`，查询实现仍在 `inspiration_queries.go`。
+
 统一分层规则见 [后端架构规范](../../../docs/backend-architecture.md)。
 
 | 职责 | 文件 |
@@ -24,4 +42,4 @@ Service 只依赖 Store、ProjectReader、QueryCache 和 Embedder。模型不可
 
 ## 模块内的模型与查询
 
-索引任务、向量文档、灵感及查询投影由 `persistence_model.go` 私有定义，查询在 `queries.go` 和 `inspiration_queries.go`。项目详情通过 `ProjectReader` 业务接口注入，Service 保留检索排序，不导入项目存储模型。
+索引任务、向量文档、灵感及查询投影由 `persistence_model.go`、`inspiration_persistence_model.go` 私有定义，查询在 `queries.go` 和 `inspiration_queries.go`。项目详情通过 `ProjectReader` 业务接口注入，Service 保留检索排序，不导入项目存储模型。

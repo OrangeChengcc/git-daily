@@ -1,11 +1,30 @@
 # GitHub 登录
 
+## 文件阅读地图
+
+按“HTTP 输入输出 → 业务流程 → 数据类型与依赖 → 存储实现”的顺序阅读：
+
+| 文件 | 职责 |
+| --- | --- |
+| `handler.go` | 登录、回调、会话的 HTTP 输入输出、Cookie 与错误映射 |
+| `service.go` | 业务用例、规则和依赖协调 |
+| `model.go` | 业务实体、输入和用例结果，不带 JSON/GORM 标签 |
+| `interfaces.go` | 业务依赖契约；只使用业务类型 |
+| `repository.go` | 数据库访问、存储类型转换和事务 |
+| `persistence_model.go` | 私有 GORM 表映射、查询参数与结果投影 |
+| `queries.go` | 模块私有 SQL/GORM 查询实现 |
+| `store.go` | Redis 流程与会话存储、私有 JSON 格式 |
+| `github.go` | GitHub OAuth 客户端、上游协议结构及转换 |
+| `errors.go` | 业务错误分类 |
+
+Token 表和查询参数在 `token_persistence_model.go`；Cookie、安全校验和重定向留在 HTTP 边界，上游字段转换在 `github.go`。
+
 Go 负责 GitHub OAuth App 用户授权、Token 交换与用户资料读取，PostgreSQL 保存 users 和加密后的 GitHub 用户 Token，Redis 保存一次性授权流程与登录会话。浏览器通过 Next.js 的 /api/auth/* 同源代理访问 Go；授权回调必须指向前端公开地址。
 
 GitHub OAuth App 请求 `public_repo offline_access`，实现公开仓库 Star 的直接写入和双向同步。`public_repo` 同时包含公开仓库代码及其他操作权限，登录页会明确提示；`offline_access` 使访问令牌 8 小时过期并支持刷新。独立 Star 服务负责令牌读取、刷新、撤销和 Star API 调用，收藏模块不接触明文令牌。详见 [验证记录](../../../docs/github-star-permission-validation.md)。只有 GitHub 明确返回 401 时才撤销本地 Token；上游故障不会隐藏已有收藏。
 
 - GET /api/auth/github：创建随机 state、浏览器绑定 Cookie、PKCE verifier，跳转 GitHub OAuth App 用户授权页，固定申请 `public_repo offline_access`。
-- GET /api/auth/github/callback：通过 state 与浏览器 Cookie 原子消费流程，用 code/verifier 换用户 Token，读取 /user 并按 github_id 更新用户，Token 加密写入 PostgreSQL，撤销浏览器旧会话，再设置新会话 Cookie。
+- GET /api/auth/github/callback：通过 state 与浏览器 Cookie 原子消费流程，用 code/verifier 换用户 Token，读取 /user 并按 github_id 更新用户，Token 加密写入 PostgreSQL，通过 Redis Lua 原子保存新会话并撤销旧会话，成功后设置新会话 Cookie。新会话写入失败时不删除旧会话，也不覆盖浏览器原有会话 Cookie。
 - GET /api/auth/me：返回 {user, loginEnabled}；未登录或会话过期返回 user:null。Redis/数据库故障返回 503，不将故障误报为退出。
 - POST /api/auth/logout：Origin 必须与 APP_BASE_URL 一致，拒绝 Sec-Fetch-Site: cross-site，删除当前会话并清除 Cookie；删除失败保留 Cookie 供重试。
 
@@ -14,6 +33,8 @@ GitHub OAuth App 请求 `public_repo offline_access`，实现公开仓库 Star �
 00007 新增 registration_number，作为固定注册序号通过 /me 返回，在账号菜单展示。00008 将计数改为每日汇总；首次注册使用独立的事务 advisory lock，复查账号后以每日注册数之和加一分配序号，在同一事务内创建用户并增加当日注册数；已有用户只更新资料，不占号。注册失败回滚，删除账号不减少汇总，不重用序号。数据迁移及计数口径见 ../statistics/README.md。
 
 Redis 键前缀为 gitdaily:auth:v1:。flow:<SHA256(state:browserSecret)> 保存 verifier 与站内返回路径，10 分钟过期，GETDEL 防重放；session:<SHA256(token)> 保存用户 ID、创建与过期时间，默认 7 天，固定有效期且不自动续期。GitHub OAuth Token 不放入 Redis，浏览器只持有随机会话 Token。Redis 必须支持 GETDEL（6.2+）。Redis 重启或丢失会话后需要重新登录。
+
+会话替换保持原有 Redis Key 和 Cookie 格式，Lua 先 SET 新会话再 DEL 旧会话；SET 被拒绝时不会执行 DEL。Token 刷新通过 `TokenStore.UpdateGitHubToken` 在 PostgreSQL 事务内对用户的 Token 行执行 `SELECT FOR UPDATE`，获得锁后重读最新令牌、检查过期时间，再调用 GitHub 并加密保存；多个实例共用同一数据库时，后到者会复用已刷新的令牌。锁持有至事务提交或回滚，等待锁和上游调用均受请求 context 限制；回调失败回滚，不覆盖已有令牌。此修复不需要数据库迁移。
 
 Cookie 为 HttpOnly、SameSite=Lax、Path=/、不设置 Domain。生产 APP_BASE_URL 必须 HTTPS，自动启用 Secure 和 __Host- 前缀；HTTP 仅允许 localhost/127.0.0.1/::1。本地访问地址、APP_BASE_URL 和 GitHub 回调域名必须保持一致。多个并行登录流程以同一浏览器最近发起的登录为准。
 
@@ -47,4 +68,4 @@ Next.js rewrites 本身保留客户端提供的 X-Forwarded-For，不能仅将 N
 
 ## 模块内的模型与查询
 
-用户、加密 Token 的 GORM 行类型位于 `persistence_model.go`，查询位于 `queries.go` 与 `token_queries.go`；业务 `User`、Token 和 HTTP 响应分别维护，存储类型不导出。
+用户和加密 Token 的 GORM 行类型分别位于 `persistence_model.go`、`token_persistence_model.go`，查询位于 `queries.go` 与 `token_queries.go`；业务 `User`、Token 和 HTTP 响应分别维护，存储类型不导出。

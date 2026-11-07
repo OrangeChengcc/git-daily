@@ -8,9 +8,9 @@ type Service struct {
 }
 
 func NewService(store Store, sync *SyncService) *Service { return &Service{store: store, sync: sync} }
-func (s *Service) List(ctx context.Context, userID string) (ListResponse, error) {
+func (s *Service) List(ctx context.Context, userID string) (ListResult, error) {
 	ids, err := s.store.List(ctx, userID)
-	return ListResponse{ProjectIDs: ids}, err
+	return ListResult{ProjectIDs: ids}, err
 }
 
 func (s *Service) Add(ctx context.Context, userID, projectID string) error {

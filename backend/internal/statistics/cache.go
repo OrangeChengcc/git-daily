@@ -34,10 +34,7 @@ func (c *RedisCache) Get(ctx context.Context) (Totals, bool) {
 	if err != nil {
 		return Totals{}, false
 	}
-	var cached struct {
-		TotalVisits          *int64 `json:"totalVisits"`
-		TotalRegisteredUsers *int64 `json:"totalRegisteredUsers"`
-	}
+	var cached totalsCacheRecord
 	if err := json.Unmarshal([]byte(value), &cached); err != nil || cached.TotalVisits == nil || cached.TotalRegisteredUsers == nil || *cached.TotalVisits < 0 || *cached.TotalRegisteredUsers < 0 {
 		return Totals{}, false
 	}
@@ -48,11 +45,20 @@ func (c *RedisCache) Set(ctx context.Context, totals Totals) {
 	if c.client == nil {
 		return
 	}
-	value, err := json.Marshal(totals)
+	value, err := json.Marshal(totalsToCache(totals))
 	if err != nil {
 		return
 	}
 	cacheCtx, cancel := context.WithTimeout(ctx, statisticsCacheTimeout)
 	defer cancel()
 	_ = c.client.Set(cacheCtx, c.cacheKey(), value, statisticsCacheTTL).Err()
+}
+
+type totalsCacheRecord struct {
+	TotalVisits          *int64 `json:"totalVisits"`
+	TotalRegisteredUsers *int64 `json:"totalRegisteredUsers"`
+}
+
+func totalsToCache(value Totals) totalsCacheRecord {
+	return totalsCacheRecord{TotalVisits: &value.TotalVisits, TotalRegisteredUsers: &value.TotalRegisteredUsers}
 }

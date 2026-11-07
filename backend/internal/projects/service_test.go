@@ -114,15 +114,15 @@ func TestSyncUsesStableGitHubIDAfterTransfer(t *testing.T) {
 }
 
 type fakeCache struct {
-	result        ListResponse
+	result        ListResult
 	err           error
 	invalidations int
 	writes        int
 }
 
-func (c *fakeCache) Get(context.Context) (ListResponse, string, error) { return c.result, "0", c.err }
-func (c *fakeCache) Set(context.Context, ListResponse, string) error   { c.writes++; return nil }
-func (c *fakeCache) Invalidate(context.Context) error                  { c.invalidations++; return nil }
+func (c *fakeCache) Get(context.Context) (ListResult, string, error) { return c.result, "0", c.err }
+func (c *fakeCache) Set(context.Context, ListResult, string) error   { c.writes++; return nil }
+func (c *fakeCache) Invalidate(context.Context) error                { c.invalidations++; return nil }
 
 func TestFailedSyncPreservesSuccessfulMetadata(t *testing.T) {
 	row := projectCatalogRow{ID: "owner/repo", Stars: number(123), SyncedAt: timestamp(time.Now())}
@@ -187,7 +187,7 @@ func TestCacheOutageFallsBackToDatabase(t *testing.T) {
 
 func TestCacheHitDoesNotReadDatabase(t *testing.T) {
 	store := &fakeStore{err: errors.New("database unavailable")}
-	cache := &fakeCache{result: ListResponse{Projects: []Project{{ID: "cached/repo"}}}}
+	cache := &fakeCache{result: ListResult{Projects: []Project{{ID: "cached/repo"}}}}
 	result, err := NewService(store, nil, cache).List(context.Background())
 	if err != nil || result.Projects[0].ID != "cached/repo" {
 		t.Fatal("expected cached response")

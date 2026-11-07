@@ -6,19 +6,22 @@ import { useEffect, useRef, useState } from "react";
 import { Icon } from "@/components/ui/icon";
 import { SiteFooter } from "@/components/ui/site-footer";
 import { useFavorites } from "@/features/favorites/favorites-provider";
+import { usePersistentValue } from "@/hooks/use-persistent-value";
 import type { Project } from "@/features/projects/types";
 import { DailyProjectCard } from "./daily-project-card";
 import { DailyCalendar } from "./daily-calendar";
 
 type CardTransition = { from: number; to: number; direction: "previous" | "next" };
 
-export function DailyRecommendations({ projects, date, today, backendUnavailable }: {
+export function DailyRecommendations({ projects, date, today, startDate, backendUnavailable }: {
   projects: readonly Project[];
   date: string;
   today: string;
+  startDate: string;
   backendUnavailable: boolean;
 }) {
   const [index, setIndex] = useState(0);
+  const [storedIndex, writeIndex] = usePersistentValue(`gitdaily-daily-index:${date}`, "0");
   const [transition, setTransition] = useState<CardTransition | null>(null);
   const transitionLock = useRef(false);
   const transitionTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -27,6 +30,12 @@ export function DailyRecommendations({ projects, date, today, backendUnavailable
   const { saved, toggle } = useFavorites();
   const isToday = date === today;
   const recommendationTitle = isToday ? "今日推荐" : `${Number(date.slice(5, 7))}月${Number(date.slice(8, 10))}日推荐`;
+
+  useEffect(() => {
+    const parsed = Number.parseInt(storedIndex || "0", 10);
+    const restored = Number.isSafeInteger(parsed) && parsed >= 0 ? Math.min(parsed, Math.max(0, projects.length - 1)) : 0;
+    setIndex(restored);
+  }, [projects.length, storedIndex]);
 
   useEffect(() => () => {
     if (transitionTimer.current) clearTimeout(transitionTimer.current);
@@ -44,6 +53,7 @@ export function DailyRecommendations({ projects, date, today, backendUnavailable
     const to = index + (direction === "next" ? 1 : -1);
     if (to < 0 || to >= projects.length) return;
     setIndex(to);
+    writeIndex(String(to));
     if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     transitionLock.current = true;
     setTransition({ from: index, to, direction });
@@ -68,7 +78,7 @@ export function DailyRecommendations({ projects, date, today, backendUnavailable
       <section className="hero daily-hero fade-in">
         <h1>{recommendationTitle}</h1>
       </section>
-      <DailyCalendar date={date} today={today} />
+      <DailyCalendar date={date} today={today} startDate={startDate} />
       <div className="daily-layout">
         <section className="daily-recommendations" aria-label={`${date} 项目推荐`}>
           {current ? <>

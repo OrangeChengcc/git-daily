@@ -6,6 +6,37 @@ info:
 servers:
   - url: http://127.0.0.1:8080
 paths:
+  /api/v1/daily:
+    get:
+      operationId: listDailyRecommendations
+      summary: 按北京时间日期读取已发布的每日推荐，名单和顺序固定，项目资料持续更新
+      description: 每日北京时间 00:05 自动发布。读取不生成推荐、不请求 GitHub。Redis 正常结果默认缓存 60 秒，空结果 30 秒，故障回退数据库。所有用户共享名单，收藏状态独立读取。
+      parameters:
+        - name: date
+          in: query
+          schema:
+            type: string
+            format: date
+          description: YYYY-MM-DD；默认北京时间今天，必须介于 DAILY_START_DATE 与今天之间，拒绝重复参数及空参数
+      responses:
+        '200':
+          description: 按发布顺序返回项目；合法日期尚无记录时 projects 为空，unavailable 仅表示项目资料存在同步异常
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DailyResponse'
+        '400':
+          description: 日期格式、范围或参数数量无效
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: 缓存未命中且数据库不可用，不将查询错误缓存为空结果
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
   /api/v1/search:
     get:
       operationId: searchProjects
@@ -549,8 +580,8 @@ paths:
   /api/v1/top100:
     get:
       operationId: listTop100Projects
-      summary: GitHub 全站公开仓库 Star 前 100，每七天发布独立排名快照
-      description: GitHub 搜索按 Star 降序，包含 Fork 和已归档仓库。读取不调用 GitHub、不排序全部项目；按已发布排名分页并关联当前项目资料。Star 数更新不改变本期排名。
+      summary: GitHub 全站公开仓库 Star 前 100，每七天更新当前榜单
+      description: GitHub 搜索按 Star 降序，包含 Fork 和已归档仓库。排名仅存 Redis 的有序项目 ID 和获取时间，无专用榜单表；读取不调用 GitHub、不排序全部项目，按排名分页并关联当前项目资料。Star 数更新不改变本期排名。
       parameters:
         - name: page
           in: query
@@ -988,20 +1019,36 @@ components:
               type: integer
               minimum: 1
               maximum: 100
+    DailyResponse:
+      type: object
+      required: [date, today, startDate, projects, unavailable]
+      properties:
+        date:
+          type: string
+          format: date
+        today:
+          type: string
+          format: date
+          description: 当前北京时间日期
+        startDate:
+          type: string
+          format: date
+          description: 最早可查询日期
+        projects:
+          type: array
+          items:
+            $ref: '#/components/schemas/Project'
+        unavailable:
+          type: boolean
     Top100Response:
       type: object
-      required: [projects, snapshotId, page, pageSize, total, unavailable, updatedAt]
+      required: [projects, page, pageSize, total, unavailable, updatedAt]
       properties:
         projects:
           type: array
           maxItems: 20
           items:
             $ref: '#/components/schemas/Top100Project'
-        snapshotId:
-          type: integer
-          format: int64
-          nullable: true
-          description: 当前已发布榜单版本；首次发布前为 null
         page:
           type: integer
           minimum: 1

@@ -41,7 +41,8 @@ func (h *StarHandler) Get(c *gin.Context) {
 
 func (h *StarHandler) Put(c *gin.Context) {
 	w, r := c.Writer, c.Request
-	if r.Header.Get("Origin") != h.origin || r.Header.Get("Sec-Fetch-Site") == "cross-site" {
+	request := parseStarRequest(r)
+	if !request.validOrigin(h.origin) {
 		h.respond(w, http.StatusForbidden, StarError{Code: "origin_rejected", Error: "请求来源无效"})
 		return
 	}

@@ -11,6 +11,9 @@ import (
 	"gitdaily/api/internal/auth"
 	"gitdaily/api/internal/favorites"
 	"gitdaily/api/internal/projects"
+	projectdaily "gitdaily/api/internal/projects/daily"
+	projecttop100 "gitdaily/api/internal/projects/top100"
+	projecttrending "gitdaily/api/internal/projects/trending"
 	"gitdaily/api/internal/readme"
 	"gitdaily/api/internal/search"
 	"gitdaily/api/internal/site"
@@ -21,8 +24,9 @@ import (
 func handlerFixtures() Handlers {
 	return Handlers{
 		Projects:       projects.NewHandler(nil),
-		Trending:       projects.NewTrendingHandler(nil),
-		Top100:         projects.NewTop100Handler(nil),
+		Trending:       projecttrending.NewTrendingHandler(nil),
+		Top100:         projecttop100.NewTop100Handler(nil),
+		Daily:          projectdaily.NewDailyHandler(nil),
 		Repository:     site.NewHandler(nil),
 		RepositoryStar: site.NewStarHandler(nil, nil, ""),
 		Auth:           auth.NewHandler(nil, auth.Options{}),
@@ -45,6 +49,7 @@ func TestPublicRouteContract(t *testing.T) {
 		"GET /api/v1/projects",
 		"GET /api/v1/trending",
 		"GET /api/v1/top100",
+		"GET /api/v1/daily",
 		"GET /api/v1/site/repository",
 		"GET /api/v1/site/repository/star",
 		"PUT /api/v1/site/repository/star",

@@ -86,8 +86,8 @@ func fuse(keywords []KeywordCandidate, vectors []VectorCandidate) []ranked {
 	return out
 }
 
-func (s *Service) Search(ctx context.Context, query string) (Response, error) {
-	result := Response{Query: query, Projects: []Hit{}, Mode: "keyword", Degraded: true}
+func (s *Service) Search(ctx context.Context, query string) (SearchResult, error) {
+	result := SearchResult{Query: query, Projects: []Hit{}, Mode: "keyword", Degraded: true}
 	keywords, err := s.store.Keywords(ctx, query)
 	if err != nil {
 		return result, err
@@ -151,7 +151,7 @@ func (s *Service) Search(ctx context.Context, query string) (Response, error) {
 	return result, nil
 }
 
-func (s *Service) Inspirations(ctx context.Context) (InspirationsResponse, error) {
+func (s *Service) Inspirations(ctx context.Context) (InspirationsResult, error) {
 	items, err := s.store.Inspirations(ctx)
-	return InspirationsResponse{Items: items}, err
+	return InspirationsResult{Items: items}, err
 }

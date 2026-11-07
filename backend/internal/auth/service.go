@@ -84,14 +84,10 @@ func (s *Service) CompleteLogin(ctx context.Context, input CompleteLoginInput) (
 			return fail("unavailable")
 		}
 	}
-	// Replace the old session only after GitHub authorization and persistence succeed.
-	if err := s.Logout(ctx, input.PreviousSession); err != nil {
-		return fail("unavailable")
-	}
 	token := randomToken()
 	now := time.Now().UTC()
 	session := Session{UserID: user.ID, CreatedAt: now, ExpiresAt: now.Add(s.sessionTTL)}
-	if err := s.store.SaveSession(ctx, token, session, s.sessionTTL); err != nil {
+	if err := s.store.ReplaceSession(ctx, input.PreviousSession, token, session, s.sessionTTL); err != nil {
 		return fail("unavailable")
 	}
 	result.SessionToken = token

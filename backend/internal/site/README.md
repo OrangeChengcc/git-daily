@@ -1,5 +1,21 @@
 # GitDaily 站点仓库
 
+## 文件阅读地图
+
+按“HTTP 输入输出 → 业务流程 → 数据类型与依赖 → 存储实现”的顺序阅读：
+
+| 文件 | 职责 |
+| --- | --- |
+| `handler.go` | 公开仓库 HTTP 查询、共用响应及会话解析接口 |
+| `star_handler.go` | 用户 Star 查询、写入、来源校验与 HTTP 错误映射 |
+| `service.go` | 公开仓库查询、新鲜度与故障回退 |
+| `star_service.go` | 用户 Star 用例及公开缓存失效 |
+| `model.go` | 业务实体、输入和用例结果，不带 JSON/GORM 标签 |
+| `interfaces.go` | 业务依赖契约；只使用业务类型 |
+| `cache.go` | 缓存读写、私有 JSON 格式及业务类型转换 |
+
+公开仓库查询与 Star 查询无额外参数；`handler.go` 定义 Star 写入所校验的来源 Header。该模块不使用数据库，因此没有 Repository、表映射和 SQL 查询文件。
+
 固定仓库为 `OrangeChengcc/git-daily`，浏览器不传仓库或用户 ID。公开信息与用户 Star 状态使用独立接口和凭据，不新增数据库表。
 
 - `GET /api/v1/site/repository`：使用服务端 GitHub Token 读取公开 Star 总数，10 分钟新鲜度。Redis 和进程内均保留成功快照，失败返回旧值并标记 unavailable；没有成功快照才返回 503。
@@ -16,10 +32,10 @@
 
 ## 分层阅读入口
 
-公开仓库：`handler.go → service.go → RepositorySource / RepositoryCache`，`cache.go` 处理 Redis 快照与版本。用户 Star：`star_handler.go → star_service.go → RepositoryStars`，成功后由业务层触发公开缓存失效。`interfaces.go` 定义业务依赖，`http_interfaces.go` 仅承载 HTTP 会话解析边界，`model.go` 保存响应结构。
+公开仓库：`handler.go → service.go → RepositorySource / RepositoryCache`，`cache.go` 处理 Redis 快照与版本。用户 Star：`star_handler.go → star_service.go → RepositoryStars`，成功后由业务层触发公开缓存失效。`interfaces.go` 定义业务依赖，`handler.go` 承载 HTTP 会话解析边界与响应结构，`model.go` 保存业务快照。
 
 统一格式见 [后端架构规范](../../../docs/backend-architecture.md)。
 
 ## 模块内的模型与查询
 
-HTTP 响应结构位于 `response.go`，身份读取保持在 HTTP 边界；本模块不需要数据库存储模型。
+HTTP 输入、响应结构和转换位于 `handler.go` / `star_handler.go`，身份读取保持在 HTTP 边界；本模块不需要数据库存储模型。

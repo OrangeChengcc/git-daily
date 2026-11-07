@@ -41,7 +41,7 @@ projects 保留应用 id、synced_at、sync_attempted_at 和 sync_failed，共 4
 
 00004 已删除 name、fallback_language、position。github_name 同时作为展示名称；尚未获取名称时，前端从 github_full_name 或 id 提取仓库名。language 为空时接口显示“未指定语言”。项目按 stars 降序排列，空值最后，同分按 id 升序。
 
-project_enrichments.description 保存中文短介绍；projects.github_description 保存仓库作者的原始简介。GitHub 同步不更新应用简介。README AI 总结流程已移除；已有中文简介及其源哈希、生成规则版本与生成时间保留，README 同步不再改写简介，旧精选简介的未知来源保持为空。
+project_enrichments.description 保存中文短介绍及其单项目生成任务状态；projects.github_description 保存仓库作者的原始简介。GitHub 同步不更新已有应用简介。简介生成只使用项目名称、GitHub 原始简介和 topics，不读取 README；生成器只填充空简介，任务失败按退避时间重试，不保存模型版本或生成历史。
 
 应用 id 保持稳定，以兼容浏览器已有收藏；github_id 保存 GitHub 数字身份，github_full_name 保存接口返回的当前仓库路径。前端使用 html_url 构造仓库链接，通过 owner.login 展示作者，并在缺失时回退到 fullName 路径。作者头像仅允许 GitHub 头像域名的 HTTPS URL，加载失败时回退本地图标。
 
@@ -49,61 +49,9 @@ project_enrichments.description 保存中文短介绍；projects.github_descript
 
 不保存完整 owner 或 license 对象，仅提取上表确认的三个值。organization、custom_properties、parent、source 等对象及其他未选中的字段继续忽略，包括临时凭据、重复计数、API 地址模板、仓库大小和功能开关等。
 
-## Star 历史与增长统计（00005）
+## Star 历史与增长统计
 
-新增两张表，均通过 project_id 关联 projects.id；项目名称、头像、简介、总 Star 等继续保存在 projects。项目删除时级联删除其历史与统计。可通过 make sync-stars 手动获取官方历史并计算 1/7/30 日统计。当前 Trending 页面按官网各周期前 15 项展示，排名和增长量来自网页快照，不读取本表进行全库排名；具体数据流见 architecture.md。
-
-### project_star_history
-
-每行保存一个项目在某一周的官方 Star 历史，来源为 `GET /repos/{owner}/{repo}/stargazers/history`。
-
-| 字段 | PostgreSQL 类型 | 含义 |
-| --- | --- | --- |
-| project_id | text，非空 | 关联项目的稳定应用 id |
-| week_start | bigint，非空 | API 的 week，原始 Unix 秒时间戳 |
-| weekly_total | bigint，非空 | API 的 total，该周新增 Star 数，不是累计 Star |
-| daily_counts | bigint[]，非空 | API 的 days，七个非负整数，按周日到周六排列 |
-| fetched_at | timestamptz，非空，默认 now() | 该周数据最近一次成功获取时间 |
-
-联合主键为 (project_id, week_start)。周时间戳与计数非负；daily_counts 必须是一维、从下标 1 开始的七项数组，不允许 NULL 元素。重复同步覆盖该周数据，不做累加。零增长周也应保留，缺失数据不能当作零。
-
-保留数据源的周与日边界；GitHub 不保证它们与 UTC 对齐，不能直接宣称为北京时间自然日统计。项目累计 Star 仍使用 projects.stars。
-
-### project_trending_stats
-
-每个项目最多一行，保存从周历史计算得到的增长量，供后续列表关联查询使用。
-
-| 字段 | PostgreSQL 类型 | 含义 |
-| --- | --- | --- |
-| project_id | text，主键 | 关联项目的稳定应用 id |
-| stars_today | bigint，可空 | 数据源当日新增 Star |
-| stars_7d | bigint，可空 | 包含当日在内最近 7 个数据源自然日的新增 Star |
-| stars_30d | bigint，可空 | 包含当日在内最近 30 个数据源自然日的新增 Star |
-| calculated_at | timestamptz，可空 | 最近一次成功计算时间，尚未计算时为空 |
-| sync_attempted_at | timestamptz，可空 | 最近一次历史同步尝试时间 |
-| sync_failed | boolean，非空，默认 false | 最近一次同步是否失败 |
-
-三个增长字段只允许非负数或 NULL；NULL 表示尚无可用统计，0 表示确认没有增长，不设置默认零值。后续计算必须确认各窗口的数据完整性；同步失败时保留上次成功数值与 calculated_at，仅更新尝试时间与失败状态。calculated_at 用于判断统计是否过期；旧日期的 stars_today 不能当作今天的数据。
-
-三个增长字段分别建立降序、NULL 最后且带 project_id 的索引。本表不存 rank，统计范围为已收录项目池，不代表 GitHub 官方 Trending 排名。若展示本表统计，周期应标为“今日 / 近 7 天 / 近 30 天”；当前 Trending 页的“今日 / 本周 / 本月”直接对应官网三个周期。
-
-### 00005 本机执行记录（2026-10-31）
-
-- 已应用到本地 PostgreSQL 的 gitdaily 数据库，goose 版本为 5；两张新表均为空，尚未采集 Star 历史。
-- 迁移前后逐项比较，现有 1000 个项目及分类数据完全一致；projects 原有字段未改动。
-- 备份：backend/.local/backups/gitdaily-before-00005-20261031-221022.dump；核验记录：backend/.local/schema-00005-record.json，均不提交 Git。
-- 已在独立 PostgreSQL schema 验证从 00004 升级、重复执行、回滚与重新升级，以及联合主键、外键、计数和数组约束、NULL 默认值、按周覆盖与级联删除；隔离 schema 已清理。
-- 已更新数据库存储模型，Go 测试与 vet 通过。此次未接入采集任务或前端榜单数据。
-
-### Trending 官网接入记录（2026-10-31）
-
-- 页面改为读取官网各周期前 15 项，不分页，不从已有项目增长量重排；全库 Star 历史后台任务未启动，历史表保留手动采集能力。
-- 已成功获取今日 14 项、本周与本月各 15 项，并逐项与官网顺序比对一致；官网今日不足 15 项，保留实际数量。
-- 对榜单项目通过官方仓库 API 补齐资料，新增 14 个项目，项目库共 1014 个；原有稳定 id、分类与中文介绍继续保留。
-- 官网榜单保存在独立 Redis 键与进程内快照，失败保留上次成功结果；本地网页抓取使用现有系统代理的地址，配置于被忽略的 backend/.env。
-- 已验证周期切换、无分页、收藏跳转、桌面和移动端无横向溢出；Go race 测试（含隔离 PostgreSQL/Redis 集成）、vet、前端类型检查与构建通过。
-
-历史迁移 00002 曾删除 license、owner_login、owner_avatar_url。后续迁移 00003 恢复这三列，并通过 GitHub 同步重新填充，前端恢复头像和许可证展示，同时保留订阅人数。
+Star History 及其增长统计已由迁移 00029 移除。当前 Trending 页面使用 GitHub Trending 官网榜单快照，项目累计 Star 保存在 `projects.stars`。
 
 ## 迁移与恢复
 

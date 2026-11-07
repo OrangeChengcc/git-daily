@@ -27,6 +27,14 @@ func (s *tokenStore) GetGitHubToken(_ context.Context, _ string) (auth.GitHubTok
 	return s.token, nil
 }
 
+func (s *tokenStore) UpdateGitHubToken(ctx context.Context, id string, update func(auth.GitHubToken) (auth.GitHubToken, error)) (auth.GitHubToken, error) {
+	token, err := update(s.token)
+	if err != nil {
+		return auth.GitHubToken{}, err
+	}
+	return token, s.SaveGitHubToken(ctx, id, token)
+}
+
 func (s *tokenStore) RevokeGitHubToken(context.Context, string) error { return nil }
 func (s *tokenStore) ListGitHubTokenUserIDs(context.Context) ([]string, error) {
 	return []string{"user"}, nil

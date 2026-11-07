@@ -1,23 +1,40 @@
 # 项目业务
 
-统一分层规则见 [后端架构规范](../../../docs/backend-architecture.md)。Handler 只调用 Service，Service 通过业务接口访问存储、缓存与 GitHub。
+## 目录阅读地图
 
-- handler.go：项目列表 JSON 与 503 错误响应。
-- service.go：项目查询、缓存降级与 GitHub 同步业务；scheduler.go：启动与周期调度。
-- repository.go：GORM 数据访问、DTO 转换和同步互斥锁。
-- import.go：完整仓库详情的事务导入、GitHub ID 去重和已有业务字段保留。
-- cache.go：Redis 版本化缓存与失效。
-- model.go：公开接口模型，不包含图标、颜色等前端展示配置。
+`projects` 根包是项目资料 Catalog，负责项目列表、导入、资料同步和公共 `Project` 业务模型。独立业务位于子包：
 
-已有 GitHub 数字 ID 的项目按 ID 同步元数据，避免仓库改名、转移或旧路径被其他仓库复用时同步失败或覆盖身份；缺少 ID 才按当前路径获取。成功后更新 github_full_name、链接及同步状态，保留稳定应用 id、收藏和中文简介，失效列表缓存。后续 README 同步从保存的最新路径获取内容。
-- trending_handler.go / trending_service.go：Trending HTTP 入口与官网各周期前 15 项查询、同步；trending_scheduler.go：调度；trending_cache.go：Redis 快照。保留官网顺序，不分页。
-- star_history_service.go / star_history_model.go：独立的 Star 历史日窗口计算与业务模型。
-- trending_repository.go：周历史与统计的事务写入、同步失败保留数据及独立同步锁。
-- star_history_sync_service.go：手动官方 Star 历史同步、限速并发与限流处理；当前不作为页面后台任务启动。
+```text
+projects/
+├── handler.go / service.go / model.go       项目列表与资料同步
+├── repository.go / queries.go               项目资料及跨榜单存储
+├── cache.go                                 项目列表缓存
+├── description_*.go                          中文简介任务、DeepSeek 客户端与持久化
+├── daily/                                    每日推荐
+│   ├── handler.go / service.go / model.go
+│   ├── interfaces.go / sync_service.go
+│   └── scheduler.go
+├── trending/                                 官网 Trending
+│   ├── handler.go / service.go / model.go
+│   ├── interfaces.go / sync_service.go
+│   └── scheduler.go
+└── top100/                                   Top100 榜单
+    ├── handler.go / service.go / model.go
+    ├── interfaces.go / sync_service.go
+    └── scheduler.go
+```
 
-- top100_handler.go / top100_service.go：Top100 分页 HTTP 入口与周榜业务；top100_scheduler.go：每七天刷新检查；top100_model.go / top100_interfaces.go：数据和依赖契约。
-- top100_repository.go：榜单事务发布、GitHub ID 到稳定项目 ID 的关联及实时项目资料读取。详见 [Top100](../../../docs/top100.md)。
+每个子包按 Handler → Service → Model/Interfaces → 根包存储接口阅读。Daily、Trending、Top100 的存储查询仍与 `project_catalog` 有跨表关联，暂由根包 `Repository` 实现对应业务接口；后续若存储复杂度继续增长，再将各自的持久化模型和查询一并下沉。
 
+- `handler.go`：项目列表 HTTP 输入输出和公共项目响应。
+- `service.go` / `sync_service.go`：项目资料读取、导入和定时同步。
+- `repository.go` / `sync_repository.go`：项目资料、同步状态、事务和互斥锁。
+- `cache.go`：项目列表 Redis 版本缓存。
+- `daily/`：日期校验、每日名单读取、分档选择、发布和 00:05 调度。
+- `trending/`：官网榜单读取、同步和缓存。
+- `top100/`：Top100 Redis 排名、分页资料合并、每周抓取和调度。
+
+统一分层规则见 [后端架构规范](../../../docs/backend-architecture.md)。
 
 ## 项目资料按天同步（00021 / 00023）
 
@@ -71,6 +88,14 @@ go run ./cmd/import-projects -limit 3000 -query 'is:public fork:true' \
 
 00024 删除应用标签表及相关模型、查询和接口字段。`project_catalog` 只关联 GitHub 项目与独立简介；GitHub 原生 Topics 保留。项目缓存使用 v6，官网榜单缓存使用 v3。
 
+## 项目中文简介生成（00026）
+
+`project_enrichments` 同时保存项目中文短简介和一个项目级任务状态。后台只处理 `description` 为空的项目，使用项目名称、`github_description` 和 GitHub `topics`，不读取 README。DeepSeek 生成要求为 5～10 个汉字的中文短语，服务端校验长度、字符集及空白/标点后才写入。
+
+默认使用 `DESCRIPTION_API_URL`、`DESCRIPTION_API_KEY`、`DESCRIPTION_MODEL`、`DESCRIPTION_POLL_INTERVAL=5m` 和 `DESCRIPTION_BATCH_SIZE=20`。批次失败按 1/2/4/8/16/32 分钟退避，worker 会回收超过五分钟未完成的任务。生成结果只写入空简介，已有人工简介保留；成功后失效项目列表缓存，搜索索引会在下一轮刷新中检测到简介变化。
+
+启动后台 API 时自动运行；也可配置密钥后执行 `make generate-descriptions` 处理一批任务。没有 `DESCRIPTION_API_KEY` 时生成器保持关闭，项目读取和其他后台任务继续运行。
+
 ## 模块内的模型与查询
 
-项目、项目视图、榜单和 Star 历史的私有存储类型位于 `persistence_model.go`，查询分别位于 `queries.go`、`top100_queries.go` 和 `trending_queries.go`。`ProjectsByIDs` 只返回业务 `Project`，供搜索通过接口读取。
+项目资料、每日推荐和榜单的私有存储类型仍由根包 `persistence_model.go` 及前缀文件维护，数据库查询分别位于 `queries.go`、`daily_queries.go` 和 `trending_queries.go`；Top100 排名存于子包 `top100/cache.go` 的 Redis JSON，无对应数据库表或表映射。业务用例已经进入 `daily/`、`top100/`、`trending/` 子包。`ProjectsByIDs` 只返回业务 `Project`，供搜索通过接口读取。

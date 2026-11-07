@@ -4,14 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"gitdaily/api/internal/httpx"
+	"github.com/gin-gonic/gin"
 	"net/http"
 	"net/netip"
 	"net/url"
 	"time"
-
-	"gitdaily/api/internal/httpx"
-
-	"github.com/gin-gonic/gin"
 )
 
 type Options struct {
@@ -84,7 +82,8 @@ func (h *Handler) Start(c *gin.Context) {
 	if !h.allowLogin(w, r, "start") {
 		return
 	}
-	result, err := h.service.BeginLogin(r.Context(), r.URL.Query().Get("return_to"))
+	request := parseLoginRequest(r)
+	result, err := h.service.BeginLogin(r.Context(), request.ReturnTo)
 	if err != nil {
 		h.fail(w, r, "unavailable")
 		return
@@ -110,9 +109,10 @@ func (h *Handler) Callback(c *gin.Context) {
 	if cookie, err := r.Cookie(h.sessionName); err == nil {
 		previous = cookie.Value
 	}
+	request := parseCallbackRequest(r)
 	result, err := h.service.CompleteLogin(r.Context(), CompleteLoginInput{
-		State: r.URL.Query().Get("state"), BrowserToken: browser, Code: r.URL.Query().Get("code"),
-		Denied: r.URL.Query().Get("error") != "", PreviousSession: previous,
+		State: request.State, BrowserToken: browser, Code: request.Code,
+		Denied: request.Denied, PreviousSession: previous,
 	})
 	if result.FlowConsumed {
 		h.clearCookie(w, h.flowName)
@@ -142,7 +142,7 @@ func (h *Handler) Me(c *gin.Context) {
 		user = &found
 	}
 	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(AuthResponse{User: user, LoginEnabled: h.options.Enabled})
+	_ = json.NewEncoder(w).Encode(newAuthResponse(user, h.options.Enabled))
 }
 
 func (h *Handler) Logout(c *gin.Context) {
@@ -182,5 +182,51 @@ func (h *Handler) fail(w http.ResponseWriter, r *http.Request, reason string) {
 func (h *Handler) writeError(w http.ResponseWriter, status int, message string) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(map[string]string{"error": message})
+	_ = json.NewEncoder(w).Encode(ErrorResponse{Error: message})
+}
+
+// Me and Logout have no query/body parameters; session cookies stay in Handler.
+type LoginRequest struct{ ReturnTo string }
+type CallbackRequest struct {
+	State  string
+	Code   string
+	Denied bool
+}
+
+func parseLoginRequest(r *http.Request) LoginRequest {
+	return LoginRequest{ReturnTo: r.URL.Query().Get("return_to")}
+}
+func parseCallbackRequest(r *http.Request) CallbackRequest {
+	return CallbackRequest{State: r.URL.Query().Get("state"), Code: r.URL.Query().Get("code"), Denied: r.URL.Query().Get("error") != ""}
+}
+
+type UserResponse struct {
+	ID                 string    `json:"id"`
+	RegistrationNumber int64     `json:"registrationNumber"`
+	GitHubID           int64     `json:"githubId"`
+	GitHubLogin        string    `json:"githubLogin"`
+	DisplayName        *string   `json:"displayName"`
+	AvatarURL          *string   `json:"avatarUrl"`
+	CreatedAt          time.Time `json:"createdAt"`
+	UpdatedAt          time.Time `json:"updatedAt"`
+	LastLoginAt        time.Time `json:"lastLoginAt"`
+}
+
+type AuthResponse struct {
+	User         *UserResponse `json:"user"`
+	LoginEnabled bool          `json:"loginEnabled"`
+}
+
+func newAuthResponse(user *User, enabled bool) AuthResponse {
+	result := AuthResponse{LoginEnabled: enabled}
+	if user != nil {
+		response := UserResponse(*user)
+		result.User = &response
+	}
+	return result
+}
+
+// ErrorResponse is the public error body.
+type ErrorResponse struct {
+	Error string `json:"error"`
 }

@@ -10,6 +10,9 @@ import (
 	"gitdaily/api/internal/favorites"
 	"gitdaily/api/internal/httpx"
 	"gitdaily/api/internal/projects"
+	projectdaily "gitdaily/api/internal/projects/daily"
+	projecttop100 "gitdaily/api/internal/projects/top100"
+	projecttrending "gitdaily/api/internal/projects/trending"
 	"gitdaily/api/internal/readme"
 	"gitdaily/api/internal/search"
 	"gitdaily/api/internal/site"
@@ -20,8 +23,9 @@ import (
 
 type Handlers struct {
 	Projects       *projects.Handler
-	Trending       *projects.TrendingHandler
-	Top100         *projects.Top100Handler
+	Trending       *projecttrending.TrendingHandler
+	Top100         *projecttop100.Top100Handler
+	Daily          *projectdaily.DailyHandler
 	Repository     *site.Handler
 	Auth           *auth.Handler
 	Favorites      *favorites.Handler
@@ -55,6 +59,7 @@ func NewRouter(h Handlers, ready func(context.Context) error) *gin.Engine {
 	router.GET("/api/v1/projects", httpx.Timeout(5*time.Second), h.Projects.List)
 	router.GET("/api/v1/trending", httpx.Timeout(5*time.Second), h.Trending.List)
 	router.GET("/api/v1/top100", httpx.Timeout(5*time.Second), h.Top100.List)
+	router.GET("/api/v1/daily", httpx.Timeout(5*time.Second), h.Daily.List)
 	router.GET("/api/v1/site/repository", httpx.Timeout(5*time.Second), h.Repository.Get)
 	router.GET("/api/v1/site/repository/star", httpx.Timeout(6*time.Second), h.RepositoryStar.Get)
 	router.PUT("/api/v1/site/repository/star", httpx.Timeout(6*time.Second), h.RepositoryStar.Put)

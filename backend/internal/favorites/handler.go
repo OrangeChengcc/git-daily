@@ -53,10 +53,10 @@ func (h *Handler) List(c *gin.Context) {
 	}
 	result, err := h.service.List(r.Context(), user.ID)
 	if err != nil {
-		h.respond(w, http.StatusServiceUnavailable, map[string]string{"error": "收藏暂时不可用"})
+		h.respond(w, http.StatusServiceUnavailable, ErrorResponse{Error: "收藏暂时不可用"})
 		return
 	}
-	h.respond(w, http.StatusOK, result)
+	h.respond(w, http.StatusOK, newListResponse(result))
 }
 
 func (h *Handler) Add(c *gin.Context) {
@@ -70,7 +70,7 @@ func (h *Handler) Remove(c *gin.Context) {
 func (h *Handler) Sync(c *gin.Context) {
 	w, r := c.Writer, c.Request
 	if r.Header.Get("Origin") != h.origin || r.Header.Get("Sec-Fetch-Site") == "cross-site" {
-		h.respond(w, http.StatusForbidden, map[string]string{"error": "请求来源无效"})
+		h.respond(w, http.StatusForbidden, ErrorResponse{Error: "请求来源无效"})
 		return
 	}
 	user, err := h.currentUser(w, r)
@@ -79,7 +79,7 @@ func (h *Handler) Sync(c *gin.Context) {
 		return
 	}
 	if err := h.service.Sync(r.Context(), user.ID); errors.Is(err, ErrSyncNotConfigured) {
-		h.respond(w, http.StatusNotImplemented, map[string]string{"error": "GitHub 同步未配置"})
+		h.respond(w, http.StatusNotImplemented, ErrorResponse{Error: "GitHub 同步未配置"})
 		return
 	} else if err != nil {
 		h.syncError(w, err)
@@ -90,7 +90,7 @@ func (h *Handler) Sync(c *gin.Context) {
 
 func (h *Handler) mutate(w http.ResponseWriter, r *http.Request, add bool) {
 	if r.Header.Get("Origin") != h.origin || r.Header.Get("Sec-Fetch-Site") == "cross-site" {
-		h.respond(w, http.StatusForbidden, map[string]string{"error": "请求来源无效"})
+		h.respond(w, http.StatusForbidden, ErrorResponse{Error: "请求来源无效"})
 		return
 	}
 	user, err := h.currentUser(w, r)
@@ -98,38 +98,36 @@ func (h *Handler) mutate(w http.ResponseWriter, r *http.Request, add bool) {
 		h.authError(w, err)
 		return
 	}
-	mediaType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
-	if err != nil || mediaType != "application/json" {
-		h.respond(w, http.StatusUnsupportedMediaType, map[string]string{"error": "需要 JSON 请求"})
+	request, err := parseMutateRequest(w, r)
+	if errors.Is(err, errJSONRequired) {
+		h.respond(w, http.StatusUnsupportedMediaType, ErrorResponse{Error: "需要 JSON 请求"})
 		return
 	}
-	var body mutateRequest
-	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1024))
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&body); err != nil || decoder.Decode(new(any)) != io.EOF || !validProjectID(body.ProjectID) {
-		h.respond(w, http.StatusBadRequest, map[string]string{"error": "无效的项目编号"})
+	if err != nil {
+		h.respond(w, http.StatusBadRequest, ErrorResponse{Error: "无效的项目编号"})
 		return
 	}
+
 	if add {
-		err = h.service.Add(r.Context(), user.ID, body.ProjectID)
+		err = h.service.Add(r.Context(), user.ID, request.ProjectID)
 	} else {
-		err = h.service.Remove(r.Context(), user.ID, body.ProjectID)
+		err = h.service.Remove(r.Context(), user.ID, request.ProjectID)
 	}
 	if errors.Is(err, ErrProjectNotFound) {
-		h.respond(w, http.StatusNotFound, map[string]string{"error": "项目不存在"})
+		h.respond(w, http.StatusNotFound, ErrorResponse{Error: "项目不存在"})
 		return
 	}
 	if errors.Is(err, ErrGitHubNotConnected) {
-		h.respond(w, http.StatusConflict, map[string]string{"error": "请先连接 GitHub Star 同步"})
+		h.respond(w, http.StatusConflict, ErrorResponse{Error: "请先连接 GitHub Star 同步"})
 		return
 	}
 	var permission github.PermissionError
 	if errors.As(err, &permission) {
-		h.respond(w, http.StatusForbidden, map[string]string{"error": "GitHub 不允许此应用修改该仓库的 Star，请前往 GitHub 操作"})
+		h.respond(w, http.StatusForbidden, ErrorResponse{Error: "GitHub 不允许此应用修改该仓库的 Star，请前往 GitHub 操作"})
 		return
 	}
 	if err != nil {
-		h.respond(w, http.StatusServiceUnavailable, map[string]string{"error": "收藏暂时不可用"})
+		h.respond(w, http.StatusServiceUnavailable, ErrorResponse{Error: "收藏暂时不可用"})
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
@@ -137,10 +135,10 @@ func (h *Handler) mutate(w http.ResponseWriter, r *http.Request, add bool) {
 
 func (h *Handler) syncError(w http.ResponseWriter, err error) {
 	if errors.Is(err, ErrGitHubNotConnected) {
-		h.respond(w, http.StatusConflict, map[string]string{"error": "请先连接 GitHub Star 同步"})
+		h.respond(w, http.StatusConflict, ErrorResponse{Error: "请先连接 GitHub Star 同步"})
 		return
 	}
-	h.respond(w, http.StatusServiceUnavailable, map[string]string{"error": "GitHub 收藏同步失败"})
+	h.respond(w, http.StatusServiceUnavailable, ErrorResponse{Error: "GitHub 收藏同步失败"})
 }
 
 func (h *Handler) currentUser(w http.ResponseWriter, r *http.Request) (auth.User, error) {
@@ -149,10 +147,39 @@ func (h *Handler) currentUser(w http.ResponseWriter, r *http.Request) (auth.User
 
 func (h *Handler) authError(w http.ResponseWriter, err error) {
 	if errors.Is(err, auth.ErrNotFound) {
-		h.respond(w, http.StatusUnauthorized, map[string]string{"error": "请先登录"})
+		h.respond(w, http.StatusUnauthorized, ErrorResponse{Error: "请先登录"})
 		return
 	}
-	h.respond(w, http.StatusServiceUnavailable, map[string]string{"error": "登录服务暂时不可用"})
+	h.respond(w, http.StatusServiceUnavailable, ErrorResponse{Error: "登录服务暂时不可用"})
+}
+
+func (h *Handler) respond(w http.ResponseWriter, status int, body any) {
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(body)
+}
+
+var errInvalidProjectRequest = errors.New("invalid project request")
+var errJSONRequired = errors.New("JSON request required")
+
+type MutateRequest struct {
+	ProjectID string `json:"projectId"`
+}
+
+func parseMutateRequest(w http.ResponseWriter, r *http.Request) (MutateRequest, error) {
+	mediaType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	if err != nil || mediaType != "application/json" {
+		return MutateRequest{}, errJSONRequired
+	}
+	var body MutateRequest
+	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1024))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&body); err != nil || decoder.Decode(new(any)) != io.EOF || !validProjectID(body.ProjectID) {
+		return MutateRequest{}, errInvalidProjectRequest
+	}
+	return body, nil
 }
 
 func validProjectID(value string) bool {
@@ -172,10 +199,19 @@ func validPart(value string) bool {
 	return true
 }
 
-func (h *Handler) respond(w http.ResponseWriter, status int, body any) {
-	w.Header().Set("Cache-Control", "no-store")
-	w.Header().Set("Content-Type", "application/json")
-	w.Header().Set("X-Content-Type-Options", "nosniff")
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(body)
+type ListResponse struct {
+	ProjectIDs []string `json:"projectIds"`
+}
+
+func newListResponse(result ListResult) ListResponse {
+	return ListResponse{ProjectIDs: result.ProjectIDs}
+}
+
+// ErrorResponse is the public error body.
+type ErrorResponse struct {
+	Error string `json:"error"`
+}
+
+type CurrentUserResolver interface {
+	CurrentUser(http.ResponseWriter, *http.Request) (auth.User, error)
 }

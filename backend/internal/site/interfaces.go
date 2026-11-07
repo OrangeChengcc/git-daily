@@ -22,7 +22,7 @@ type RepositoryInvalidator interface {
 
 type RepositoryCache interface {
 	Revision(context.Context) string
-	Load(context.Context, time.Time) (RepositoryResponse, string, bool)
-	Save(context.Context, RepositoryResponse, string)
+	Load(context.Context, time.Time) (RepositorySnapshot, string, bool)
+	Save(context.Context, RepositorySnapshot, string)
 	Invalidate(context.Context) error
 }

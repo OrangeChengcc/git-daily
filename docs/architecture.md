@@ -13,7 +13,6 @@ Next.js 在服务端通过 HTTP 调用 Go，Go 提供项目、README 原文与 H
 Go 启动/每 15 分钟 → 到期项目（每项 24h）→ GitHub API → 资料变化时更新 PostgreSQL / 失效 Redis
 Go 启动/周期任务 → GitHub Trending 网页各周期前 15 → 官方仓库 API 补齐资料 → PostgreSQL 项目 + Redis 榜单快照
 Trending 页面 → Next.js → Go /api/v1/trending → 官网榜单快照（Redis / 进程内）
-make sync-stars → GitHub Star History API → PostgreSQL 周历史与增长统计（独立于 Trending 排名）
 Go 导入命令 → GitHub Search 按 Star 发现仓库 → 逐仓库 GET 完整详情 → PostgreSQL 去重入库
 浏览器 → Next.js 同源代理 → Go /api/v1/me/favorites → PostgreSQL user_favorites（按 starred_at/created_at 倒序）
 Go 周期任务 → GitHub /user/starred → PostgreSQL user_favorites（按 starred_at 对齐）
@@ -37,10 +36,10 @@ Go 查询接口不等待 GitHub。前端不再保存精选清单、分类定义�
 - 项目元数据定时任务只刷新已有仓库；手动 make import-projects 默认按 Star 发现和导入 1000 个仓库；cmd/import-projects 支持最多 10000 项并自动按 Star 区间拆分搜索。空表时该任务不请求 GitHub；官网 Trending 任务独立获取榜单并补齐对应仓库资料。
 - 单次 GitHub 请求超时 10 秒，资料同步批次上限 10 分钟；按数据库到期队列顺序处理，优先首次未尝试项目。失败 1h/6h 退避，明确限流持久暂停，不批量标记未处理项目失败。
 - 导入需要配置 GitHub Token，搜索公开、非 Fork、至少 10000 Star 的项目，保留已归档仓库。默认两个并发详情请求、全局 300 毫秒请求间隔；失败重试与限流等待由导入命令处理。
-- 搜索结果仅用于发现，入库数据来自逐仓库 GET 的完整元数据；按 GitHub ID 去重，原 id 与中文简介保留，新项目没有生成简介。路径复用冲突拒绝覆盖。
+- 搜索结果仅用于发现，入库数据来自逐仓库 GET 的完整元数据；按 GitHub ID 去重，原 id 与中文简介保留，新项目完整入库后进入简介生成队列。路径复用冲突拒绝覆盖。
 - 搜索页、所选详情字段与导入摘要保存在被忽略的 backend/.local/import-high-stars；同目录重跑可续传，重新获取最新数据时使用新 checkpoint 目录。
 - 多实例使用 PostgreSQL advisory lock，持有连接直至该轮结束。进程退出后连接释放锁。
-- 互斥锁按数据库 schema 隔离，元数据导入/同步与 Star 历史同步使用不同锁；临时集成测试 schema 不阻塞本机运行中的服务。
+- 互斥锁按数据库 schema 隔离；临时集成测试 schema 不阻塞本机运行中的服务。
 - GitHub 失败时只标记同步失败，不清空已有元数据；接口通过 `unavailable` 提示，仍返回历史成功数据。
 - 对已录入但尚未同步的项目，返回数据库中的展示文案，stars 为 null、dataAvailable 为 false。
 - Redis 查询缓存默认 1 分钟，每条同步结果写入后推进缓存版本。并发旧查询只能回填旧版本 key；Redis 不可用时回退 PostgreSQL。
@@ -55,19 +54,17 @@ Go 加载工作目录的 `.env`，已有进程环境变量优先。GitHub Token 
 
 页面只显示 GitHub 官网 `https://github.com/trending?since=daily|weekly|monthly` 各周期前 15 项；官网不足 15 项时按实际数量。github/trending.go 解析公开网页中的 article.Box-row、仓库标题链接和增长量 span，保留原顺序，不按 Star 或站内增长量重排。网页请求不携带 GitHub API 凭据，可单独配置 GITHUB_WEB_PROXY；未配置时使用标准 HTTP 代理环境变量。
 
-`projects/trending_scheduler.go` 调用 `trending_service.go`，在启动和 SYNC_INTERVAL 周期任务中读取三个官网榜单，对去重后的仓库以 300 毫秒间隔调用官方仓库 API 补齐资料。导入复用稳定应用 id 和中文介绍，收藏可在独立的 /saved 页面查询。使用专用榜单互斥锁，并在资料导入期间持有原元数据同步锁；首次榜单刷新完成后再启动全库元数据后台任务，避免初始榜单等待全库同步。
+`projects/trending/scheduler.go` 调用 `projects/trending/service.go`，在启动和 SYNC_INTERVAL 周期任务中读取三个官网榜单，对去重后的仓库以 300 毫秒间隔调用官方仓库 API 补齐资料。导入复用稳定应用 id 和中文介绍，收藏可在独立的 /saved 页面查询。使用专用榜单互斥锁，并在资料导入期间持有原元数据同步锁；首次榜单刷新完成后再启动全库元数据后台任务，避免初始榜单等待全库同步。
 
 每个周期的完整结果发布为不可变的进程内快照，并写入 `gitdaily:trending:official:v3:{period}` Redis 键。缓存不设过期以保留上次成功结果，接口依据更新时间与最近失败状态标记 unavailable；Redis 故障时已有进程内快照仍可读。网页结构改变、上游失败或资料补齐不完整时不覆盖旧榜单。正常更新按 SYNC_INTERVAL，失败最多五分钟后重试，明确 API 限流时按 RetryAt 恢复。
 
 GET /api/v1/trending 只读取快照；period 接受 daily/weekly/monthly，默认 daily，无效周期返回 400。返回最多 15 个项目，page 固定 1、pageSize 固定 15、total 为实际数量，不支持分页；未获取到该周期时返回空数组与 unavailable=true，不回退到全库项目。Next.js 服务端校验响应并合并展示配置，浏览器不持有凭据；页面沿用标题区域高度、主题与登录用户收藏状态；尚未同步或刷新失败时每 30 秒刷新可见页面。
 
-00005 的 project_star_history 和 project_trending_stats 保留为独立历史能力，make sync-stars 使用官方 stargazers/history（2026-03-10）读取最近六周并计算 1/7/30 日窗口。日桶以 week 时间戳为锚点；缺失历史不当作零，仓库创建前可补零，周历史和统计事务覆盖写入，失败保留成功值。当前页面的排名与增长量均来自官网，不使用此统计重新排列官网项目，也不启动全库 Star 历史定时同步。
-
 本机开发复用原 PostgreSQL 5432 和 Redis 6379。项目数据位于独立 gitdaily 数据库，Redis 使用 DB 0 和项目键前缀。make deps-up/status 仅检查共享服务，deps-down 不停止共享服务。旧项目实例 15432/16379 已停止，旧数据与 dump 保留在 backend/.local 供回退。Go 监听 8080，前端监听 8766。Next.js 使用服务端变量 `API_BASE_URL`，不需要浏览器跨域请求。`/healthz` 检查进程；`/readyz` 检查 PostgreSQL 和 Redis，Redis 故障时 readiness 返回 503，但项目查询仍可从数据库读取。
 
 ## 尚未加入
 
-项目管理后台和更大规模的任务队列尚未实现。主题等浏览器偏好沿用 localStorage；收藏需要登录，GitHub Star 列表同步到 user_favorites，独立 Star 服务负责 OAuth Token 刷新和 GitHub Star 写入，当前使用 `public_repo offline_access`；访问令牌 8 小时过期，令牌在 PostgreSQL 中 AES-GCM 加密。README 原文、预渲染 HTML 和外部媒体链接保存在 PostgreSQL，媒体文件不下载；README AI 总结流程已移除，已有项目简介保留。项目发现与导入通过手动 Go 命令提供，定时任务同时负责刷新已入库项目、README 和已授权用户的 Star 列表。
+项目管理后台和更大规模的任务队列尚未实现。主题等浏览器偏好沿用 localStorage；收藏需要登录，GitHub Star 列表同步到 user_favorites，独立 Star 服务负责 OAuth Token 刷新和 GitHub Star 写入，当前使用 `public_repo offline_access`；访问令牌 8 小时过期，令牌在 PostgreSQL 中 AES-GCM 加密。README 原文、预渲染 HTML 和外部媒体链接保存在 PostgreSQL，媒体文件不下载；项目简介生成使用名称、GitHub description 和 topics，独立任务状态并入 project_enrichments。项目发现与导入通过手动 Go 命令提供，定时任务同时负责刷新已入库项目、简介任务、README 和已授权用户的 Star 列表。
 
 ## 用户登录
 
@@ -87,7 +84,7 @@ Next.js 将 /api/auth/* 同源代理到 Go，浏览器不跨域读取 API。Go �
 
 ## GitHub 全站 Top100
 
-`top100_snapshots` / `top100_entries` 保存每周固定排名，所有项目资料通过 `project_catalog` 关联当前项目表。Go 每小时检查榜单年龄，达到七天才从 GitHub 全站公开仓库搜索（包括 Fork 和已归档项目）读取按 Star 降序的前 100；完整导入资料后在事务中发布新榜单，多实例共享同步锁，失败保留旧榜单。手动使用 `make sync-top100`。独立 `GET /api/v1/top100?page=N` 只读取排名及当前页 20 个项目，Next.js 不再调用全量列表进行排名。来源、字段及发布规则见 [Top100](top100.md)。
+Top100 排名仅存于 Redis 的 `gitdaily:top100:v1:current`，内容为有序项目 ID 与获取时间，无专用数据库表。Go 每小时检查年龄，满七天才从 GitHub 全站公开仓库搜索（包括 Fork 和已归档项目）读取按 Star 降序的前 100；补齐资料、解析稳定 ID 后，通过单次 SET 原子替换，不设 TTL，失败保留旧值。多实例复用数据库同步锁。`GET /api/v1/top100?page=N` 从 Redis 截取 20 个 ID，再关联当前项目资料；访问不请求 GitHub或排序全量项目。手动使用 `make sync-top100`。迁移和异常规则见 [Top100](top100.md)。
 
 ## 网站统计
 

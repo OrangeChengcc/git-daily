@@ -146,3 +146,60 @@ func TestEmbeddingConfiguration(t *testing.T) {
 		})
 	}
 }
+
+func TestDescriptionConfiguration(t *testing.T) {
+	for _, tc := range []struct {
+		key, value string
+		valid      bool
+	}{
+		{"DESCRIPTION_POLL_INTERVAL", "0s", false},
+		{"DESCRIPTION_BATCH_SIZE", "0", false},
+		{"DESCRIPTION_BATCH_SIZE", "101", false},
+		{"DESCRIPTION_BATCH_SIZE", "20", true},
+		{"DESCRIPTION_API_URL", "https://user:private@api.deepseek.com/chat/completions", false},
+		{"DESCRIPTION_API_URL", "https://api.deepseek.com/chat/completions", true},
+	} {
+		t.Run(tc.key+"="+tc.value, func(t *testing.T) {
+			t.Setenv("DESCRIPTION_API_URL", "https://api.deepseek.com/chat/completions")
+			t.Setenv("DESCRIPTION_POLL_INTERVAL", "5m")
+			t.Setenv("DESCRIPTION_BATCH_SIZE", "20")
+			t.Setenv(tc.key, tc.value)
+			cfg, err := Load()
+			if tc.valid {
+				if err != nil || cfg.DescriptionBatchSize != 20 || cfg.DescriptionPollInterval != 5*time.Minute {
+					t.Fatal("unexpected description configuration", cfg, err)
+				}
+			} else if err == nil || !strings.Contains(err.Error(), tc.key) {
+				t.Fatal("expected description configuration validation", tc.key, err)
+			}
+		})
+	}
+}
+
+func TestDailyConfiguration(t *testing.T) {
+	for _, tc := range []struct {
+		key, value string
+		valid      bool
+	}{
+		{"DAILY_COUNT", "0", false}, {"DAILY_COUNT", "101", false}, {"DAILY_COUNT", "abc", false},
+		{"DAILY_COUNT", "20", true}, {"DAILY_START_DATE", "2026-02-30", false},
+		{"DAILY_START_DATE", "2026-1-1", false}, {"DAILY_START_DATE", "2026-11-06", true},
+		{"DAILY_CACHE_TTL", "0s", false}, {"DAILY_NEGATIVE_CACHE_TTL", "-1s", false},
+	} {
+		t.Run(tc.key+"="+tc.value, func(t *testing.T) {
+			t.Setenv("DAILY_COUNT", "10")
+			t.Setenv("DAILY_START_DATE", "2026-11-06")
+			t.Setenv("DAILY_CACHE_TTL", "1m")
+			t.Setenv("DAILY_NEGATIVE_CACHE_TTL", "30s")
+			t.Setenv(tc.key, tc.value)
+			cfg, err := Load()
+			if tc.valid {
+				if err != nil || cfg.DailyStartDate != "2026-11-06" || cfg.DailyCacheTTL != time.Minute || cfg.DailyNegativeCacheTTL != 30*time.Second {
+					t.Fatal("unexpected daily configuration", cfg.DailyCount, err)
+				}
+			} else if err == nil || !strings.Contains(err.Error(), tc.key) {
+				t.Fatal("expected daily configuration validation", tc.key, err)
+			}
+		})
+	}
+}

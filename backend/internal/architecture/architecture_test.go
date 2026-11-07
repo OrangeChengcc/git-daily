@@ -21,6 +21,9 @@ func TestLayerBoundaries(t *testing.T) {
 			t.Fatal(err)
 		}
 		privateTypes := persistenceTypes(t, filepath.Join("..", module))
+		httpTypes := fileTypes(t, filepath.Join("..", module), func(name string) bool {
+			return name == "handler.go" || strings.HasSuffix(name, "_handler.go")
+		})
 		for _, entry := range entries {
 			name := entry.Name()
 			if entry.IsDir() || !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") {
@@ -35,11 +38,10 @@ func TestLayerBoundaries(t *testing.T) {
 			application := name == "service.go" || strings.HasSuffix(name, "_service.go") || name == "scheduler.go" || strings.HasSuffix(name, "_scheduler.go")
 			persistence := name == "persistence_model.go" || strings.HasSuffix(name, "_persistence_model.go")
 			model := !persistence && (name == "model.go" || strings.HasSuffix(name, "_model.go") || name == "interfaces.go" || strings.HasSuffix(name, "_interfaces.go"))
-			transportData := name == "request.go" || name == "response.go" || strings.HasSuffix(name, "_request.go") || strings.HasSuffix(name, "_response.go")
 			for _, imp := range f.Imports {
 				dependency, _ := strconv.Unquote(imp.Path.Value)
 				storage := strings.HasPrefix(dependency, "github.com/jackc/pgx/") || strings.HasPrefix(dependency, "github.com/redis/") || strings.HasPrefix(dependency, "gorm.io/") || dependency == "github.com/lib/pq" || dependency == "database/sql" || strings.Contains(dependency, "/platform/")
-				if (handler || application || model || transportData) && storage {
+				if (handler || application || model) && storage {
 					t.Errorf("%s imports storage implementation %s; use a repository/cache port", path, dependency)
 				}
 				if application && (dependency == "net/http" || strings.Contains(dependency, "gin-gonic/gin") || dependency == "gitdaily/api/internal/httpx") {
@@ -52,10 +54,18 @@ func TestLayerBoundaries(t *testing.T) {
 					if strings.Contains(tag, "gorm:") && !persistence {
 						t.Errorf("%s contains a GORM mapping outside persistence_model.go", path)
 					}
+					if (model || application) && strings.Contains(tag, "json:") {
+						t.Errorf("%s contains JSON wire fields; move them to an HTTP DTO, cache record or client payload", path)
+					}
 				}
-				if handler || application || model || transportData {
+				if handler || application || model {
 					if id, ok := node.(*ast.Ident); ok && privateTypes[id.Name] {
 						t.Errorf("%s uses private persistence type %s; convert it in Repository", path, id.Name)
+					}
+				}
+				if !handler {
+					if id, ok := node.(*ast.Ident); ok && httpTypes[id.Name] {
+						t.Errorf("%s depends on HTTP DTO %s; use business data and convert at the handler boundary", path, id.Name)
 					}
 				}
 				return true
@@ -74,6 +84,117 @@ func TestLayerBoundaries(t *testing.T) {
 				if handler {
 					if id, ok := field.X.(*ast.Ident); ok && id.Name == "h" && (field.Sel.Name == "store" || field.Sel.Name == "repository") {
 						t.Errorf("%s bypasses its service via h.%s", path, field.Sel.Name)
+					}
+				}
+				return true
+			})
+		}
+	}
+}
+
+// Projects contains independent business subpackages. Keep their transport
+// and application layers subject to the same boundaries as top-level modules.
+func TestProjectBusinessSubpackages(t *testing.T) {
+	subpackages := []string{"daily", "top100", "trending"}
+	for _, subpackage := range subpackages {
+		directory := filepath.Join("..", "projects", subpackage)
+		entries, err := os.ReadDir(directory)
+		if err != nil {
+			t.Fatal(err)
+		}
+		files := map[string]bool{}
+		for _, entry := range entries {
+			if !entry.IsDir() && strings.HasSuffix(entry.Name(), ".go") && !strings.HasSuffix(entry.Name(), "_test.go") {
+				files[entry.Name()] = true
+			}
+		}
+		for _, required := range []string{"handler.go", "service.go", "model.go", "interfaces.go"} {
+			if !files[required] {
+				t.Errorf("projects/%s must expose %s as its reading entry", subpackage, required)
+			}
+		}
+		for name := range files {
+			path := filepath.Join(directory, name)
+			f, err := parser.ParseFile(token.NewFileSet(), path, nil, 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			handler := name == "handler.go" || strings.HasSuffix(name, "_handler.go")
+			application := name == "service.go" || strings.HasSuffix(name, "_service.go") || name == "scheduler.go" || strings.HasSuffix(name, "_scheduler.go")
+			for _, imp := range f.Imports {
+				dependency, _ := strconv.Unquote(imp.Path.Value)
+				storage := strings.HasPrefix(dependency, "github.com/jackc/pgx/") || strings.HasPrefix(dependency, "github.com/redis/") || strings.HasPrefix(dependency, "gorm.io/") || dependency == "database/sql"
+				if (handler || application) && storage {
+					t.Errorf("%s imports storage implementation %s; use a root projects port", path, dependency)
+				}
+				if application && (dependency == "net/http" || strings.Contains(dependency, "gin-gonic/gin")) {
+					t.Errorf("%s imports HTTP transport %s; keep transport in handler.go", path, dependency)
+				}
+			}
+		}
+	}
+}
+
+func fileTypes(t *testing.T, directory string, include func(string) bool) map[string]bool {
+	t.Helper()
+	types := map[string]bool{}
+	entries, err := os.ReadDir(directory)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, entry := range entries {
+		if entry.IsDir() || !include(entry.Name()) {
+			continue
+		}
+		f, err := parser.ParseFile(token.NewFileSet(), filepath.Join(directory, entry.Name()), nil, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, declaration := range f.Decls {
+			if general, ok := declaration.(*ast.GenDecl); ok {
+				for _, spec := range general.Specs {
+					if typ, ok := spec.(*ast.TypeSpec); ok {
+						types[typ.Name.Name] = true
+					}
+				}
+			}
+		}
+	}
+	return types
+}
+
+func TestHTTPModulesSeparateTransportAndBusinessData(t *testing.T) {
+	modules := []string{"auth", "favorites", "projects", "readme", "search", "site", "statistics"}
+	businessTypes := map[string]bool{}
+	for _, module := range modules {
+		for name := range fileTypes(t, filepath.Join("..", module), func(name string) bool {
+			return !strings.Contains(name, "persistence") && (name == "model.go" || strings.HasSuffix(name, "_model.go"))
+		}) {
+			businessTypes[name] = true
+		}
+	}
+	for _, module := range modules {
+		if _, err := os.Stat(filepath.Join("..", module, "handler.go")); err != nil {
+			t.Errorf("HTTP module %s needs a handler.go reading entry: %v", module, err)
+		}
+		files, err := filepath.Glob(filepath.Join("..", module, "*handler.go"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, path := range files {
+			f, err := parser.ParseFile(token.NewFileSet(), path, nil, 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			ast.Inspect(f, func(node ast.Node) bool {
+				if structure, ok := node.(*ast.StructType); ok {
+					for _, field := range structure.Fields.List {
+						ast.Inspect(field.Type, func(node ast.Node) bool {
+							if id, ok := node.(*ast.Ident); ok && businessTypes[id.Name] {
+								t.Errorf("%s embeds business type %s in an HTTP DTO; define an explicit response representation", path, id.Name)
+							}
+							return true
+						})
 					}
 				}
 				return true

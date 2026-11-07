@@ -1,6 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { calendarDays, dailyHref, parseDailyDate, shiftCalendarMonth } from "./calendar";
+import { calendarDays, dailyDate, dailyHref, parseDailyDate, shiftCalendarMonth } from "./calendar";
+
+test("daily date changes at Shanghai midnight independently of host timezone", () => {
+  assert.equal(dailyDate(new Date("2026-11-06T15:59:59Z")), "2026-11-06");
+  assert.equal(dailyDate(new Date("2026-11-06T16:00:00Z")), "2026-11-07");
+});
 
 test("date selection rejects impossible, future and ambiguous query values", () => {
   const today = "2026-11-02";

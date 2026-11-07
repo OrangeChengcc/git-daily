@@ -218,7 +218,7 @@ func TestPostgresRedisIntegration(t *testing.T) {
 	if err != nil || persisted[0].OwnerLogin.String != "restored-owner" || persisted[0].OwnerAvatarUrl.String != "https://avatars.githubusercontent.com/u/42" || persisted[0].License.String != "MIT" {
 		t.Fatal("owner/license were not persisted", err)
 	}
-	encoded, err := json.Marshal(first)
+	encoded, err := json.Marshal(NewProjectResponse(first))
 	if err != nil {
 		t.Fatal(err)
 	}

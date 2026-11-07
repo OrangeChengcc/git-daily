@@ -1,5 +1,21 @@
 # 网站每日统计
 
+## 文件阅读地图
+
+按“HTTP 输入输出 → 业务流程 → 数据类型与依赖 → 存储实现”的顺序阅读：
+
+| 文件 | 职责 |
+| --- | --- |
+| `handler.go` | 统计查询与访问上报的 HTTP 输入输出、来源校验与响应转换 |
+| `service.go` | 业务用例、规则和依赖协调 |
+| `model.go` | 业务实体、输入和用例结果，不带 JSON/GORM 标签 |
+| `interfaces.go` | 业务依赖契约；只使用业务类型 |
+| `repository.go` | 累计统计查询、按日原子累加及存储错误分类 |
+| `persistence_model.go` | 私有 GORM 表映射、查询参数与结果投影 |
+| `cache.go` | 缓存读写、私有 JSON 格式及业务类型转换 |
+| `deduplicator.go` | 访问去重和失败释放 |
+| `errors.go` | 业务错误分类 |
+
 公开 GET /api/stats 返回 totalVisits 与 totalRegisteredUsers，不增加访问次数。累计值来自 PostgreSQL site_daily_statistics 的每日新增数之和；Redis 最佳努力缓存读取结果 3 秒，缓存缺失、内容无效或故障时回退数据库，未配置 Redis 仍能查询。缓存读写各限制 150 毫秒，不缓存失败结果。浏览器 POST /api/stats/visits 上报 {visitId}，Origin 必须匹配 APP_BASE_URL，仅接受一个 UUID 和 JSON 请求体。
 
 访问口径是每次打开或刷新网站、加载一个新浏览器文档计一次。根布局 StatisticsProvider 为该文档生成随机 UUID，站内导航与网络重试复用 ID。Go 将 UUID 规范化后使用 Redis SET NX 和 24 小时 TTL 去重，键前缀为 gitdaily:stats:v1:visit:，值为随机所有权凭据。数据库不保存访问 UUID、逐次访问时间、访客 IP、User-Agent、用户关联或页面路径。
@@ -20,10 +36,10 @@ Redis 不可用时访问上报返回 503，不直接写库绕过去重。明确 
 
 ## 分层阅读入口
 
-`handler.go` 解析 JSON、校验来源并映射状态码；`service.go` 校验访问 ID，并编排去重、计数、读取统计和缓存刷新。`model.go` 保存累计结果，`errors.go` 保存参数错误及可安全重试的存储错误。`repository.go` 只负责 PostgreSQL 统计读取和按日累加；`deduplicator.go` 负责 Redis 访问去重及失败释放；`cache.go` 负责 Redis 统计快照。Service 保留提交不明时不释放去重键的语义。
+`handler.go` 解析 JSON、校验来源、调用业务、转换业务总数并映射状态码；`service.go` 校验访问 ID，并编排去重、计数、读取统计和缓存刷新。`model.go` 保存累计结果，`errors.go` 保存参数错误及可安全重试的存储错误。`repository.go` 只负责 PostgreSQL 统计读取和按日累加；`deduplicator.go` 负责 Redis 访问去重及失败释放；`cache.go` 负责 Redis 统计快照。Service 保留提交不明时不释放去重键的语义。
 
 统一格式见 [后端架构规范](../../../docs/backend-architecture.md)。
 
 ## 模块内的模型与查询
 
-每日统计的存储类型与聚合结果位于 `persistence_model.go`，数据库查询在 `queries.go`，访问请求在 `request.go`；业务总数继续由 `model.go` 定义。
+每日统计的表映射与聚合投影统一位于 `persistence_model.go`，数据库查询在 `repository.go`，访问请求和对外总数都在 `handler.go`；业务总数由 `model.go` 定义，缓存格式在 `cache.go`。

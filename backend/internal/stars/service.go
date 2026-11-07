@@ -91,8 +91,7 @@ func (s *Service) token(ctx context.Context, userID string, requireWrite bool) (
 		return "", err
 	}
 	if token.AccessTokenExpiresAt != nil && time.Now().Add(time.Minute).After(*token.AccessTokenExpiresAt) {
-		// Hover checks and favorites sync can arrive together. Refresh once per
-		// user in this process, then re-read so late callers use the rotated token.
+		// Coalesce local callers; the token store serializes refreshes across instances.
 		result, err, _ := s.refreshes.Do(userID, func() (any, error) { return s.refreshToken(ctx, userID) })
 		if err != nil {
 			return "", err
@@ -106,36 +105,33 @@ func (s *Service) token(ctx context.Context, userID string, requireWrite bool) (
 }
 
 func (s *Service) refreshToken(ctx context.Context, userID string) (auth.GitHubToken, error) {
-	token, err := s.tokens.GetGitHubToken(ctx, userID)
+	token, err := s.tokens.UpdateGitHubToken(ctx, userID, func(token auth.GitHubToken) (auth.GitHubToken, error) {
+		// Recheck under the shared lock: another instance may have refreshed.
+		if token.AccessTokenExpiresAt == nil || time.Now().Add(time.Minute).Before(*token.AccessTokenExpiresAt) {
+			return token, nil
+		}
+		if token.RefreshToken == "" || s.refresher == nil || (token.RefreshTokenExpiresAt != nil && !token.RefreshTokenExpiresAt.After(time.Now())) {
+			return auth.GitHubToken{}, ErrNotConnected
+		}
+		refreshed, err := s.refresher.RefreshToken(ctx, token.RefreshToken)
+		if errors.Is(err, auth.ErrGitHubReauthorizationRequired) {
+			return auth.GitHubToken{}, ErrNotConnected
+		}
+		if err != nil {
+			return auth.GitHubToken{}, err
+		}
+		if refreshed.RefreshToken == "" {
+			refreshed.RefreshToken = token.RefreshToken
+		}
+		if len(refreshed.Scopes) == 0 {
+			refreshed.Scopes = token.Scopes
+		}
+		return refreshed, nil
+	})
 	if errors.Is(err, auth.ErrNotFound) {
 		return auth.GitHubToken{}, ErrNotConnected
 	}
-	if err != nil {
-		return auth.GitHubToken{}, err
-	}
-	if token.AccessTokenExpiresAt == nil || time.Now().Add(time.Minute).Before(*token.AccessTokenExpiresAt) {
-		return token, nil
-	}
-	if token.RefreshToken == "" || s.refresher == nil || (token.RefreshTokenExpiresAt != nil && !token.RefreshTokenExpiresAt.After(time.Now())) {
-		return auth.GitHubToken{}, ErrNotConnected
-	}
-	refreshed, err := s.refresher.RefreshToken(ctx, token.RefreshToken)
-	if errors.Is(err, auth.ErrGitHubReauthorizationRequired) {
-		return auth.GitHubToken{}, ErrNotConnected
-	}
-	if err != nil {
-		return auth.GitHubToken{}, err
-	}
-	if refreshed.RefreshToken == "" {
-		refreshed.RefreshToken = token.RefreshToken
-	}
-	if len(refreshed.Scopes) == 0 {
-		refreshed.Scopes = token.Scopes
-	}
-	if err := s.tokens.SaveGitHubToken(ctx, userID, refreshed); err != nil {
-		return auth.GitHubToken{}, err
-	}
-	return refreshed, nil
+	return token, err
 }
 
 func hasScope(scopes []string, wanted string) bool {

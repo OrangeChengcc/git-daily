@@ -1,0 +1,55 @@
+package trending
+
+import (
+	"context"
+	"fmt"
+	"sync"
+	"time"
+)
+
+type OfficialTrendingService struct {
+	repository   OfficialTrendingStore
+	github       GitHubClient
+	source       OfficialTrendingClient
+	cache        TrendingCache
+	projectCache ProjectCache
+	interval     time.Duration
+	mutex        sync.RWMutex
+	boards       map[string]TrendingResult
+	failed       map[string]bool
+}
+
+func validPeriod(period string) bool {
+	return period == "daily" || period == "weekly" || period == "monthly"
+}
+
+func NewOfficialTrendingService(repository OfficialTrendingStore, client GitHubClient, source OfficialTrendingClient, cache TrendingCache, projectCache ProjectCache, interval time.Duration) *OfficialTrendingService {
+	return &OfficialTrendingService{repository: repository, github: client, source: source, cache: cache, projectCache: projectCache, interval: interval, boards: map[string]TrendingResult{}, failed: map[string]bool{}}
+}
+
+func (s *OfficialTrendingService) List(ctx context.Context, period string) (TrendingResult, error) {
+	if !validPeriod(period) {
+		return TrendingResult{}, fmt.Errorf("invalid trending period")
+	}
+	s.mutex.RLock()
+	result, found := s.boards[period]
+	failed := s.failed[period]
+	s.mutex.RUnlock()
+	if !found && s.cache != nil {
+		var err error
+		result, err = s.cache.Load(ctx, period)
+		if err == nil && result.Period == period && len(result.Projects) > 0 && len(result.Projects) <= 15 && result.UpdatedAt != nil {
+			found = true
+			s.mutex.Lock()
+			if _, exists := s.boards[period]; !exists {
+				s.boards[period] = result
+			}
+			s.mutex.Unlock()
+		}
+	}
+	if !found {
+		return TrendingResult{Projects: []TrendingProject{}, Period: period, Page: 1, PageSize: 15, Unavailable: true}, nil
+	}
+	result.Unavailable = result.Unavailable || failed || time.Since(*result.UpdatedAt) > 2*s.interval
+	return result, nil
+}

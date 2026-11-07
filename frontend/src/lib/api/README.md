@@ -1,5 +1,7 @@
 # 前端 API
 
+每日推荐通过 `features/daily/api.ts` 在 Next.js 服务端读取 Go 的 `/api/v1/daily`；`response.ts` 校验日期、唯一项目和资料字段，并保持后端发布顺序及历史成员，不在前端分档或重抽。日历范围使用接口的 `startDate`、`today`。公共推荐缓存由 Go 管理，收藏状态继续由 FavoritesProvider 独立维护。
+
 组件和 Provider 通过 `features/<业务>/api.ts` 调用后端，业务 API 负责接口地址、HTTP 方法、请求体、响应字段校验与业务错误转换，再调用公共请求层。Provider 负责状态、缓存、请求合并、定时刷新、乐观更新与中文提示，不直接调用 `fetch`、`browserJson` 或 `browserRequest`。
 
 认证模块提供 `getAuth`、`logoutSession` 与生成 OAuth 跳转链接的 `githubLoginUrl`；收藏模块提供 `getFavorites`、`syncFavorites`、`addFavorite`、`removeFavorite`，将读取时的 409 转为 `FavoritesError(reauthorization_required)`、写入时的 403 转为 `FavoritesError(permission_denied)`。统计模块提供 `recordVisit`，visitId 生成与重试继续归 Provider；公开仓库信息由 `getSiteRepository` 提供，个人 Star 继续使用独立的 `star-api.ts`。
@@ -28,4 +30,4 @@ StatisticsProvider 位于持久化根布局，每个新文档生成一个随机 
 
 RepositoryProvider 位于根布局，通过同源 `/api/v1/site/repository` 获取 GitDaily 仓库的 Star 数，供所有页面 HeaderUtilities 共享。成功后每 10 分钟刷新，失败每分钟重试；切页复用已有数据，首次尚无数据时显示 `—`，真实零值显示 `0`。Go 复用服务端 GITHUB_TOKEN 读取固定仓库，Redis 与进程内保留成功快照，10 分钟后才重新获取；GitHub 故障返回旧值，无旧值才返回 503。该接口无需登录，不写入用户收藏。
 
-Trending 页面通过 features/trending/api.ts 在服务端请求 Go：周期榜单读取 /api/v1/trending 的官网前 15 项；Top100 通过 /api/v1/top100?page=N 读取独立周榜快照的当前页（20 条），排名固定、项目资料实时关联，不加载或排序全量项目。两者都合并项目展示配置，异常时返回可识别的空状态。
+Trending 页面通过 features/trending/api.ts 在服务端请求 Go：周期榜单读取 /api/v1/trending 的官网前 15 项；Top100 通过 /api/v1/top100?page=N 读取当前周榜的分页数据（20 条），排名固定、项目资料实时关联，不加载或排序全量项目。两者都合并项目展示配置，异常时返回可识别的空状态。

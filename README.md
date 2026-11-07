@@ -1,5 +1,7 @@
 # GitDaily
 
+每日推荐已接入固定名单：按 1k、10k、20k、30k、50k 分档随机抽取，默认每天 10 个，30 天冷却；北京时间每日 00:05 自动生成，启动时补齐当天。升级执行 `make db-migrate`，手动生成今天使用 `make generate-daily`。接口、配额、缓存与故障规则见 [每日推荐说明](docs/daily-recommendations.md)。
+
 每日开源精选。Next.js 负责展示，Go 负责项目查询、GitHub 定时同步和数据持久化；PostgreSQL 保存数据，Redis 缓存项目列表。
 
 ## 目录
@@ -134,8 +136,7 @@ OAuth Client ID/Secret 同时留空时，公开页面仍可浏览，登录页显
 - `make initialize-readmes`：分批获取尚未尝试的 README，出错/限流停止，可重复执行；普通调度每小时运行。
 
 迁移 00020 将已有 README 均匀分散到未来七天，新导入项目自动建立首次任务。详情页读取已保存 HTML，无 README 时明确提示。原文保留，展示过滤及状态定义见 [README 模块说明](backend/internal/readme/README.md)。
-- `make sync-stars`：立即同步一次已有项目的官方 Star 历史并计算增长量；与元数据同步使用独立互斥锁。
-- `GET /api/v1/top100?page=1`：读取 GitHub 全站 Star 前 100 的周榜快照，每页 20 条，项目资料继续关联当前项目表。
+- `GET /api/v1/top100?page=1`：读取 Redis 保存的 GitHub 全站 Star 前 100 当前周榜，无专用榜单表，每页 20 条，项目资料继续关联当前项目表。
 - `make sync-top100`：立即从 GitHub 搜索获取并发布完整 Top100；后台每小时检查、满七天才自动更新，失败保留旧榜单，详见 [Top100 说明](docs/top100.md)。
 - `make sync-trending`：立即刷新官网三个周期的前 15 个项目，并通过官方仓库 API 补齐、保存项目资料。
 - `make import-projects`：按 Star 数降序发现最多 1000 个公开、非 Fork、至少 10000 Star 的仓库，再逐个获取完整详情并入库；需要配置 GitHub Token。
@@ -144,9 +145,8 @@ OAuth Client ID/Secret 同时留空时，公开页面仍可浏览，登录页显
 
 Trending 在启动时优先获取官网的三个周期榜单，之后按 SYNC_INTERVAL 更新。每个周期仅保留官网前 15 个，排名及增长量直接来自网页；项目资料通过官方 API 补齐并事务导入，继续保留原有应用 id 与收藏。榜单使用独立 Redis 键和进程内快照，更新失败保留上次成功结果；查询请求不等待 GitHub。页面没有项目分页，尚未获取或最近获取失败时每 30 秒刷新可见页面。GitHub 网页结构改变或连接失败时提示更新失败，不回退为站内项目增长榜。
 
-Star 历史与增长统计表保留为独立数据能力，可通过 make sync-stars 手动采集最近六周并计算 1/7/30 日窗口，使用官方 stargazers/history 接口（2026-03-10）。当前 Trending 页面不读取这些统计来替代官网榜单，也不自动同步全库 Star 历史。
 
-批量导入的新项目暂时没有生成简介，github_description 保存 GitHub 原始简介。按 GitHub 数字 ID 去重，保留已有 id 及独立保存的中文简介；路径被另一个 GitHub ID 复用时拒绝覆盖。导入与同步共用 PostgreSQL 互斥锁，逐个项目事务写入，每 25 个项目使列表缓存失效。
+批量导入的新项目会在完整资料入库后进入中文简介生成队列；`github_description` 保存 GitHub 原始简介。按 GitHub 数字 ID 去重，保留已有 id 及独立保存的中文简介；路径被另一个 GitHub ID 复用时拒绝覆盖。导入与同步共用 PostgreSQL 互斥锁，逐个项目事务写入，每 25 个项目使列表缓存失效。
 
 导入将选中的 GitHub 字段保存在被忽略的 backend/.local/import-high-stars，支持重试和断点续跑。重复执行同一命令会复用这些快照；需要重新搜索和获取最新详情时，指定新的 checkpoint 目录：
 
@@ -204,7 +204,7 @@ docker build -f deploy/backend.Dockerfile -t gitdaily-api backend
 
 ## GitHub 字段存储
 
-目前保存 23 个选定的顶层 GitHub 字段，并提取 owner.login、owner.avatar_url 和许可证标识/名称到三个独立列，完整映射及列顺序见 [字段约定](docs/database-fields.md)。不保存原始 JSON 或完整嵌套对象。github_name 用于展示名称；中文短介绍保存在 project_enrichments.description，GitHub 原始简介保存在 projects.github_description。00024 已移除应用标签，GitHub topics 保留原样。README 同步仅更新原文、HTML 和媒体外链，不生成 AI 总结或改写项目简介。详见 [项目补充内容](docs/project-enrichments.md)。
+目前保存 23 个选定的顶层 GitHub 字段，并提取 owner.login、owner.avatar_url 和许可证标识/名称到三个独立列，完整映射及列顺序见 [字段约定](docs/database-fields.md)。不保存原始 JSON 或完整嵌套对象。github_name 用于展示名称；中文短介绍保存在 project_enrichments.description，GitHub 原始简介保存在 projects.github_description。00024 已移除应用标签，GitHub topics 保留原样。简介生成只使用项目名称、GitHub 原始简介和 topics，不读取 README；后台配置 DeepSeek 后按批处理空简介，已有简介不会覆盖。详见 [项目补充内容](docs/project-enrichments.md)。
 
 字段筛选记录在迁移 `00002_selected_github_fields.sql`，作者与许可证的恢复记录在 `00003_restore_owner_and_license.sql`。已有数据库运行 `make db-migrate` 后执行 `make sync`；Go 与前端应同步更新。前端展示作者头像、许可证和订阅人数，头像失败时回退本地图标。
 

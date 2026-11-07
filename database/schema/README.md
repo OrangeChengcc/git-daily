@@ -1,5 +1,11 @@
 # 表结构与版本迁移
 
+`00025_daily_recommendations.sql` 保存每日发布的固定项目名单与顺序，使用北京时间日期、连续位置和稳定 `projects.id`。主键及唯一约束防止当期位置或项目重复，项目删除受限，项目/日期索引用于 30 天冷却。生成锁与事务发布由推荐 Repository 维护。Down 只删除推荐历史，不修改项目及收藏。完整规则见 [每日推荐](../../docs/daily-recommendations.md)。
+
+`00026_project_description_jobs.sql` 将项目简介与单项目生成任务合并到 `project_enrichments`。删除历史生成版本字段，新增 pending/processing/ready/failed/skipped 状态、重试次数、可领取时间、锁定时间和错误信息。任务只填充空简介，项目名称、GitHub 原始简介和 Topics 由 Go worker 批量提交给配置的 DeepSeek API；不保存 README、原始模型响应或生成历史。
+
+`00029_drop_star_history.sql` 删除已停用的 `project_star_history` 与 `project_trending_stats`，并移除 Star History 手动同步能力。迁移 Down 只重建空表，历史数据需要从备份恢复。
+
 `00001_projects.sql` 定义分类表和项目表，包含 goose Up/Down。后续变更新增版本化文件，不修改已执行迁移。
 
 在仓库根目录执行 `make db-migrate`，或 `make db-init` 同时应用迁移与必要初始数据。GORM 存储模型与查询在各业务模块的 `persistence_model.go` 和 `queries.go` 维护，HTTP 服务不自动修改表结构。
@@ -16,7 +22,7 @@
 
 `00017_project_readme_renders.sql` 新增 `project_readme_renders`，保存安全 HTML 片段、来源正文哈希、来源 URL、渲染器版本及生成时间。原文和 AI 数据不变；升级后运行 `make render-readmes` 从已有原文回填，服务启动和周期任务也会自动补齐。Down 仅删除可再生成的 HTML，保留 README 原文、媒体及摘要。
 
-`00016_top100_snapshots.sql` 新增榜单版本表 `top100_snapshots` 和排名关联表 `top100_entries`。仅保存来源、时间、数量和项目排名，所有展示资料继续关联现有项目。包含名次范围、唯一约束、外键及最新已发布快照索引；迁移创建空表，周榜同步和页面接口后续接入。字段、发布规则和回退说明见 [Top100 榜单存储](../../docs/top100.md)。
+`00016_top100_snapshots.sql` 新增榜单版本表 `top100_snapshots` 和排名关联表 `top100_entries`。仅保存来源、时间、数量和项目排名，所有展示资料继续关联现有项目。包含名次范围、唯一约束、外键及最新已发布快照索引；迁移创建空表；后续由 00027 简化，00028 删除专用表并改存 Redis。字段、发布规则和回退说明见 [Top100 榜单存储](../../docs/top100.md)。
 
 `00006_users.sql` 新增 GitHub 登录用户表，内部 UUID 主键，github_id 唯一；保存用户名、可空昵称/头像、注册/更新/最近登录时间，不保存密码或 OAuth Token。会话与一次性 OAuth 流程存 Redis。迁移不修改项目表；Down 删除用户表及账号资料。
 
@@ -46,7 +52,7 @@ PostgreSQL 无法直接调整实际列顺序，因此 00004 在事务中锁表�
 
 执行前备份并停止旧后端；迁移后更新 Go 与前端版本。Down 重建旧必填字段，但原展示名称、预置语言、人工排序和物理列顺序需从迁移前备份恢复。完整列顺序见 docs/database-fields.md。
 
-`00005_project_star_history_and_trending_stats.sql` 新增项目 Star 周历史表与增长统计表，关联现有 projects.id，不修改项目字段或已有记录。周历史保留 GitHub 官方 stargazers/history 接口的 week、total、days；增长统计保存今日、近 7 天、近 30 天三个窗口和独立同步状态。迁移仅创建空表，数据可由 make sync-stars 填充。当前 Trending 页面通过 Go API 读取官网各周期前 15 项的独立快照，不从这两张表进行全库排名。Down 删除两张新增表及其中的数据。
+`00005_project_star_history_and_trending_stats.sql` 曾新增项目 Star 周历史表与增长统计表；这些表已由 `00029_drop_star_history.sql` 删除。历史迁移保留以保证 goose 按顺序执行。
 
 `00015_project_enrichments_and_tags.sql` 将非空中文简介及可确认的生成来源迁到 `project_enrichments`，有效分类迁到 `tags` / `project_tags`，原“未分类”转换为空标签集合。删除 projects.description、projects.category 和 categories，保留项目主键、GitHub 元数据与全部既有关联。`project_catalog` 视图提供可选简介和多值标签的统一读取。已有多标签项目时 Down 主动失败，避免静默丢失标签；完整恢复使用升级前备份。详见 [项目补充内容](../../docs/project-enrichments.md)。
 
@@ -65,3 +71,7 @@ Go 测试、vet 和隔离 schema 的 race 集成测试通过，覆盖已有摘�
 `00022_hybrid_search.sql` 启用 public.vector 扩展，将搜索文档的 JSON 向量转换为固定 1024 维 pgvector，新增关键词全文索引、索引任务输入快照及超时任务查询索引。Down 恢复 JSON 数组，保留共享扩展。部署前需要安装 pgvector，详见 [混合搜索](../../docs/hybrid-search.md)。
 
 `00024_drop_project_tags.sql` 删除 `tags`、`project_tags`，重建只关联项目与简介的 `project_catalog`。清理含旧标签的搜索文档、向量和任务，应用使用 v2 流水线重建。项目元数据、简介、GitHub Topics、收藏、README 和榜单保留。Down 仅恢复空标签表及旧视图，删除的数据需要升级前备份。
+
+`00027_simplify_top100.sql` 保留最新已发布 Top100 的排名和原获取时间，删除历史榜单及快照表，`top100_entries` 仅保留 `rank`、`project_id`、`fetched_at`。排名为主键、项目唯一；Down 只恢复当前榜单的快照结构，历史需从备份恢复。
+
+`00028_top100_redis.sql` 删除 `top100_entries`，Top100 当前排名改存 Redis。若需保留榜单，请先导出有序项目 ID 与原获取时间至 Redis 并验证，再升级数据库。Down 只恢复空表，详情见 [Top100](../../docs/top100.md)。

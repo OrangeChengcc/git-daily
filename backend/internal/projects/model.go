@@ -1,42 +1,44 @@
 package projects
 
-import "time"
+import (
+	"time"
+)
 
 type Owner struct {
-	Login     string `json:"login"`
-	AvatarURL string `json:"avatarUrl"`
+	Login     string
+	AvatarURL string
 }
 
 type Project struct {
-	Owner             *Owner     `json:"owner,omitempty"`
-	License           *string    `json:"license,omitempty"`
-	GitHubID          *int64     `json:"githubId,omitempty"`
-	GitHubName        *string    `json:"githubName,omitempty"`
-	FullName          *string    `json:"fullName,omitempty"`
-	HTMLURL           *string    `json:"htmlUrl,omitempty"`
-	SubscribersCount  *int64     `json:"subscribersCount,omitempty"`
-	Disabled          bool       `json:"disabled"`
-	Visibility        *string    `json:"visibility,omitempty"`
-	Fork              bool       `json:"fork"`
-	IsTemplate        bool       `json:"isTemplate"`
-	CloneURL          *string    `json:"cloneUrl,omitempty"`
-	SSHURL            *string    `json:"sshUrl,omitempty"`
-	ID                string     `json:"id"`
-	Description       string     `json:"description"`
-	Language          string     `json:"language"`
-	Stars             *int64     `json:"stars"`
-	Forks             *int64     `json:"forks,omitempty"`
-	GitHubDescription *string    `json:"githubDescription,omitempty"`
-	CreatedAt         *time.Time `json:"createdAt,omitempty"`
-	UpdatedAt         *time.Time `json:"updatedAt,omitempty"`
-	PushedAt          *time.Time `json:"pushedAt,omitempty"`
-	OpenIssues        *int64     `json:"openIssues,omitempty"`
-	DefaultBranch     string     `json:"defaultBranch,omitempty"`
-	Topics            []string   `json:"topics"`
-	Homepage          *string    `json:"homepage,omitempty"`
-	Archived          bool       `json:"archived"`
-	DataAvailable     bool       `json:"dataAvailable"`
-	SyncedAt          *time.Time `json:"syncedAt,omitempty"`
+	Owner             *Owner
+	License           *string
+	GitHubID          *int64
+	GitHubName        *string
+	FullName          *string
+	HTMLURL           *string
+	SubscribersCount  *int64
+	Disabled          bool
+	Visibility        *string
+	Fork              bool
+	IsTemplate        bool
+	CloneURL          *string
+	SSHURL            *string
+	ID                string
+	Description       string
+	Language          string
+	Stars             *int64
+	Forks             *int64
+	GitHubDescription *string
+	CreatedAt         *time.Time
+	UpdatedAt         *time.Time
+	PushedAt          *time.Time
+	OpenIssues        *int64
+	DefaultBranch     string
+	Topics            []string
+	Homepage          *string
+	Archived          bool
+	DataAvailable     bool
+	SyncedAt          *time.Time
 }
 
 // ProjectRecord carries availability metadata alongside the public project model.
@@ -52,8 +54,26 @@ type SyncCandidate struct {
 	FailureCount int32
 }
 
-type StarSyncCandidate struct {
-	ID         string
-	Repository string
-	CreatedAt  time.Time
+type ListResult struct {
+	Projects    []Project
+	Unavailable bool
+}
+
+type Top100Result struct {
+	Projects    []Top100Project
+	Page        int
+	PageSize    int
+	Total       int
+	Unavailable bool
+	UpdatedAt   *time.Time
+}
+
+type TrendingResult struct {
+	Projects    []TrendingProject
+	Period      string
+	Page        int
+	PageSize    int
+	Total       int
+	Unavailable bool
+	UpdatedAt   *time.Time
 }

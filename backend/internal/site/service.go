@@ -21,7 +21,7 @@ type Service struct {
 	source            RepositorySource
 	cache             RepositoryCache
 	mu                sync.Mutex
-	last              *RepositoryResponse
+	last              *RepositorySnapshot
 	lastRevision      string
 	localRevision     atomic.Uint64
 	lastLocalRevision uint64
@@ -36,11 +36,11 @@ func NewService(source RepositorySource, cache RepositoryCache) *Service {
 // Serialize refreshes and retain a snapshot in both Redis and memory. The
 // snapshot does not expire in Redis: UpdatedAt governs freshness, while old
 // data remains available through an upstream outage or an application restart.
-func (s *Service) Get(ctx context.Context) (RepositoryResponse, error) {
+func (s *Service) Get(ctx context.Context) (RepositorySnapshot, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if err := ctx.Err(); err != nil {
-		return RepositoryResponse{}, err
+		return RepositorySnapshot{}, err
 	}
 	now := s.now().UTC()
 	localRevision := s.localRevision.Load()
@@ -66,7 +66,7 @@ func (s *Service) Get(ctx context.Context) (RepositoryResponse, error) {
 	defer cancel()
 	repo, err := s.source.GetRepository(fetchCtx, RepositoryID)
 	if err == nil && repo.Stars != nil && *repo.Stars >= 0 && *repo.Stars <= 9007199254740991 {
-		result := RepositoryResponse{Repository: RepositoryID, HTMLURL: RepositoryURL, Stars: *repo.Stars, UpdatedAt: s.now().UTC()}
+		result := RepositorySnapshot{Repository: RepositoryID, HTMLURL: RepositoryURL, Stars: *repo.Stars, UpdatedAt: s.now().UTC()}
 		s.last = &result
 		s.lastRevision = revision
 		s.lastLocalRevision = localRevision
@@ -99,18 +99,18 @@ func (s *Service) Invalidate(ctx context.Context) error {
 	return s.cache.Invalidate(ctx)
 }
 
-func (s *Service) fallback() (RepositoryResponse, error) {
+func (s *Service) fallback() (RepositorySnapshot, error) {
 	if s.last == nil {
-		return RepositoryResponse{}, errors.New("site repository unavailable")
+		return RepositorySnapshot{}, errors.New("site repository unavailable")
 	}
 	result := *s.last
 	result.Unavailable = true
 	return result, nil
 }
 
-func (s *Service) readCache(ctx context.Context, now time.Time) (RepositoryResponse, string, bool) {
+func (s *Service) readCache(ctx context.Context, now time.Time) (RepositorySnapshot, string, bool) {
 	if s.cache == nil {
-		return RepositoryResponse{}, "", false
+		return RepositorySnapshot{}, "", false
 	}
 	return s.cache.Load(ctx, now)
 }

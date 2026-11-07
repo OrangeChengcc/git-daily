@@ -17,11 +17,6 @@ func NewCache(client *redis.Client) *Cache {
 	return &Cache{client: client, key: "gitdaily:site:v1:repository"}
 }
 
-type repositorySnapshot struct {
-	RepositoryResponse
-	Revision string `json:"revision"`
-}
-
 func (s *Cache) Revision(ctx context.Context) string {
 	if s.client == nil {
 		return "0"
@@ -38,31 +33,31 @@ func (s *Cache) Revision(ctx context.Context) string {
 	return revision
 }
 
-func (s *Cache) Load(ctx context.Context, now time.Time) (RepositoryResponse, string, bool) {
+func (s *Cache) Load(ctx context.Context, now time.Time) (RepositorySnapshot, string, bool) {
 	if s.client == nil {
-		return RepositoryResponse{}, "", false
+		return RepositorySnapshot{}, "", false
 	}
 	readCtx, cancel := context.WithTimeout(ctx, 300*time.Millisecond)
 	defer cancel()
 	data, err := s.client.Get(readCtx, s.key).Bytes()
 	if err != nil {
-		return RepositoryResponse{}, "", false
+		return RepositorySnapshot{}, "", false
 	}
-	var result repositorySnapshot
+	var result repositoryCacheRecord
 	if json.Unmarshal(data, &result) != nil || result.Repository != RepositoryID || result.HTMLURL != RepositoryURL || result.Stars < 0 || result.Stars > 9007199254740991 || result.UpdatedAt.IsZero() || result.UpdatedAt.After(now) || result.Unavailable {
-		return RepositoryResponse{}, "", false
+		return RepositorySnapshot{}, "", false
 	}
 	if result.Revision == "" {
 		result.Revision = "0"
 	}
-	return result.RepositoryResponse, result.Revision, true
+	return result.snapshot(), result.Revision, true
 }
 
-func (s *Cache) Save(ctx context.Context, result RepositoryResponse, revision string) {
+func (s *Cache) Save(ctx context.Context, result RepositorySnapshot, revision string) {
 	if s.client == nil || revision == "" {
 		return
 	}
-	data, err := json.Marshal(repositorySnapshot{RepositoryResponse: result, Revision: revision})
+	data, err := json.Marshal(repositoryToCache(result, revision))
 	if err != nil {
 		return
 	}
@@ -78,4 +73,21 @@ func (s *Cache) Invalidate(ctx context.Context) error {
 	ctx, cancel := context.WithTimeout(ctx, 300*time.Millisecond)
 	defer cancel()
 	return s.client.Incr(ctx, s.key+":revision").Err()
+}
+
+type repositoryCacheRecord struct {
+	Repository  string    `json:"repository"`
+	HTMLURL     string    `json:"htmlUrl"`
+	Stars       int64     `json:"stars"`
+	UpdatedAt   time.Time `json:"updatedAt"`
+	Unavailable bool      `json:"unavailable"`
+	Revision    string    `json:"revision"`
+}
+
+func repositoryToCache(value RepositorySnapshot, revision string) repositoryCacheRecord {
+	return repositoryCacheRecord{Repository: value.Repository, HTMLURL: value.HTMLURL, Stars: value.Stars, UpdatedAt: value.UpdatedAt, Unavailable: value.Unavailable, Revision: revision}
+}
+
+func (value repositoryCacheRecord) snapshot() RepositorySnapshot {
+	return RepositorySnapshot{Repository: value.Repository, HTMLURL: value.HTMLURL, Stars: value.Stars, UpdatedAt: value.UpdatedAt, Unavailable: value.Unavailable}
 }

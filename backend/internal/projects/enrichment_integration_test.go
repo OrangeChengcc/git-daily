@@ -92,6 +92,7 @@ INSERT INTO user_favorites(user_id,project_id)
 			t.Fatal(err)
 		}
 	}
+	exec(`INSERT INTO project_enrichments(project_id,description) VALUES ('test/empty','')`)
 	if after := scalar(`SELECT jsonb_agg(to_jsonb(p) ORDER BY id)::text FROM projects p`); before != after {
 		t.Fatal("migration changed GitHub metadata, synchronization state or project identity")
 	}
@@ -101,11 +102,11 @@ INSERT INTO user_favorites(user_id,project_id)
 	if scalar(`SELECT (to_regclass(current_schema() || '.categories') IS NULL)::text`) != "true" {
 		t.Fatal("old category table still exists")
 	}
-	if scalar(`SELECT count(*)::text FROM project_enrichments WHERE generated_at IS NULL AND source_hash IS NULL AND description='原有中文简介'`) != "1" {
-		t.Fatal("curated introductions must survive without invented AI provenance")
+	if scalar(`SELECT count(*)::text FROM project_enrichments WHERE description='原有中文简介'`) != "1" {
+		t.Fatal("curated introductions must survive migration")
 	}
-	if scalar(`SELECT count(*)::text FROM project_enrichments WHERE source_hash=repeat('a',64) AND generator_version='readme-v1' AND generated_at='2026-11-01T00:00:00Z'`) != "1" {
-		t.Fatal("existing generation provenance was lost")
+	if scalar(`SELECT count(*)::text FROM project_enrichments WHERE description='已有 AI 简介'`) != "1" {
+		t.Fatal("existing introductions must survive migration")
 	}
 	if scalar(`SELECT ((SELECT count(*) FROM user_favorites) + (SELECT count(*) FROM project_readmes) + (SELECT count(*) FROM project_search_documents))::text`) != "3" {
 		t.Fatal("migration lost dependent data")
@@ -128,16 +129,22 @@ INSERT INTO project_tags(project_id,tag_id,source) SELECT 'test/manual',id,'ai' 
 INSERT INTO project_search_index_jobs(project_id,content_hash,embedding_model,search_text)
  VALUES ('test/manual',repeat('d',64),'test-model','removed-alias');`)
 	retained := scalar(`SELECT jsonb_agg(to_jsonb(p) ORDER BY id)::text FROM projects p`)
-	enrichments := scalar(`SELECT jsonb_agg(to_jsonb(e) ORDER BY project_id)::text FROM project_enrichments e`)
+	enrichments := scalar(`SELECT jsonb_agg(jsonb_build_object('project_id', e.project_id, 'description', e.description) ORDER BY e.project_id)::text FROM project_enrichments e`)
 	for range 2 {
 		if _, err := provider.Up(ctx); err != nil {
 			t.Fatal(err)
 		}
 	}
+	if scalar(`SELECT count(*)::text FROM project_enrichments WHERE status='ready' AND description IN ('原有中文简介','已有 AI 简介')`) != "2" {
+		t.Fatal("existing introductions must become ready enrichments")
+	}
+	if scalar(`SELECT count(*)::text FROM project_enrichments WHERE status='pending' AND project_id='test/empty'`) != "1" {
+		t.Fatal("empty introductions must become pending generation work")
+	}
 	if scalar(`SELECT (to_regclass(current_schema() || '.tags') IS NULL AND to_regclass(current_schema() || '.project_tags') IS NULL)::text`) != "true" {
 		t.Fatal("application tag tables must be removed")
 	}
-	if scalar(`SELECT jsonb_agg(to_jsonb(p) ORDER BY id)::text FROM projects p`) != retained || scalar(`SELECT jsonb_agg(to_jsonb(e) ORDER BY project_id)::text FROM project_enrichments e`) != enrichments {
+	if scalar(`SELECT jsonb_agg(to_jsonb(p) ORDER BY id)::text FROM projects p`) != retained || scalar(`SELECT jsonb_agg(jsonb_build_object('project_id', e.project_id, 'description', e.description) ORDER BY e.project_id)::text FROM project_enrichments e`) != enrichments {
 		t.Fatal("removing labels must preserve all project and introduction data")
 	}
 	if scalar(`SELECT ((SELECT count(*) FROM user_favorites) + (SELECT count(*) FROM project_readmes))::text`) != "2" {
@@ -150,7 +157,7 @@ INSERT INTO project_search_index_jobs(project_id,content_hash,embedding_model,se
 	if err != nil || got.Description != manual.Description || !reflect.DeepEqual(got.Topics, manual.Topics) {
 		t.Fatalf("current read model lost introduction or GitHub topics: %+v, %v", got, err)
 	}
-	payload, err := json.Marshal(got)
+	payload, err := json.Marshal(NewProjectResponse(got))
 	if err != nil {
 		t.Fatal(err)
 	}

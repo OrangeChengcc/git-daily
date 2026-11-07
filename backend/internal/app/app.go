@@ -13,6 +13,9 @@ import (
 	"gitdaily/api/internal/platform/postgres"
 	redisplatform "gitdaily/api/internal/platform/redis"
 	"gitdaily/api/internal/projects"
+	projectdaily "gitdaily/api/internal/projects/daily"
+	projecttop100 "gitdaily/api/internal/projects/top100"
+	projecttrending "gitdaily/api/internal/projects/trending"
 	"gitdaily/api/internal/readme"
 	"gitdaily/api/internal/search"
 	"gitdaily/api/internal/server"
@@ -23,13 +26,14 @@ import (
 
 // Mode selects a one-shot use case; the zero value starts HTTP and background jobs.
 type Mode struct {
-	SyncProjects      bool
-	SyncStars         bool
-	SyncTrending      bool
-	RenderReadmes     bool
-	SyncTop100        bool
-	SyncReadmes       bool
-	InitializeReadmes bool
+	SyncProjects         bool
+	SyncTrending         bool
+	RenderReadmes        bool
+	SyncTop100           bool
+	SyncReadmes          bool
+	InitializeReadmes    bool
+	GenerateDaily        bool
+	GenerateDescriptions bool
 }
 
 func Run(ctx context.Context, cfg config.Config, mode Mode) error {
@@ -39,10 +43,13 @@ func Run(ctx context.Context, cfg config.Config, mode Mode) error {
 	}
 	defer postgres.Close(pool)
 	schemaCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
-	err = pool.WithContext(schemaCtx).Exec("SELECT 1 FROM project_catalog p LEFT JOIN project_enrichments e ON e.project_id = p.id LEFT JOIN project_trending_stats s ON s.project_id = p.id LEFT JOIN project_star_history h ON h.project_id = p.id LEFT JOIN user_favorites f ON f.project_id = p.id LEFT JOIN project_readmes r ON r.project_id = p.id LEFT JOIN project_readme_media rm ON rm.project_id = p.id LEFT JOIN project_search_documents sd ON sd.project_id = p.id LEFT JOIN project_search_index_jobs sj ON sj.project_id = p.id LIMIT 0").Error
+	err = pool.WithContext(schemaCtx).Exec("SELECT 1 FROM project_catalog p LEFT JOIN project_enrichments e ON e.project_id = p.id LEFT JOIN user_favorites f ON f.project_id = p.id LEFT JOIN project_readmes r ON r.project_id = p.id LEFT JOIN project_readme_media rm ON rm.project_id = p.id LEFT JOIN project_search_documents sd ON sd.project_id = p.id LEFT JOIN project_search_index_jobs sj ON sj.project_id = p.id LIMIT 0").Error
 	cancel()
 	if err != nil {
 		return fmt.Errorf("database schema unavailable; run make db-init")
+	}
+	if err := pool.WithContext(ctx).Exec("SELECT status, attempts, available_at, locked_at, last_error, created_at FROM project_enrichments LIMIT 0").Error; err != nil {
+		return fmt.Errorf("description generation schema unavailable; run make db-migrate")
 	}
 	if err := pool.WithContext(ctx).Exec("SELECT 1 FROM project_readme_renders LIMIT 0").Error; err != nil {
 		return fmt.Errorf("README rendering schema unavailable; run make db-migrate")
@@ -52,9 +59,6 @@ func Run(ctx context.Context, cfg config.Config, mode Mode) error {
 	}
 	if err := pool.WithContext(ctx).Exec("SELECT s.status,c.paused_until FROM project_readme_sync_state s CROSS JOIN readme_sync_control c LIMIT 0").Error; err != nil {
 		return fmt.Errorf("README scheduling schema unavailable; run make db-migrate")
-	}
-	if err := pool.WithContext(ctx).Exec("SELECT 1 FROM top100_snapshots s LEFT JOIN top100_entries e ON e.snapshot_id = s.id LIMIT 0").Error; err != nil {
-		return fmt.Errorf("Top100 schema unavailable; run make db-migrate")
 	}
 	redis := redisplatform.NewClient(cfg.RedisAddr, cfg.RedisPassword)
 	defer redis.Close()
@@ -69,14 +73,35 @@ func Run(ctx context.Context, cfg config.Config, mode Mode) error {
 	projectCache := projects.NewCache(redis, cfg.CacheTTL)
 	service := projects.NewService(repository, client, projectCache)
 	service.Configure(cfg.ProjectBatchSize, cfg.ProjectCheckInterval)
-	top100 := projects.NewTop100Service(repository, client, projectCache)
+	trendingCache := projects.NewTrendingCache(redis)
+	var descriptionGenerator projects.DescriptionGenerator
+	if cfg.DescriptionAPIKey != "" {
+		descriptionGenerator = projects.NewDescriptionClient(cfg.DescriptionAPIURL, cfg.DescriptionAPIKey, cfg.DescriptionModel)
+	}
+	descriptionService := projects.NewDescriptionService(repository, descriptionGenerator, projects.NewDescriptionCacheGroup(projectCache, trendingCache))
+	descriptionService.Configure(cfg.DescriptionBatchSize)
+	top100 := projecttop100.NewTop100Service(repository, client, projecttop100.NewRedisStore(redis), projectCache)
+	daily := projectdaily.NewDailyService(repository, projects.NewDailyCache(redis, cfg.DailyCacheTTL, cfg.DailyNegativeCacheTTL), cfg.DailyStartDate, cfg.DailyCount)
+	if mode.GenerateDaily {
+		if err := pool.WithContext(ctx).Exec("SELECT 1 FROM daily_recommendations LIMIT 0").Error; err != nil {
+			return fmt.Errorf("daily recommendation schema unavailable; run make db-migrate")
+		}
+		_, err := daily.GenerateToday(ctx)
+		return err
+	}
+	if mode.GenerateDescriptions {
+		if descriptionGenerator == nil {
+			return fmt.Errorf("DESCRIPTION_API_KEY is required for description generation")
+		}
+		_, err := descriptionService.ProcessBatch(ctx)
+		return err
+	}
 	siteRepository := site.NewService(client, site.NewCache(redis))
-	trending := projects.NewTrendingService(repository, client, cfg.SyncInterval)
 	webClient, err := github.NewTrendingClient("https://github.com", cfg.GitHubWebProxy)
 	if err != nil {
 		return err
 	}
-	official := projects.NewOfficialTrendingService(repository, client, webClient, projects.NewTrendingCache(redis), projectCache, cfg.SyncInterval)
+	official := projecttrending.NewOfficialTrendingService(repository, client, webClient, trendingCache, projectCache, cfg.SyncInterval)
 	readmeRepository := readme.NewRepository(pool)
 	readmeService := readme.NewService(readmeRepository, client, repository)
 	readmeService.Configure(cfg.ReadmeBatchSize, cfg.ReadmeCheckInterval)
@@ -92,9 +117,6 @@ func Run(ctx context.Context, cfg config.Config, mode Mode) error {
 	}
 	if mode.SyncProjects {
 		return service.Sync(ctx)
-	}
-	if mode.SyncStars {
-		return trending.Sync(ctx)
 	}
 	if mode.SyncTrending {
 		return official.Sync(ctx)
@@ -148,12 +170,16 @@ func Run(ctx context.Context, cfg config.Config, mode Mode) error {
 	favoriteHandler := favorites.NewHandler(favorites.NewService(favoriteRepository, favoriteSync), login, cfg.AppBaseURL)
 
 	searchService := search.NewService(search.NewRepository(pool), search.NewClient(cfg.EmbeddingAPIURL, cfg.EmbeddingAPIKey, cfg.EmbeddingModel), search.NewCache(redis), repository)
-	stopJobs := startJobs(ctx, cfg, service, official, favoriteSync, readmeService, top100, searchService)
+	if err := pool.WithContext(ctx).Exec("SELECT 1 FROM daily_recommendations LIMIT 0").Error; err != nil {
+		return fmt.Errorf("daily recommendation schema unavailable; run make db-migrate")
+	}
+	stopJobs := startJobs(ctx, cfg, service, official, favoriteSync, readmeService, top100, searchService, daily, descriptionService)
 	defer stopJobs()
 	handlers := server.Handlers{
 		Projects:       projects.NewHandler(service),
-		Trending:       projects.NewTrendingHandler(official),
-		Top100:         projects.NewTop100Handler(top100),
+		Trending:       projecttrending.NewTrendingHandler(official),
+		Top100:         projecttop100.NewTop100Handler(top100),
+		Daily:          projectdaily.NewDailyHandler(daily),
 		Repository:     site.NewHandler(siteRepository),
 		RepositoryStar: repositoryStar,
 		Auth:           login,

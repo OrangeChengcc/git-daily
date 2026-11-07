@@ -1,3 +1,7 @@
+export function dailyDate(now: Date): string {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Shanghai", year: "numeric", month: "2-digit", day: "2-digit" }).format(now);
+}
+
 export function parseDailyDate(value: string | string[] | undefined, today: string): string {
   if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value) || value < "0001-01-01" || value > today) return today;
   const parsed = new Date(`${value}T12:00:00Z`);

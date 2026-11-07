@@ -1,5 +1,21 @@
 # README 同步与项目详情
 
+## 文件阅读地图
+
+按“HTTP 输入输出 → 业务流程 → 数据类型与依赖 → 存储实现”的顺序阅读：
+
+| 文件 | 职责 |
+| --- | --- |
+| `handler.go` | 项目详情与媒体的 HTTP 输入输出、解析与响应转换 |
+| `service.go` | 业务用例、规则和依赖协调 |
+| `model.go` | 业务实体、输入和用例结果，不带 JSON/GORM 标签 |
+| `interfaces.go` | 业务依赖契约；只使用业务类型 |
+| `repository.go` | 数据库访问、存储类型转换和事务 |
+| `persistence_model.go` | 私有 GORM 表映射、查询参数与结果投影 |
+| `queries.go` | 模块私有 SQL/GORM 查询实现 |
+| `errors.go` | 业务错误分类 |
+| `scheduler.go` | 后台执行时机、取消和重试等待 |
+
 迁移 00017 创建预渲染 HTML 表；00018 移除历史 AI 摘要流程；00019 创建独立同步状态表；00020 接入调度、状态回填、新项目触发器和共享限流暂停。
 
 ## 调度
@@ -79,4 +95,4 @@ API_BASE_URL=http://127.0.0.1:18080 ../node_modules/.bin/next start --hostname 1
 
 ## 模块内的模型与查询
 
-README、媒体、渲染和同步状态的私有行类型位于 `persistence_model.go`，SQL/GORM 查询位于 `queries.go`，业务结果与 HTTP 响应分别位于 `model.go`、`response.go`。
+README、媒体、渲染和同步状态的私有行类型位于 `persistence_model.go`，SQL/GORM 查询位于 `queries.go`，业务实体、用例结果位于 `model.go`，HTTP 输入输出和转换位于 `handler.go`。

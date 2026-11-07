@@ -53,8 +53,7 @@ export async function getTop100(requestedPage: number): Promise<Top100Data> {
         data.page !== Math.min(page, Math.max(1, Math.ceil(data.total / TOP100_PAGE_SIZE))) ||
         data.projects.length !== Math.min(TOP100_PAGE_SIZE, data.total - (data.page - 1) * TOP100_PAGE_SIZE) ||
         typeof data.unavailable !== "boolean" ||
-        (data.total === 0 ? data.snapshotId !== null || data.updatedAt !== null || !data.unavailable :
-          !Number.isSafeInteger(data.snapshotId) || data.snapshotId === null || data.snapshotId <= 0 ||
+        (data.total === 0 ? data.updatedAt !== null || !data.unavailable :
           typeof data.updatedAt !== "string" || Number.isNaN(Date.parse(data.updatedAt))) ||
         !data.projects.every((project, index) => typeof project.id === "string" &&
           typeof project.description === "string" && typeof project.language === "string" &&
@@ -70,6 +69,6 @@ export async function getTop100(requestedPage: number): Promise<Top100Data> {
       backendUnavailable: false,
     };
   } catch {
-    return { projects: [], snapshotId: null, page: 1, pageSize: TOP100_PAGE_SIZE, total: 0, unavailable: true, updatedAt: null, backendUnavailable: true };
+    return { projects: [], page: 1, pageSize: TOP100_PAGE_SIZE, total: 0, unavailable: true, updatedAt: null, backendUnavailable: true };
   }
 }

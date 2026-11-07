@@ -6,6 +6,6 @@ import (
 
 type TrendingProject struct {
 	Project
-	Growth       int64     `json:"growth"`
-	CalculatedAt time.Time `json:"calculatedAt"`
+	Growth       int64
+	CalculatedAt time.Time
 }

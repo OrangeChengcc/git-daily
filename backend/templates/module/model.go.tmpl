@@ -1,7 +1,8 @@
 package __MODULE__
 
-// Record is business data. Do not expose database driver types here.
+// Keep business entities, inputs and use case results here, without JSON/GORM tags.
+// Record is the example business entity.
 type Record struct {
-	ID   string `json:"id"`
-	Name string `json:"name"`
+	ID   string
+	Name string
 }

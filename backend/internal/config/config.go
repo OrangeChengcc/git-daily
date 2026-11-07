@@ -19,6 +19,11 @@ type Config struct {
 	EmbeddingAPIURL          string
 	EmbeddingAPIKey          string
 	EmbeddingModel           string
+	DescriptionAPIURL        string
+	DescriptionAPIKey        string
+	DescriptionModel         string
+	DescriptionPollInterval  time.Duration
+	DescriptionBatchSize     int32
 	HTTPAddr                 string
 	DatabaseURL              string
 	RedisAddr                string
@@ -34,6 +39,10 @@ type Config struct {
 	ReadmeCheckInterval      time.Duration
 	ReadmeBatchSize          int32
 	CacheTTL                 time.Duration
+	DailyStartDate           string
+	DailyCount               int
+	DailyCacheTTL            time.Duration
+	DailyNegativeCacheTTL    time.Duration
 	GitHubOAuthClientID      string
 	GitHubOAuthClientSecret  string
 	GitHubOAuthCallbackURL   string
@@ -50,22 +59,26 @@ func Load() (Config, error) {
 		return Config{}, fmt.Errorf("read .env: %w", err)
 	}
 	cfg := Config{
-		EmbeddingAPIURL: strings.TrimRight(value("EMBEDDING_API_URL", "https://api.siliconflow.cn/v1"), "/"),
-		EmbeddingAPIKey: strings.TrimSpace(os.Getenv("EMBEDDING_API_KEY")),
-		EmbeddingModel:  value("EMBEDDING_MODEL", "Qwen/Qwen3-Embedding-4B"),
-		HTTPAddr:        value("HTTP_ADDR", "127.0.0.1:8080"),
-		DatabaseURL:     value("DATABASE_URL", "postgres://gitdaily:gitdaily_dev@127.0.0.1:5432/gitdaily?sslmode=disable"),
-		RedisAddr:       value("REDIS_ADDR", "127.0.0.1:6379"),
-		RedisPassword:   os.Getenv("REDIS_PASSWORD"),
-		GitHubToken:     strings.TrimSpace(os.Getenv("GITHUB_TOKEN")),
-		GitHubAPIURL:    value("GITHUB_API_URL", "https://api.github.com"),
-		GitHubWebProxy:  strings.TrimSpace(os.Getenv("GITHUB_WEB_PROXY")),
+		EmbeddingAPIURL:   strings.TrimRight(value("EMBEDDING_API_URL", "https://api.siliconflow.cn/v1"), "/"),
+		EmbeddingAPIKey:   strings.TrimSpace(os.Getenv("EMBEDDING_API_KEY")),
+		EmbeddingModel:    value("EMBEDDING_MODEL", "Qwen/Qwen3-Embedding-4B"),
+		DescriptionAPIURL: strings.TrimRight(value("DESCRIPTION_API_URL", "https://api.deepseek.com/chat/completions"), "/"),
+		DescriptionAPIKey: strings.TrimSpace(os.Getenv("DESCRIPTION_API_KEY")),
+		DescriptionModel:  value("DESCRIPTION_MODEL", "deepseek-flash"),
+		HTTPAddr:          value("HTTP_ADDR", "127.0.0.1:8080"),
+		DatabaseURL:       value("DATABASE_URL", "postgres://gitdaily:gitdaily_dev@127.0.0.1:5432/gitdaily?sslmode=disable"),
+		RedisAddr:         value("REDIS_ADDR", "127.0.0.1:6379"),
+		RedisPassword:     os.Getenv("REDIS_PASSWORD"),
+		GitHubToken:       strings.TrimSpace(os.Getenv("GITHUB_TOKEN")),
+		GitHubAPIURL:      value("GITHUB_API_URL", "https://api.github.com"),
+		GitHubWebProxy:    strings.TrimSpace(os.Getenv("GITHUB_WEB_PROXY")),
 		// OAuth App credentials are intentionally separate from any GitHub App
 		// credentials. Star write support requires the OAuth public_repo scope.
 		GitHubOAuthClientID:     strings.TrimSpace(os.Getenv("GITHUB_OAUTH_CLIENT_ID")),
 		GitHubOAuthClientSecret: strings.TrimSpace(os.Getenv("GITHUB_OAUTH_CLIENT_SECRET")),
 		GitHubOAuthProxy:        strings.TrimSpace(os.Getenv("GITHUB_OAUTH_PROXY")),
 		AppBaseURL:              strings.TrimRight(value("APP_BASE_URL", "http://127.0.0.1:8766"), "/"),
+		DailyStartDate:          value("DAILY_START_DATE", "2026-11-06"),
 	}
 	embeddingURL, embeddingErr := url.Parse(cfg.EmbeddingAPIURL)
 	if embeddingErr != nil || embeddingURL.Host == "" || embeddingURL.User != nil || embeddingURL.RawQuery != "" || embeddingURL.Fragment != "" || (embeddingURL.Scheme != "https" && embeddingURL.Scheme != "http") {
@@ -73,6 +86,10 @@ func Load() (Config, error) {
 	}
 	if cfg.EmbeddingModel != "Qwen/Qwen3-Embedding-4B" {
 		return Config{}, fmt.Errorf("EMBEDDING_MODEL must be Qwen/Qwen3-Embedding-4B for the current 1024-dimensional index")
+	}
+	descriptionURL, descriptionErr := url.Parse(cfg.DescriptionAPIURL)
+	if descriptionErr != nil || descriptionURL.Host == "" || descriptionURL.User != nil || descriptionURL.RawQuery != "" || descriptionURL.Fragment != "" || (descriptionURL.Scheme != "https" && descriptionURL.Scheme != "http") {
+		return Config{}, fmt.Errorf("DESCRIPTION_API_URL must be an HTTP(S) URL without credentials, query or fragment")
 	}
 	cfg.GitHubOAuthCallbackURL = value("GITHUB_OAUTH_CALLBACK_URL", cfg.AppBaseURL+"/api/auth/github/callback")
 	if err := cfg.validateAuth(); err != nil {
@@ -119,6 +136,22 @@ func Load() (Config, error) {
 	if err != nil {
 		return Config{}, err
 	}
+	startDate, dateErr := time.Parse("2006-01-02", cfg.DailyStartDate)
+	if dateErr != nil || startDate.Format("2006-01-02") != cfg.DailyStartDate || cfg.DailyStartDate < "0001-01-01" {
+		return Config{}, fmt.Errorf("DAILY_START_DATE must be a valid YYYY-MM-DD date")
+	}
+	cfg.DailyCount, err = strconv.Atoi(value("DAILY_COUNT", "10"))
+	if err != nil || cfg.DailyCount < 1 || cfg.DailyCount > 100 {
+		return Config{}, fmt.Errorf("DAILY_COUNT must be between 1 and 100")
+	}
+	cfg.DailyCacheTTL, err = duration("DAILY_CACHE_TTL", "1m")
+	if err != nil {
+		return Config{}, err
+	}
+	cfg.DailyNegativeCacheTTL, err = duration("DAILY_NEGATIVE_CACHE_TTL", "30s")
+	if err != nil {
+		return Config{}, err
+	}
 	cfg.ProjectPollInterval, err = duration("PROJECT_POLL_INTERVAL", "15m")
 	if err != nil {
 		return Config{}, err
@@ -145,6 +178,15 @@ func Load() (Config, error) {
 		return Config{}, fmt.Errorf("README_BATCH_SIZE must be between 1 and 500")
 	}
 	cfg.ReadmeBatchSize = int32(batchSize)
+	cfg.DescriptionPollInterval, err = duration("DESCRIPTION_POLL_INTERVAL", "5m")
+	if err != nil {
+		return Config{}, err
+	}
+	descriptionBatchSize, err := strconv.Atoi(value("DESCRIPTION_BATCH_SIZE", "20"))
+	if err != nil || descriptionBatchSize < 1 || descriptionBatchSize > 100 {
+		return Config{}, fmt.Errorf("DESCRIPTION_BATCH_SIZE must be between 1 and 100")
+	}
+	cfg.DescriptionBatchSize = int32(descriptionBatchSize)
 	if cfg.GitHubToken == "" && os.Getenv("GITHUB_TOKEN_FILE") != "" {
 		content, err := os.ReadFile(os.Getenv("GITHUB_TOKEN_FILE"))
 		if err != nil {

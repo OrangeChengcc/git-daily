@@ -21,17 +21,19 @@ HTTP 请求 → Router → Handler → Service → Repository / Store / Cache / 
 | 分层职责、新增模块步骤、测试规则 | `../docs/backend-architecture.md` |
 | 可复制的模块骨架 | `templates/module/README.md` |
 
-存储模型在各模块的 `persistence_model.go`，查询在 `queries.go` / `*_queries.go`；`platform` 只负责连接与基础设施。数据库结构继续由 Goose 管理。
+HTTP 模块统一从 `handler.go` 阅读请求、响应和转换；Service 返回 `model.go` 中不带 JSON/GORM 标签的业务实体或用例结果。缓存格式与转换放在对应 `cache.go` / `store.go`，上游协议结构与转换放在对应客户端文件。各模块 README 顶部提供文件职责地图。
+
+存储模型在各模块的 `persistence_model.go` / `*_persistence_model.go`，简单 SQL 放在 Repository，复杂查询放在 `queries.go` / `*_queries.go`；`platform` 只负责连接与基础设施。数据库结构继续由 Goose 管理。
 
 ## 业务模块
 
 | 模块 | HTTP 入口 | 业务入口 | 存储 / 外部依赖 | 调度入口 |
 | --- | --- | --- | --- | --- |
 | 用户认证 `auth` | `handler.go` | `service.go` | `repository.go`、`store.go`、`token_repository.go`、`github.go` | 无 |
-| 项目资料 `projects` | `handler.go` | `service.go` | `repository.go`、`sync_repository.go`、`cache.go` | `scheduler.go` |
-| 官网 Trending `projects` | `trending_handler.go` | `trending_service.go` | `trending_repository.go`、`trending_cache.go`、GitHub 客户端 | `trending_scheduler.go` |
-| Top100 `projects` | `top100_handler.go` | `top100_service.go` | `top100_repository.go`、GitHub 客户端 | `top100_scheduler.go` |
-| Star 历史 `projects` | 无 | `star_history_service.go`、`star_history_sync_service.go` | `trending_repository.go`、GitHub 客户端 | 由单次命令触发 |
+| 项目资料 `projects` | `handler.go` | `service.go`、`sync_service.go` | `repository.go`、`sync_repository.go`、`cache.go` | `scheduler.go` |
+| 官网 Trending `projects/trending` | `projects/trending/handler.go` | `projects/trending/service.go`、`sync_service.go` | 根包共享存储、`trending_cache.go`、GitHub 客户端 | `projects/trending/scheduler.go` |
+| Top100 `projects/top100` | `projects/top100/handler.go` | `projects/top100/service.go`、`sync_service.go` | 子包 Redis 排名、根包项目资料、GitHub 客户端 | `projects/top100/scheduler.go` |
+| 每日推荐 `projects/daily` | `projects/daily/handler.go` | `projects/daily/service.go`、`sync_service.go` | 根包共享存储、`daily_cache.go`、Redis | `projects/daily/scheduler.go` |
 | 用户收藏 `favorites` | `handler.go` | `service.go`、`sync_service.go` | `repository.go`、项目写入接口、Star 服务 | `scheduler.go` |
 | 项目详情 / README `readme` | `handler.go` | `service.go`、`sync_service.go` | `repository.go`、项目读取接口、GitHub 客户端 | `scheduler.go` |
 | 搜索 `search` | `handler.go` | `service.go`、`index_service.go` | `repository.go`、`cache.go`、`embedding.go` | `scheduler.go` |
@@ -39,7 +41,7 @@ HTTP 请求 → Router → Handler → Service → Repository / Store / Cache / 
 | 用户 GitHub Star `stars` | 无 | `service.go` | 认证 Token 接口、GitHub Star 客户端 | 由调用方触发 |
 | 网站统计 `statistics` | `handler.go` | `service.go` | `repository.go` | 无 |
 
-项目模块有多个业务用例，因此采用 `top100_service.go` 这样的前缀命名；它们仍然遵守相同的分层规则。存储与外部客户端不必同时存在，纯内部业务也不需要 HTTP Handler。
+项目资料 Catalog 保留在 `projects` 根包；Daily、Trending、Top100 已按独立业务拆成子包，每个子包拥有自己的 Handler、Service、Model、Interfaces 和 Scheduler。它们通过根包的业务模型与存储接口协作，避免跨包引用 HTTP DTO。存储与外部客户端不必同时存在，纯内部业务也不需要 HTTP Handler。
 
 ## 检查
 

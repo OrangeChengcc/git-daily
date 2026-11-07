@@ -6,8 +6,8 @@ import (
 
 type Hit struct {
 	projects.Project
-	Score     float64 `json:"score"`
-	MatchType string  `json:"matchType"`
+	Score     float64
+	MatchType string
 }
 
 type KeywordCandidate struct {
@@ -48,10 +48,22 @@ type IndexJob struct {
 }
 
 type Inspiration struct {
-	ID          int64  `json:"id"`
-	Label       string `json:"label"`
-	Query       string `json:"query"`
-	Lane        int16  `json:"lane"`
-	Position    int32  `json:"position"`
-	Highlighted bool   `json:"highlighted"`
+	ID          int64
+	Label       string
+	Query       string
+	Lane        int16
+	Position    int32
+	Highlighted bool
+}
+
+type SearchResult struct {
+	Query           string
+	Projects        []Hit
+	Mode            string
+	Degraded        bool
+	IndexedProjects int64
+}
+
+type InspirationsResult struct {
+	Items []Inspiration
 }

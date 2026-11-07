@@ -18,6 +18,7 @@ type memoryStore struct {
 	flows      map[string]Flow
 	sessions   map[string]Session
 	fail       bool
+	sessionErr error
 	limitRetry time.Duration
 	limitErr   error
 }
@@ -50,7 +51,18 @@ func (s *memoryStore) SaveSession(_ context.Context, token string, session Sessi
 	if s.fail {
 		return errors.New("unavailable")
 	}
+	if s.sessionErr != nil {
+		return s.sessionErr
+	}
 	s.sessions[token] = session
+	return nil
+}
+
+func (s *memoryStore) ReplaceSession(ctx context.Context, previous, token string, session Session, ttl time.Duration) error {
+	if err := s.SaveSession(ctx, token, session, ttl); err != nil {
+		return err
+	}
+	delete(s.sessions, previous)
 	return nil
 }
 
@@ -227,6 +239,32 @@ func TestLoginSessionAndLogout(t *testing.T) {
 		if c.Name == h.sessionName && c.MaxAge != -1 {
 			t.Fatal("stale cookie not cleared")
 		}
+	}
+}
+
+func TestCallbackSessionWriteFailurePreservesPreviousLogin(t *testing.T) {
+	h, store, users, _ := testHandler()
+	previous := randomToken()
+	store.sessions[previous] = Session{UserID: users.user.ID, ExpiresAt: time.Now().Add(time.Hour)}
+	state, browser := begin(t, h, "/trending")
+	store.sessionErr = errors.New("session write rejected")
+	cookie := &http.Cookie{Name: h.sessionName, Value: previous}
+	w := request(h.Routes(), "GET", "/github/callback?code=test-code&state="+state, browser, cookie)
+	if w.Code != http.StatusFound || !strings.HasSuffix(w.Header().Get("Location"), "error=unavailable") {
+		t.Fatal("failed replacement must report login failure", w.Code)
+	}
+	for _, c := range w.Result().Cookies() {
+		if c.Name == h.sessionName {
+			t.Fatal("failed replacement must preserve the browser's session cookie")
+		}
+	}
+	if len(store.sessions) != 1 {
+		t.Fatal("failed replacement lost the previous session or left a new one")
+	}
+	w = request(h.Routes(), "GET", "/me", cookie)
+	var body AuthResponse
+	if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil || body.User == nil || body.User.ID != users.user.ID {
+		t.Fatal("previous login must remain usable after failed replacement", err)
 	}
 }
 

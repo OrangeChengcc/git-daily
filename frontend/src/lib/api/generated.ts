@@ -4,6 +4,26 @@
  */
 
 export interface paths {
+    "/api/v1/daily": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 按北京时间日期读取已发布的每日推荐，名单和顺序固定，项目资料持续更新
+         * @description 每日北京时间 00:05 自动发布。读取不生成推荐、不请求 GitHub。Redis 正常结果默认缓存 60 秒，空结果 30 秒，故障回退数据库。所有用户共享名单，收藏状态独立读取。
+         */
+        get: operations["listDailyRecommendations"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/search": {
         parameters: {
             query?: never;
@@ -307,8 +327,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * GitHub 全站公开仓库 Star 前 100，每七天发布独立排名快照
-         * @description GitHub 搜索按 Star 降序，包含 Fork 和已归档仓库。读取不调用 GitHub、不排序全部项目；按已发布排名分页并关联当前项目资料。Star 数更新不改变本期排名。
+         * GitHub 全站公开仓库 Star 前 100，每七天更新当前榜单
+         * @description GitHub 搜索按 Star 降序，包含 Fork 和已归档仓库。排名仅存 Redis 的有序项目 ID 和获取时间，无专用榜单表；读取不调用 GitHub、不排序全部项目，按排名分页并关联当前项目资料。Star 数更新不改变本期排名。
          */
         get: operations["listTop100Projects"];
         put?: never;
@@ -527,13 +547,24 @@ export interface components {
         Top100Project: components["schemas"]["Project"] & {
             rank: number;
         };
+        DailyResponse: {
+            /** Format: date */
+            date: string;
+            /**
+             * Format: date
+             * @description 当前北京时间日期
+             */
+            today: string;
+            /**
+             * Format: date
+             * @description 最早可查询日期
+             */
+            startDate: string;
+            projects: components["schemas"]["Project"][];
+            unavailable: boolean;
+        };
         Top100Response: {
             projects: components["schemas"]["Top100Project"][];
-            /**
-             * Format: int64
-             * @description 当前已发布榜单版本；首次发布前为 null
-             */
-            snapshotId: number | null;
             page: number;
             /** @enum {integer} */
             pageSize: 20;
@@ -627,6 +658,47 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    listDailyRecommendations: {
+        parameters: {
+            query?: {
+                /** @description YYYY-MM-DD；默认北京时间今天，必须介于 DAILY_START_DATE 与今天之间，拒绝重复参数及空参数 */
+                date?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 按发布顺序返回项目；合法日期尚无记录时 projects 为空，unavailable 仅表示项目资料存在同步异常 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DailyResponse"];
+                };
+            };
+            /** @description 日期格式、范围或参数数量无效 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description 缓存未命中且数据库不可用，不将查询错误缓存为空结果 */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
     searchProjects: {
         parameters: {
             query: {

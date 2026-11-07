@@ -1,0 +1,38 @@
+{
+  "owner": {
+    "login": "owner",
+    "avatarUrl": "https://avatars.example/1"
+  },
+  "license": "MIT",
+  "githubId": 42,
+  "githubName": "repo",
+  "fullName": "owner/repo",
+  "htmlUrl": "https://github.com/owner/repo",
+  "subscribersCount": 0,
+  "disabled": false,
+  "visibility": "public",
+  "fork": false,
+  "isTemplate": true,
+  "cloneUrl": "https://github.com/owner/repo.git",
+  "sshUrl": "git@github.com:owner/repo.git",
+  "id": "stable/repo",
+  "description": "中文简介",
+  "language": "Go",
+  "stars": 0,
+  "forks": 0,
+  "githubDescription": "original",
+  "createdAt": "2026-11-06T00:00:00Z",
+  "updatedAt": "2026-11-06T00:00:00Z",
+  "pushedAt": "2026-11-06T00:00:00Z",
+  "openIssues": 0,
+  "defaultBranch": "main",
+  "topics": [
+    "go",
+    "comma,topic",
+    "quote\"topic"
+  ],
+  "homepage": "https://example.com",
+  "archived": false,
+  "dataAvailable": true,
+  "syncedAt": "2026-11-06T00:00:00Z"
+}

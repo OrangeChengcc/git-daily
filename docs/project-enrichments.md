@@ -8,9 +8,11 @@ GitHub 原始数据与应用简介独立存储。00015 拆出简介，00024 删�
 | project_enrichments | 项目中文短介绍，一项目最多一条，可暂时不存在 |
 | project_catalog | 统一读取视图，只合并项目与可选简介 |
 
-`project_enrichments` 保存 description、generated_at、generator_version、source_hash 和 updated_at。历史简介及其来源继续保留；未知来源字段为 NULL。项目删除时级联删除简介，重新导入、改名或 GitHub 同步不覆盖简介。
+`project_enrichments` 保存 description 和一个项目级生成任务状态。字段包括 `project_id`、`description`、`status`、`attempts`、`available_at`、`locked_at`、`last_error`、`created_at` 和 `updated_at`。`ready` 同时表示已经存在可用的人工或自动简介；生成器只填充空简介，不覆盖已有内容。项目删除时级联删除简介和任务状态，重新导入、改名或 GitHub 同步不覆盖简介。
 
 README AI 总结和简介发布流程已移除，README 同步只保存原文、HTML 和媒体。00018 删除历史 README 摘要及任务表，现有简介仍保存在独立表。
+
+00026 将 description 任务状态并入 `project_enrichments`，不保存模型版本、提示词版本或输入哈希。后台使用项目名称、GitHub 原始简介和 GitHub Topics 生成 5～10 个汉字的中文短简介；默认每批 20 个项目，任务失败按退避时间重试。新项目完整资料入库或已有项目缺少简介时进入队列，已有简介不会自动覆盖。DeepSeek 凭据只在后端环境变量中配置。
 
 API 保持平铺结构，description 来自独立表，缺少简介时返回空字符串。00024 起项目、搜索和榜单响应不再提供 tags、category，项目列表也不再返回 tags、categories。GitHub 原生 topics 仍参与展示、收藏页匹配和搜索。
 

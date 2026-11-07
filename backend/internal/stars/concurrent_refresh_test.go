@@ -43,6 +43,17 @@ func (s *concurrentTokens) SaveGitHubToken(_ context.Context, _ string, token au
 	return nil
 }
 
+func (s *concurrentTokens) UpdateGitHubToken(_ context.Context, _ string, update func(auth.GitHubToken) (auth.GitHubToken, error)) (auth.GitHubToken, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	token, err := update(s.token)
+	if err != nil {
+		return auth.GitHubToken{}, err
+	}
+	s.token = token
+	return token, nil
+}
+
 type countedRefresher struct{ calls atomic.Int32 }
 
 func (r *countedRefresher) RefreshToken(context.Context, string) (auth.GitHubToken, error) {
@@ -51,15 +62,24 @@ func (r *countedRefresher) RefreshToken(context.Context, string) (auth.GitHubTok
 }
 
 func TestConcurrentStatusAndWriteShareTokenRefresh(t *testing.T) {
+	t.Run("one-instance", func(t *testing.T) { testConcurrentRefresh(t, 1) })
+	t.Run("independent-instances", func(t *testing.T) { testConcurrentRefresh(t, 4) })
+}
+
+func testConcurrentRefresh(t *testing.T, instances int) {
+	t.Helper()
 	const count = 24
 	store := &concurrentTokens{readers: count, gate: make(chan struct{}), token: auth.GitHubToken{AccessToken: "expired", RefreshToken: "refresh", AccessTokenExpiresAt: ptr(time.Now().Add(-time.Hour)), Scopes: []string{"public_repo"}}}
 	refresher := &countedRefresher{}
 	client, _ := github.NewStarClient("https://unused.invalid", "")
-	service := NewService(store, refresher, client)
+	services := make([]*Service, instances)
+	for i := range services {
+		services[i] = NewService(store, refresher, client)
+	}
 	var readers sync.WaitGroup
 	for i := range count {
 		readers.Go(func() {
-			token, err := service.token(context.Background(), "same-user", i%2 == 0)
+			token, err := services[i%instances].token(context.Background(), "same-user", i%2 == 0)
 			if err != nil || token != "rotated" {
 				t.Errorf("token was not shared: %v", err)
 			}
