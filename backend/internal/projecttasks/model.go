@@ -34,6 +34,7 @@ type Task struct {
 	LastError       string
 	LastResult      string
 	LeaseUntil      *time.Time
+	InputHash       string
 }
 
 type Completion struct {
@@ -41,4 +42,5 @@ type Completion struct {
 	Status    string
 	Result    string
 	NextRunAt *time.Time
+	InputHash *string
 }

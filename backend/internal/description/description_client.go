@@ -55,9 +55,11 @@ func (c *DescriptionClient) Generate(ctx context.Context, jobs []DescriptionJob)
 			{"role": "system", "content": descriptionSystemPrompt},
 			{"role": "user", "content": "请处理下面的项目 JSON：\n" + string(payload)},
 		},
-		"thinking":         map[string]string{"type": "enabled"},
-		"reasoning_effort": "high",
-		"stream":           false,
+		// Keep reasoning enabled for reliable adherence to the strict
+		// 5-10-character output contract. reasoning_effort is intentionally
+		// omitted because deepseek-flash rejects it with thinking enabled.
+		"thinking": map[string]string{"type": "enabled"},
+		"stream":   false,
 	}
 	encoded, err := json.Marshal(body)
 	if err != nil {

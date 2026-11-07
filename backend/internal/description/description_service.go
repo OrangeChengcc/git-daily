@@ -114,3 +114,9 @@ func validDescription(value string) bool {
 	}
 	return han >= 2
 }
+
+// ReconcileInputs establishes the current baseline and enqueues changed inputs.
+// The scheduler runs it at startup and then once every seven days.
+func (s *Service) ReconcileInputs(ctx context.Context) error {
+	return s.store.ReconcileDescriptionInputs(ctx)
+}

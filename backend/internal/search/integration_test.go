@@ -88,6 +88,15 @@ func TestHybridSearchPostgres(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	// Legacy vectors must be rebuilt, never relabeled as the new input pipeline.
+	_, err = pool.Exec(ctx, `INSERT INTO project_search_documents(project_id,search_text,embedding,content_hash,embedding_model,pipeline_version)
+ VALUES('microsoft/playwright','介绍: 旧站内简介',$1::text::public.vector,repeat('a',64),$2,'qwen3-search-v2')`, vectorText(testVector(1)), embed.Model())
+	must(err)
+	legacyResult, err := s.Search(ctx, "浏览器")
+	must(err)
+	if !legacyResult.Degraded || legacyResult.IndexedProjects != 0 {
+		t.Fatal("legacy embeddings were used before rebuilding", legacyResult)
+	}
 	must(s.Refresh(ctx))
 	_, err = pool.Exec(ctx, "UPDATE project_tasks SET next_run_at=now() WHERE task_type='search' AND status<>'processing' AND next_run_at IS NOT NULL")
 	must(err)
@@ -124,12 +133,42 @@ func TestHybridSearchPostgres(t *testing.T) {
 	if result.Mode != "hybrid" || result.Degraded || len(result.Projects) != 1 || result.Projects[0].ID != "microsoft/playwright" {
 		t.Fatalf("semantic search failed: %+v", result)
 	}
+	if result.Projects[0].Description != "" || result.Projects[0].GitHubDescription == nil || *result.Projects[0].GitHubDescription != "Browser automation and testing" {
+		t.Fatal("search must keep localized and GitHub descriptions separate", result.Projects[0])
+	}
 	result, err = s.Search(ctx, "playwright")
 	must(err)
 	if len(result.Projects) == 0 || result.Projects[0].ID != "microsoft/playwright" {
 		t.Fatal("exact lookup failed", result)
 	}
+	// Localized descriptions remain searchable/displayable without scheduling or
+	// changing embeddings, including when startup reconciliation runs again.
+	var beforeSeq int64
+	must(pool.QueryRow(ctx, "SELECT requested_seq FROM project_tasks WHERE project_id='microsoft/playwright' AND task_type='search'").Scan(&beforeSeq))
+	_, err = pool.Exec(ctx, "UPDATE projects SET description='自动化浏览器工具' WHERE id='microsoft/playwright'")
+	must(err)
+	must(s.Refresh(ctx))
+	var afterSeq int64
+	must(pool.QueryRow(ctx, "SELECT requested_seq FROM project_tasks WHERE project_id='microsoft/playwright' AND task_type='search'").Scan(&afterSeq))
+	if beforeSeq != afterSeq {
+		t.Fatal("localized description scheduled an embedding update")
+	}
+	var searchText string
+	must(pool.QueryRow(ctx, "SELECT search_text FROM project_search_documents WHERE project_id='microsoft/playwright'").Scan(&searchText))
+	if strings.Contains(searchText, "介绍:") || strings.Contains(searchText, "自动化浏览器工具") || !strings.Contains(searchText, "Browser automation and testing") {
+		t.Fatal("embedding source includes local description or lost GitHub description", searchText)
+	}
+	jobs, err = s.store.Claim(ctx, embed.Model(), Pipeline, 2)
+	must(err)
+	if len(jobs) != 0 {
+		t.Fatal("localized description requires re-embedding")
+	}
 	embed.fail = true
+	result, err = s.Search(ctx, "自动化浏览器工具")
+	must(err)
+	if len(result.Projects) != 1 || result.Projects[0].Description != "自动化浏览器工具" {
+		t.Fatal("localized description lost keyword matching or display", result)
+	}
 	result, err = s.Search(ctx, "playwright")
 	must(err)
 	if !result.Degraded || result.Mode != "keyword" || len(result.Projects) != 1 {

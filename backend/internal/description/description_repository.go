@@ -2,6 +2,10 @@ package description
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/json"
+	"fmt"
+	"strings"
 	"time"
 
 	"gitdaily/api/internal/projecttasks"
@@ -13,6 +17,60 @@ type Repository struct{ database *gorm.DB }
 func NewRepository(db *gorm.DB) *Repository { return &Repository{database: db} }
 func (r *Repository) Release(ctx context.Context, claims []projecttasks.Claim) error {
 	return projecttasks.NewRepository(r.database).Release(ctx, claims)
+}
+
+type descriptionInput struct {
+	Name              string   `json:"name"`
+	GitHubDescription string   `json:"github_description"`
+	Topics            []string `json:"topics"`
+}
+
+func DescriptionInputHash(name, githubDescription string, topics []string) string {
+	data, _ := json.Marshal(descriptionInput{Name: name, GitHubDescription: githubDescription, Topics: topics})
+	return stringHash(data)
+}
+
+func stringHash(data []byte) string { return fmt.Sprintf("%x", sha256.Sum256(data)) }
+
+// ReconcileDescriptionInputs seeds hashes for existing projects and requests a
+// refresh only when the current name/description/topics input changed.
+func (r *Repository) ReconcileDescriptionInputs(ctx context.Context) error {
+	var rows []descriptionJobRow
+	if err := r.database.WithContext(ctx).Raw(`SELECT p.id AS project_id,
+ COALESCE(p.github_name,'') AS name,COALESCE(p.github_description,'') AS github_description,
+ COALESCE(p.topics,'{}') AS topics,COALESCE(p.description,'') AS description,
+ p.synced_at,t.input_hash
+ FROM projects p JOIN project_tasks t ON t.project_id=p.id AND t.task_type='description'
+ ORDER BY p.id`).Scan(&rows).Error; err != nil {
+		return err
+	}
+	tasks := projecttasks.NewRepository(r.database)
+	for _, row := range rows {
+		hash := DescriptionInputHash(row.Name, row.GitHubDescription, row.Topics)
+		if row.InputHash == "" {
+			// The first scan establishes a baseline. Existing nonempty text is
+			// preserved and is not regenerated merely because 00036 was deployed.
+			if err := r.database.WithContext(ctx).Exec(`UPDATE project_tasks SET input_hash=?,updated_at=now() WHERE project_id=? AND task_type='description' AND input_hash IS NULL`, hash, row.ProjectID).Error; err != nil {
+				return err
+			}
+			if strings.TrimSpace(row.Description) == "" && row.SyncedAt.Valid && row.InputHash == "" {
+				if err := tasks.Request(ctx, row.ProjectID, projecttasks.Description); err != nil {
+					return err
+				}
+			}
+			continue
+		}
+		if row.InputHash == hash {
+			continue
+		}
+		if err := r.database.WithContext(ctx).Exec(`UPDATE project_tasks SET input_hash=?,updated_at=now() WHERE project_id=? AND task_type='description'`, hash, row.ProjectID).Error; err != nil {
+			return err
+		}
+		if err := tasks.RequestRefresh(ctx, row.ProjectID, projecttasks.Description); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (r *Repository) ClaimDescriptionJobs(ctx context.Context, size int32) ([]DescriptionJob, error) {
@@ -27,7 +85,7 @@ func (r *Repository) ClaimDescriptionJobs(ctx context.Context, size int32) ([]De
  COALESCE(github_description,'') AS github_description,COALESCE(topics,'{}') AS topics FROM projects WHERE id=?`, c.ProjectID).Scan(&row).Error; err != nil {
 			return nil, projecttasks.ReleaseAfterError(ctx, r, claims, err)
 		}
-		out = append(out, DescriptionJob{Claim: c, ProjectID: c.ProjectID, Name: row.Name, GitHubDescription: row.GitHubDescription, Topics: append([]string{}, row.Topics...), Attempts: c.FailureCount + 1})
+		out = append(out, DescriptionJob{Claim: c, ProjectID: c.ProjectID, Name: row.Name, GitHubDescription: row.GitHubDescription, Topics: append([]string{}, row.Topics...), Attempts: c.FailureCount + 1, InputHash: DescriptionInputHash(row.Name, row.GitHubDescription, row.Topics)})
 	}
 	return out, nil
 }
@@ -59,12 +117,35 @@ func (r *Repository) MarkDescriptionReady(ctx context.Context, job DescriptionJo
 		}
 		return false, tx.Commit().Error
 	}
+	var row descriptionJobRow
+	if err := tx.Raw(`SELECT COALESCE(p.github_name,'') AS name,
+ COALESCE(p.github_description,'') AS github_description,
+ COALESCE(p.topics,'{}') AS topics,COALESCE(p.description,'') AS description,
+ p.synced_at,t.input_hash
+ FROM projects p JOIN project_tasks t ON t.project_id=p.id AND t.task_type='description'
+ WHERE p.id=?`, job.ProjectID).Scan(&row).Error; err != nil {
+		return false, err
+	}
+	currentHash := DescriptionInputHash(row.Name, row.GitHubDescription, row.Topics)
+	if currentHash != job.InputHash {
+		if err := tx.Exec(`UPDATE project_tasks SET input_hash=?,updated_at=now() WHERE project_id=? AND task_type='description'`, currentHash, job.ProjectID).Error; err != nil {
+			return false, err
+		}
+		if err := projecttasks.NewRepository(tx).RequestRefresh(ctx, job.ProjectID, projecttasks.Description); err != nil {
+			return false, err
+		}
+		if err := tasks.Complete(ctx, job.Claim, projecttasks.Completion{Result: "superseded"}); err != nil {
+			return false, err
+		}
+		return false, tx.Commit().Error
+	}
+	hash := job.InputHash
+	if err := tasks.Complete(ctx, job.Claim, projecttasks.Completion{Result: "ready", InputHash: &hash}); err != nil {
+		return false, err
+	}
 	result := tx.Table("projects").Where("id=? AND btrim(description)=''", job.ProjectID).Update("description", value)
 	if result.Error != nil {
 		return false, result.Error
-	}
-	if err := tasks.Complete(ctx, job.Claim, projecttasks.Completion{Result: "ready"}); err != nil {
-		return false, err
 	}
 	return result.RowsAffected > 0, tx.Commit().Error
 }

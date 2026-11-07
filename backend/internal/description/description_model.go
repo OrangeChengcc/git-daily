@@ -11,4 +11,5 @@ type DescriptionJob struct {
 	GitHubDescription string
 	Topics            []string
 	Attempts          int32
+	InputHash         string
 }

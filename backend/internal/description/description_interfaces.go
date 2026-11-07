@@ -9,6 +9,7 @@ import (
 
 type DescriptionStore interface {
 	Release(context.Context, []projecttasks.Claim) error
+	ReconcileDescriptionInputs(context.Context) error
 	ClaimDescriptionJobs(context.Context, int32) ([]DescriptionJob, error)
 	MarkDescriptionReady(context.Context, DescriptionJob, string) (bool, error)
 	MarkDescriptionFailed(context.Context, DescriptionJob, time.Duration, string) error

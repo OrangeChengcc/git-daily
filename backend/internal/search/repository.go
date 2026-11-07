@@ -53,7 +53,7 @@ func (r *Repository) Inspirations(ctx context.Context) ([]Inspiration, error) {
 }
 
 func sourceFromRow(v listSearchSourcesRow) Source {
-	return Source{v.ID, v.FullName, v.GithubDescription, v.Description, v.Language.String, v.Topics, v.Readme}
+	return Source{v.ID, v.FullName, v.GithubDescription, v.Language.String, v.Topics, v.Readme}
 }
 
 func (r *Repository) Sources(ctx context.Context) ([]Source, error) {
@@ -74,12 +74,14 @@ func (r *Repository) Versions(ctx context.Context) ([]DocumentVersion, error) {
 	return items, err
 }
 
-// Refresh is a reconciliation path (startup/model change/manual command).
-// Content changes normally enqueue search transactionally via database triggers.
+// Startup, daily reconciliation and manual indexing enqueue changed documents.
+// Keep pending work, active leases and failure backoff intact across scans.
 func (r *Repository) Enqueue(ctx context.Context, j IndexJob) error {
-	return r.database.WithContext(ctx).Exec(`UPDATE project_tasks SET status='pending',next_run_at=now(),
- requested_seq=requested_seq+1,updated_at=now() WHERE project_id=? AND task_type='search'
- AND status NOT IN ('pending','processing','failed')`, j.ProjectID).Error
+	return r.database.WithContext(ctx).Exec(`INSERT INTO project_tasks (project_id,task_type,status,next_run_at,requested_seq)
+ VALUES (?,'search','pending',now(),1)
+ ON CONFLICT (project_id,task_type) DO UPDATE SET status='pending',next_run_at=now(),
+ requested_seq=project_tasks.requested_seq+1,updated_at=now()
+ WHERE project_tasks.status NOT IN ('pending','processing','failed')`, j.ProjectID).Error
 }
 func (r *Repository) Release(ctx context.Context, claims []projecttasks.Claim) error {
 	return projecttasks.NewRepository(r.database).Release(ctx, claims)
@@ -102,7 +104,7 @@ func (r *Repository) Claim(ctx context.Context, model, pipeline string, size int
 			return nil, projecttasks.ReleaseAfterError(ctx, r, claims, err)
 		}
 		text, hash := document(sourceFromRow(listSearchSourcesRow(src)))
-		// Content can change and revert within the debounce window. Avoid paying for
+		// Content can change and revert between scanning and execution. Avoid paying for
 		// a vector that already matches the canonical document.
 		doc, docErr := r.queries.GetProjectSearchDocument(ctx, c.ProjectID)
 		if docErr != nil && docErr != sql.ErrNoRows {

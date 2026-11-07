@@ -36,7 +36,6 @@ type getSearchSourceRow struct {
 	ID                string         `gorm:"column:id"`
 	FullName          string         `gorm:"column:full_name"`
 	GithubDescription string         `gorm:"column:github_description"`
-	Description       string         `gorm:"column:description"`
 	Language          pgtype.Text    `gorm:"column:language;type:text"`
 	Topics            pq.StringArray `gorm:"column:topics;type:text[]"`
 	Readme            string         `gorm:"column:readme"`
@@ -53,7 +52,6 @@ type listSearchSourcesRow struct {
 	ID                string         `gorm:"column:id"`
 	FullName          string         `gorm:"column:full_name"`
 	GithubDescription string         `gorm:"column:github_description"`
-	Description       string         `gorm:"column:description"`
 	Language          pgtype.Text    `gorm:"column:language;type:text"`
 	Topics            pq.StringArray `gorm:"column:topics;type:text[]"`
 	Readme            string         `gorm:"column:readme"`

@@ -1,5 +1,13 @@
 # 表结构与版本迁移
 
+`00037_description_input_hash.sql` 为 description 任务增加当前输入 hash；`00038_description_weekly_reconcile.sql` 停止已有项目 GitHub 字段更新时的即时生成，由后台每 7 天校准，新增项目仍立即入队。
+
+`00036_search_keyword_vector.sql` 新增自动生成的 `search_vector` 全文检索列与 GIN 索引，替换旧表达式索引，已有文本自动回填检索词。搜索文本、向量、内容哈希及任务保持不变，无需重新调用 Embedding。Down 恢复旧索引并删除生成列。
+
+`00035_daily_search_reconciliation.sql` 停止项目和 README 内容变更时自动排队搜索索引，保留新项目的 search 状态、现有文档、待执行任务、失败退避及有效租约。新版后台启动及每 24 小时重新计算当前搜索文本哈希，只为新增、变化或模型/流水线版本过期的文档排队；归档/禁用仍使任务失效。Down 恢复 00034 的项目和 README 搜索触发器。迁移后需启动新版后端，单独迁移不会启用每日扫描。
+
+`00034_search_without_local_description.sql` 将站内中文简介与向量索引解耦，仅更改任务触发条件，保留简介生成逻辑、搜索文档及任务租约。应用流水线升级为 v3，由启动校准或 `make index-search` 重建向量；简介继续用于展示与关键词匹配。Down 恢复旧触发条件，配合旧代码重新校准索引。
+
 `00032_drop_github_pause_controls.sql` 删除 github_api_sync_control 与 readme_sync_control，暂停由四类 GitHub 同步服务共用进程内实例。任务状态和业务内容不修改；重启清空暂停，独立进程互不共享。Down 恢复两张初始为空的暂停状态表，不恢复原截止时间。
 
 `00033_drop_project_catalog.sql` 删除已无业务依赖的 project_catalog 兼容视图；业务代码和当前测试直接读取 projects，历史迁移定义保留。Up 可重复执行，不使用 CASCADE；Down 恢复直接读取 projects 的旧视图。

@@ -43,10 +43,14 @@ func startJobs(ctx context.Context, cfg config.Config, service *projects.Service
 		}},
 	}
 	if cfg.DescriptionAPIKey != "" {
-		lanes = append(lanes, projecttasks.Lane{Kind: projecttasks.Description, Interval: cfg.DescriptionPollInterval, Timeout: 2 * time.Minute, Drain: true, Run: descriptionService.ProcessBatch})
+		lanes = append(lanes, projecttasks.Lane{
+			Kind: projecttasks.Description, Interval: cfg.DescriptionPollInterval, Timeout: 2 * time.Minute,
+			Drain: true, Prepare: descriptionService.ReconcileInputs, PrepareInterval: 7 * 24 * time.Hour,
+			Run: descriptionService.ProcessBatch,
+		})
 	}
 	if cfg.EmbeddingAPIKey != "" {
-		lanes = append(lanes, projecttasks.Lane{Kind: projecttasks.Search, Interval: time.Minute, Timeout: 5 * time.Minute, Drain: true, Prepare: searchService.Refresh, Run: searchService.ProcessBatch})
+		lanes = append(lanes, projecttasks.Lane{Kind: projecttasks.Search, Interval: time.Minute, Timeout: 5 * time.Minute, Drain: true, Prepare: searchService.Refresh, PrepareInterval: 24 * time.Hour, Run: searchService.ProcessBatch})
 	}
 	start(func() { projecttasks.RunScheduler(workerCtx, lanes) })
 	return func() {

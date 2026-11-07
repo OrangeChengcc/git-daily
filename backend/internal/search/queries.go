@@ -40,7 +40,7 @@ func (q *queries) GetProjectSearchDocument(ctx context.Context, projectID string
 
 const getSearchSource = `SELECT p.id, COALESCE(p.github_full_name, p.id)::text AS full_name,
        COALESCE(p.github_description, '')::text AS github_description,
-       p.description, p.language, p.topics,
+       p.language, p.topics,
        COALESCE(left(r.content, 18000), '')::text AS readme
 FROM projects p LEFT JOIN project_readmes r ON r.project_id = p.id AND NOT EXISTS (SELECT 1 FROM project_tasks t WHERE t.project_id=p.id AND t.task_type='readme' AND t.last_result='missing')
 WHERE NOT p.disabled AND NOT p.archived AND p.id = (@p1)
@@ -68,7 +68,7 @@ func (q *queries) ListSearchDocumentVersions(ctx context.Context) ([]listSearchD
 
 const listSearchSources = `SELECT p.id, COALESCE(p.github_full_name, p.id)::text AS full_name,
        COALESCE(p.github_description, '')::text AS github_description,
-       p.description, p.language, p.topics,
+       p.language, p.topics,
        COALESCE(left(r.content, 18000), '')::text AS readme
 FROM projects p LEFT JOIN project_readmes r ON r.project_id = p.id AND NOT EXISTS (SELECT 1 FROM project_tasks t WHERE t.project_id=p.id AND t.task_type='readme' AND t.last_result='missing')
 WHERE NOT p.disabled AND NOT p.archived
@@ -81,19 +81,36 @@ func (q *queries) ListSearchSources(ctx context.Context) ([]listSearchSourcesRow
 	return items, result.Error
 }
 
-const searchKeywordCandidates = `SELECT p.id AS project_id,
+const searchKeywordCandidates = `WITH fulltext_hits AS MATERIALIZED (
+    SELECT d.project_id, ts_rank_cd(d.search_vector, plainto_tsquery('simple', (@p1))) AS rank_score
+    FROM project_search_documents d
+    WHERE d.search_vector @@ plainto_tsquery('simple', (@p1))
+), fallback_hits AS MATERIALIZED (
+    SELECT p.id AS project_id,
+        ts_rank_cd(to_tsvector('simple', p.id || ' ' || COALESCE(p.github_description, '')), plainto_tsquery('simple', (@p1))) AS rank_score
+    FROM projects p LEFT JOIN project_search_documents d ON d.project_id = p.id
+    WHERE d.project_id IS NULL AND NOT p.disabled AND NOT p.archived
+      AND to_tsvector('simple', p.id || ' ' || COALESCE(p.github_description, '')) @@ plainto_tsquery('simple', (@p1))
+), candidates AS (
+    SELECT project_id FROM fulltext_hits
+    UNION SELECT project_id FROM fallback_hits
+    UNION SELECT p.id FROM projects p
+    WHERE NOT p.disabled AND NOT p.archived
+      AND (strpos(lower(p.id), lower((@p1)::text)) > 0
+        OR strpos(lower(p.github_name), lower((@p1)::text)) > 0
+        OR strpos(lower(COALESCE(p.github_description, '') || ' ' || p.description || ' ' || array_to_string(p.topics, ' ')), lower((@p1)::text)) > 0)
+)
+SELECT p.id AS project_id,
     (CASE WHEN lower(p.id) = lower((@p1)::text) OR lower(p.github_name) = lower((@p1)::text) THEN 100
        WHEN starts_with(lower(p.github_name), lower((@p1)::text)) THEN 80
        WHEN strpos(lower(p.id), lower((@p1)::text)) > 0 THEN 60 ELSE 0 END
      + CASE WHEN strpos(lower(COALESCE(p.github_description, '') || ' ' || p.description || ' ' || array_to_string(p.topics, ' ')), lower((@p1)::text)) > 0 THEN 10 ELSE 0 END
-     + ts_rank_cd(to_tsvector('simple', COALESCE(d.search_text, p.id || ' ' || COALESCE(p.github_description, ''))), plainto_tsquery('simple', (@p1)))
+     + COALESCE(f.rank_score, b.rank_score, 0)
     )::float8 AS keyword_score
-FROM projects p LEFT JOIN project_search_documents d ON d.project_id = p.id
+FROM candidates c JOIN projects p ON p.id = c.project_id
+LEFT JOIN fulltext_hits f ON f.project_id = p.id
+LEFT JOIN fallback_hits b ON b.project_id = p.id
 WHERE NOT p.disabled AND NOT p.archived
-  AND (strpos(lower(p.id), lower((@p1)::text)) > 0
-    OR strpos(lower(p.github_name), lower((@p1)::text)) > 0
-    OR strpos(lower(COALESCE(p.github_description, '') || ' ' || p.description || ' ' || array_to_string(p.topics, ' ')), lower((@p1)::text)) > 0
-    OR to_tsvector('simple', COALESCE(d.search_text, p.id || ' ' || COALESCE(p.github_description, ''))) @@ plainto_tsquery('simple', (@p1)))
 ORDER BY keyword_score DESC, p.stars DESC NULLS LAST, p.id LIMIT 60
 `
 

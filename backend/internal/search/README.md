@@ -25,7 +25,7 @@
 | `/api/v1/search`、`/api/v1/search/inspirations` | `handler.go` |
 | 查询向量、关键词与语义融合、降级 | `service.go` |
 | 增量索引与任务处理 | `index_service.go` |
-| 每分钟检查到期任务、启动校准 | `../projecttasks/scheduler.go`、`../app/jobs.go` |
+| 启动及每 24 小时扫描、每分钟消费到期任务 | `../projecttasks/scheduler.go`、`../app/jobs.go` |
 | GORM、任务锁、版本检查与事务发布 | `repository.go` |
 | Redis 查询向量缓存 | `cache.go` |
 | Embedding HTTP 协议 | `embedding.go` |
@@ -34,14 +34,20 @@
 
 Service 只依赖 Store、ProjectReader、QueryCache 和 Embedder。模型不可用时保留关键词结果；Redis 故障不阻止查询。任务发布前复查领取版本和源内容，过期任务不能覆盖更新结果。
 
+搜索结果的 `description` 保持项目站内中文简介，不再回填 GitHub 原始描述；`githubDescription` 独立保留。中文简介未生成时由前端显示占位。
+
 配置 `EMBEDDING_API_KEY` 后，由 `internal/app/jobs.go` 启动索引调度。单次构建索引使用 `cmd/index-search`，复用 `Service.IndexAll`。查询与灵感数据的对外结构保持 OpenAPI 约定。
 
 验证：`go test -race ./internal/search`。设置 `TEST_DATABASE_URL` 启用隔离 PostgreSQL/pgvector 集成测试，上游模型使用本地模拟服务。
 
-检索文本只使用仓库名、原始简介、站内简介、语言、GitHub Topics 与 README，不读取应用标签。00024 清理旧索引及任务，流水线更新为 `qwen3-search-v2`，后台按现有配置重建；索引为空时保留关键词搜索。
+检索文本只使用仓库名、GitHub 原始简介、语言、GitHub Topics 与 README，不读取应用标签。00024 清理旧索引及任务，流水线更新为 `qwen3-search-v2`，后台按现有配置重建；索引为空时保留关键词搜索。
 
 ## 模块内的模型与查询
 
 索引任务、向量文档、灵感及查询投影由 `persistence_model.go`、`inspiration_persistence_model.go` 私有定义，查询在 `queries.go` 和 `inspiration_queries.go`。项目详情通过 `ProjectReader` 业务接口注入，Service 保留检索排序，不导入项目存储模型。
 
-00030 将索引任务迁至 `project_tasks`（search）。文本变更事务内入队，启动执行一次全量校准；发布前校验租约令牌与源内容，领取时跳过已有相同向量。任务不再保存输入快照或历史，成功文档继续保留。详见 [项目统一任务](../../../docs/project-tasks.md)。
+00030 将索引任务迁至 `project_tasks`（search）。00035 起统一在启动及每 24 小时全量核对当前文本哈希，缺少文档或哈希、模型、流水线版本不一致才入队；项目和 README 内容变化不再立即请求搜索任务。每分钟消费队列和重试，成功批次间隔一秒；发布前校验租约令牌与源内容，领取时跳过已有相同向量。任务不再保存输入快照或历史，成功文档继续保留。详见 [项目统一任务](../../../docs/project-tasks.md)。
+
+00034 起采用 `qwen3-search-v3`：向量来源不读取站内中文简介；更新 `projects.description` 不再触发搜索索引。简介仍用于展示和直接关键词匹配。启动校准或 `index-search` 重建旧版本文档，迁移保留已有文档、任务和租约。
+
+搜索性能：00036 生成列 `search_vector` 在写入文本时预计算全文检索词，GIN 索引负责全文召回，独立的元数据与无文档回退召回保持原排名规则。Service 用 singleflight 合并相同查询的模型调用，取消只影响当前等待者，共享任务最多六秒，不同查询仍受四个并行模型请求限制。缓存仍仅保存查询向量 24 小时。

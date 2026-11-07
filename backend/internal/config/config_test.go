@@ -155,18 +155,18 @@ func TestDescriptionConfiguration(t *testing.T) {
 		{"DESCRIPTION_POLL_INTERVAL", "0s", false},
 		{"DESCRIPTION_BATCH_SIZE", "0", false},
 		{"DESCRIPTION_BATCH_SIZE", "101", false},
-		{"DESCRIPTION_BATCH_SIZE", "20", true},
+		{"DESCRIPTION_BATCH_SIZE", "30", true},
 		{"DESCRIPTION_API_URL", "https://user:private@api.deepseek.com/chat/completions", false},
 		{"DESCRIPTION_API_URL", "https://api.deepseek.com/chat/completions", true},
 	} {
 		t.Run(tc.key+"="+tc.value, func(t *testing.T) {
 			t.Setenv("DESCRIPTION_API_URL", "https://api.deepseek.com/chat/completions")
 			t.Setenv("DESCRIPTION_POLL_INTERVAL", "5m")
-			t.Setenv("DESCRIPTION_BATCH_SIZE", "20")
+			t.Setenv("DESCRIPTION_BATCH_SIZE", "30")
 			t.Setenv(tc.key, tc.value)
 			cfg, err := Load()
 			if tc.valid {
-				if err != nil || cfg.DescriptionBatchSize != 20 || cfg.DescriptionPollInterval != 5*time.Minute {
+			if err != nil || cfg.DescriptionBatchSize != 30 || cfg.DescriptionPollInterval != 5*time.Minute {
 					t.Fatal("unexpected description configuration", cfg, err)
 				}
 			} else if err == nil || !strings.Contains(err.Error(), tc.key) {

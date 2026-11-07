@@ -2,10 +2,10 @@
 
 import Link from "next/link";
 import { SiteHeader } from "@/components/layout/site-header";
-import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { useState, type CSSProperties } from "react";
 import { Icon } from "@/components/ui/icon";
 import { SiteFooter } from "@/components/ui/site-footer";
-import { useFavorites } from "@/features/favorites/favorites-provider";
+import { FavoriteFeedback, useFavoriteFeedback } from "@/features/favorites/favorite-feedback";
 import type { ProjectDetailData } from "../data";
 
 function safeAvatarUrl(value: string | null) {
@@ -17,35 +17,21 @@ function safeAvatarUrl(value: string | null) {
   }
 }
 
-export function ProjectDetail({ project }: { project: ProjectDetailData }) {
+export function ProjectDetail({ project, returnTo = "/daily" }: { project: ProjectDetailData; returnTo?: string }) {
   const [avatarFailed, setAvatarFailed] = useState(false);
-  const [message, setMessage] = useState("");
-  const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const { saved, toggle } = useFavorites();
+  const { saved, toggleSaved, message, error } = useFavoriteFeedback();
   const isSaved = saved.has(project.id);
   const avatar = safeAvatarUrl(project.avatarUrl);
-
-  useEffect(() => () => {
-    if (toastTimer.current) clearTimeout(toastTimer.current);
-  }, []);
-
-  function notify(text: string) {
-    setMessage(text);
-    if (toastTimer.current) clearTimeout(toastTimer.current);
-    toastTimer.current = setTimeout(() => setMessage(""), 2000);
-  }
-
-  async function toggleSaved() {
-    if (!await toggle(project.id)) return;
-    notify(isSaved ? "已取消收藏" : "已收藏");
-  }
+  const returnLabel = returnTo.startsWith("/search") ? "返回搜索结果"
+    : returnTo.startsWith("/trending") ? "返回 Trending"
+    : returnTo.startsWith("/saved") ? "返回收藏" : "返回每日推荐";
 
   return <>
     <SiteHeader prefetch={false} />
     <main className="shell repository-page">
       <section className="repository-summary fade-in" aria-labelledby="repository-title">
         <div className="repository-identity">
-          <Link className="repository-back" href="/daily" prefetch={false} aria-label="返回每日推荐"><Icon name="arrow-left" /></Link>
+          <Link className="repository-back" href={returnTo} prefetch={false} aria-label={returnLabel}><Icon name="arrow-left" /></Link>
           <div className="repo-icon" aria-hidden="true" style={{ "--repo-bg": project.background, "--repo-fg": project.foreground } as CSSProperties}>
             {project.letter}
             {avatar && !avatarFailed && <img src={avatar} alt="" width="48" height="48" referrerPolicy="no-referrer" draggable={false} onError={() => setAvatarFailed(true)} />}
@@ -56,7 +42,7 @@ export function ProjectDetail({ project }: { project: ProjectDetailData }) {
         {!!project.topics.length && <div className="repository-topics" aria-label="项目标签">{project.topics.map(topic => <Link href={`/search?q=${encodeURIComponent(topic)}`} prefetch={false} key={topic}>{topic}</Link>)}</div>}
         <div className="repository-actions">
           <a className="repository-button primary" href={project.github} target="_blank" rel="noopener noreferrer">前往 GitHub<Icon name="arrow" /></a>
-          <button type="button" className="repository-button repository-save" aria-label={`${isSaved ? "取消收藏" : "收藏"} ${project.displayName}`} aria-pressed={isSaved} onClick={toggleSaved}><Icon name="bookmark" />{isSaved ? "已收藏" : "收藏项目"}</button>
+          <button type="button" className="repository-button repository-save" aria-label={`${isSaved ? "取消收藏" : "收藏"} ${project.displayName}`} aria-pressed={isSaved} onClick={() => toggleSaved(project.id)}><Icon name="bookmark" />{isSaved ? "已收藏" : "收藏项目"}</button>
         </div>
       </section>
       <div className="repository-layout">
@@ -79,6 +65,6 @@ export function ProjectDetail({ project }: { project: ProjectDetailData }) {
       </div>
     </main>
     <SiteFooter />
-    <div className={`toast${message ? " show" : ""}`} role="status" aria-atomic="true">{message && <Icon name="check" />}<span>{message}</span></div>
+    <FavoriteFeedback message={message} error={error} />
   </>;
 }

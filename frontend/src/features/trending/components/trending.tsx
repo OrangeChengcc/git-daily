@@ -31,6 +31,7 @@ export function Trending(props: TrendingProps) {
   const backendUnavailable = props.backendUnavailable;
   const { renderedAt } = props;
   const currentPage = top100 ? props.page : 1;
+  const detailReturnTo = top100 ? `/trending?board=top100&page=${currentPage}` : `/trending?period=${period}`;
   const pageStart = top100 ? (currentPage - 1) * TOP100_PAGE_SIZE : 0;
   const pageProjects = top100Projects;
   const totalProjects = top100 ? props.total : 0;
@@ -89,7 +90,7 @@ export function Trending(props: TrendingProps) {
         </div>
         {top100 && props.updatedAt && <p className="data-notice">排名每周更新 · 本期榜单更新于 <time dateTime={props.updatedAt}>{rankingDateFormat.format(new Date(props.updatedAt))}</time></p>}
         <div ref={projectListRef} className="project-list" id="trending-list" tabIndex={-1} aria-label={top100 ? `Top100 项目列表，第 ${currentPage} 页` : `${periodInfo.label}趋势项目列表`} aria-live="polite">
-          {top100 ? pageProjects.map((project) => <ProjectCard key={project.id} project={project} now={renderedAt} saved={saved.has(project.id)} onToggleSaved={toggleSaved} rank={project.rank} />) : trendingProjects.map((project) => <ProjectCard key={project.id} project={project} now={renderedAt} saved={saved.has(project.id)} onToggleSaved={toggleSaved} growth={{ count: project.growth, label: periodInfo.growth }} />)}
+          {top100 ? pageProjects.map((project) => <ProjectCard key={project.id} project={project} now={renderedAt} saved={saved.has(project.id)} onToggleSaved={toggleSaved} rank={project.rank} detailReturnTo={detailReturnTo} />) : trendingProjects.map((project) => <ProjectCard key={project.id} project={project} now={renderedAt} saved={saved.has(project.id)} onToggleSaved={toggleSaved} growth={{ count: project.growth, label: periodInfo.growth }} detailReturnTo={detailReturnTo} />)}
           {(!projects.length || (top100 && !pageProjects.length)) && <div className="empty">
             <div className="empty-icon"><Icon name="star" /></div>
             <h2>{backendUnavailable ? (top100 ? "项目服务暂时无法连接" : "趋势服务暂时无法连接") : unavailable ? (top100 ? "Top100 数据正在同步" : "趋势数据正在同步") : "暂无趋势项目"}</h2>

@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { SiteHeader } from "@/components/layout/site-header";
 import { Icon } from "@/components/ui/icon";
 import { SiteFooter } from "@/components/ui/site-footer";
@@ -20,8 +21,10 @@ export function SavedProjects({ projects, backendUnavailable, renderedAt }: {
   backendUnavailable: boolean;
   renderedAt: number;
 }) {
-  const [query, setQuery] = useState("");
-  const [page, setPage] = useState(1);
+  const params = useSearchParams();
+  const query = params.get("q") ?? "";
+  const requestedPage = Number(params.get("page") || "1");
+  const page = Number.isSafeInteger(requestedPage) && requestedPage > 0 ? requestedPage : 1;
   const [message, setMessage] = useState("");
   const projectListRef = useRef<HTMLDivElement>(null);
   // The server and the first browser render share the same clock snapshot.
@@ -57,6 +60,10 @@ export function SavedProjects({ projects, backendUnavailable, renderedAt }: {
   const currentPage = Math.min(page, totalPages);
   const pageStart = (currentPage - 1) * PAGE_SIZE;
   const pageProjects = visible.slice(pageStart, pageStart + PAGE_SIZE);
+  const returnParams = new URLSearchParams();
+  if (query) returnParams.set("q", query);
+  if (currentPage > 1) returnParams.set("page", String(currentPage));
+  const detailReturnTo = `/saved${returnParams.size ? `?${returnParams}` : ""}`;
 
   useEffect(() => {
     const updateTime = () => setNow(Date.now());
@@ -69,13 +76,20 @@ export function SavedProjects({ projects, backendUnavailable, renderedAt }: {
     if (toastTimer.current) clearTimeout(toastTimer.current);
   }, []);
 
+  function updateFilters(nextQuery: string, nextPage: number, push = false) {
+    const url = new URL(window.location.href);
+    if (nextQuery) url.searchParams.set("q", nextQuery); else url.searchParams.delete("q");
+    if (nextPage > 1) url.searchParams.set("page", String(nextPage)); else url.searchParams.delete("page");
+    if (push) window.history.pushState(null, "", url.href);
+    else window.history.replaceState(null, "", url.href);
+  }
+
   function resetFilters() {
-    setQuery("");
-    setPage(1);
+    updateFilters("", 1);
   }
 
   function changePage(nextPage: number) {
-    setPage(Math.max(1, Math.min(nextPage, totalPages)));
+    updateFilters(query, Math.max(1, Math.min(nextPage, totalPages)), true);
     projectListRef.current?.focus({ preventScroll: true });
     projectListRef.current?.scrollIntoView({
       block: "start",
@@ -99,12 +113,12 @@ export function SavedProjects({ projects, backendUnavailable, renderedAt }: {
       <SiteHeader active="saved" onResetSaved={resetFilters} />
       <main className="shell">
         <h1 className="sr-only">GitDaily · 我的收藏</h1>
-        <section className="hero fade-in" aria-label="搜索收藏项目"><SearchBox query={query} onQueryChange={(value) => { setQuery(value); setPage(1); }} /></section>
+        <section className="hero fade-in" aria-label="搜索收藏项目"><SearchBox query={query} onQueryChange={(value) => updateFilters(value, 1)} /></section>
         <section className="feed" aria-label="收藏项目">
           {backendUnavailable && <p className="data-notice" role="status">项目服务暂时无法连接，请稍后刷新。</p>}
           {favoritesError && <p className="data-notice" role="alert">{favoritesError}</p>}
           <div ref={projectListRef} className="project-list" id="project-list" tabIndex={-1} aria-label={`项目列表，第 ${currentPage} 页`} aria-live="polite">
-            {pageProjects.map((project) => <ProjectCard key={project.id} project={project} now={now} saved={saved.has(project.id)} onToggleSaved={toggleSaved} />)}
+            {pageProjects.map((project) => <ProjectCard key={project.id} project={project} now={now} saved={saved.has(project.id)} onToggleSaved={toggleSaved} detailReturnTo={detailReturnTo} />)}
             {!visible.length && <div className="empty">
               <div className="empty-icon"><Icon name={emptySaved ? "bookmark" : "search"} /></div>
               <h2>{needsLogin ? "登录后查看收藏" : emptySaved ? "暂无收藏" : "没有找到项目"}</h2>

@@ -10,13 +10,14 @@ import (
 // Lane gives each upstream its own capacity and deadline. All lanes share the
 // same lifecycle and scheduling behavior; business modules only run one batch.
 type Lane struct {
-	Kind       Kind
-	Interval   time.Duration
-	Timeout    time.Duration
-	Drain      bool
-	StartAfter <-chan struct{}
-	Prepare    func(context.Context) error
-	Run        func(context.Context) (int, error)
+	Kind            Kind
+	Interval        time.Duration
+	Timeout         time.Duration
+	Drain           bool
+	StartAfter      <-chan struct{}
+	Prepare         func(context.Context) error
+	PrepareInterval time.Duration // Zero prepares once; positive values repeat after a successful preparation.
+	Run             func(context.Context) (int, error)
 }
 
 func RunScheduler(ctx context.Context, lanes []Lane) {
@@ -46,12 +47,16 @@ func runLane(ctx context.Context, lane Lane) {
 		}
 	}
 	prepared := lane.Prepare == nil
+	var preparedAt time.Time
 	for ctx.Err() == nil {
 		batchCtx, cancel := context.WithTimeout(ctx, lane.Timeout)
 		var err error
-		if !prepared {
+		if lane.Prepare != nil && (!prepared || (lane.PrepareInterval > 0 && time.Since(preparedAt) >= lane.PrepareInterval)) {
 			err = lane.Prepare(batchCtx)
 			prepared = err == nil
+			if prepared {
+				preparedAt = time.Now()
+			}
 		}
 		completed := 0
 		if err == nil {

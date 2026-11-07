@@ -13,7 +13,7 @@ import (
 )
 
 const Dimensions = 1024
-const Pipeline = "qwen3-search-v2"
+const Pipeline = "qwen3-search-v3"
 
 type Client struct {
 	endpoint, key, model string

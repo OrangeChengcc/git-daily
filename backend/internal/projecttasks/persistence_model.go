@@ -21,4 +21,5 @@ type taskRow struct {
 	LastError       string
 	LastResult      string
 	LeaseUntil      *time.Time
+	InputHash       string
 }

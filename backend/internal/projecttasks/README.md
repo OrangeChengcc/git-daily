@@ -13,3 +13,5 @@
 调度状态归本模块；业务输入和结果由 projects / readme / description / search 各自管理。`app/jobs.go` 装配统一 Scheduler，CLI 与 Scheduler 复用业务单批方法。数据库触发器在业务事务内请求下游，写结果时以 claim token 校验有效租约，处理中收到的新请求保留到下一批。
 
 状态、触发点、字段、命令与迁移说明见 [项目统一任务](../../../docs/project-tasks.md)。
+
+Description 任务启动时校准一次，此后每 7 天计算 `github_name`、`github_description`、`topics` 的 SHA-256 输入哈希。哈希变化才重新排队；新项目仍由数据库触发器立即入队。`project_tasks.input_hash` 只保存当前基线，不记录历史或模型版本。

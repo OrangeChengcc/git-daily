@@ -11,6 +11,7 @@ interface ProjectCardProps {
   onToggleSaved: (id: string) => void;
   growth?: { count: number; label: string };
   rank?: number;
+  detailReturnTo?: string;
 }
 
 const compactNumber = new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 });
@@ -39,7 +40,7 @@ function pushAge(value: string | undefined, now: number) {
   return { label: `${Math.floor(elapsed / year)}y`, tone: "stale" as const };
 }
 
-export function ProjectCard({ project, now, saved, onToggleSaved, growth, rank }: ProjectCardProps) {
+export function ProjectCard({ project, now, saved, onToggleSaved, growth, rank, detailReturnTo }: ProjectCardProps) {
   const [expanded, setExpanded] = useState(false);
   const [avatarFailed, setAvatarFailed] = useState(false);
   const detailId = useId();
@@ -55,7 +56,7 @@ export function ProjectCard({ project, now, saved, onToggleSaved, growth, rank }
     <article className="project-entry">
       <div className="project">
         {rank !== undefined && <span className={`top100-rank${rank <= 3 ? " leading" : ""}`} aria-label={`排名 ${rank}`}>{rank.toString().padStart(2, "0")}</span>}
-        <Link className="repo-icon" href={projectDetailHref(repositoryPath)} prefetch={false} aria-label={`查看 ${project.displayName} 项目详情`} style={iconStyle}>
+        <Link className="repo-icon" href={projectDetailHref(repositoryPath, detailReturnTo)} prefetch={false} aria-label={`查看 ${project.displayName} 项目详情`} style={iconStyle}>
           {project.letter}
           {avatar && !avatarFailed && <img src={avatar} alt="" width="42" height="42" loading="lazy" referrerPolicy="no-referrer" onError={() => setAvatarFailed(true)} />}
         </Link>

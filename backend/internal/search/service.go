@@ -5,18 +5,19 @@ import (
 	"crypto/sha256"
 	"fmt"
 	"sort"
-	"strings"
 	"time"
 
 	"gitdaily/api/internal/projects"
+	"golang.org/x/sync/singleflight"
 )
 
 type Service struct {
-	store    Store
-	projects ProjectReader
-	embed    Embedder
-	cache    QueryCache
-	slots    chan struct{}
+	store        Store
+	projects     ProjectReader
+	embed        Embedder
+	cache        QueryCache
+	slots        chan struct{}
+	queryVectors singleflight.Group
 }
 
 func NewService(store Store, embed Embedder, cache QueryCache, projectReader ProjectReader) *Service {
@@ -24,26 +25,52 @@ func NewService(store Store, embed Embedder, cache QueryCache, projectReader Pro
 }
 
 func (s *Service) queryVector(ctx context.Context, query string) ([]float32, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	key := fmt.Sprintf("gitdaily:search:query:v1:%x", sha256.Sum256([]byte(s.embed.Model()+":"+Pipeline+":"+query)))
 	if s.cache != nil {
 		if v, ok := s.cache.Get(ctx, key); ok {
 			return v, nil
 		}
 	}
+	call := s.queryVectors.DoChan(key, func() (any, error) {
+		// One cancelled client must not cancel the other callers sharing this work.
+		sharedCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 6*time.Second)
+		defer cancel()
+		// Another completed request may have filled Redis after the first lookup.
+		if s.cache != nil {
+			if v, ok := s.cache.Get(sharedCtx, key); ok {
+				return v, nil
+			}
+		}
+		select {
+		case s.slots <- struct{}{}:
+			defer func() { <-s.slots }()
+		default:
+			return nil, fmt.Errorf("search embedding capacity reached")
+		}
+		vectors, err := s.embed.Embed(sharedCtx, []string{"Instruct: Given a request, retrieve open-source projects that satisfy the user's requirements.\nQuery: " + query})
+		if err != nil {
+			return nil, err
+		}
+		if len(vectors) != 1 || !validVector(vectors[0]) {
+			return nil, fmt.Errorf("invalid query embedding")
+		}
+		if s.cache != nil {
+			s.cache.Set(sharedCtx, key, vectors[0])
+		}
+		return vectors[0], nil
+	})
 	select {
-	case s.slots <- struct{}{}:
-		defer func() { <-s.slots }()
-	default:
-		return nil, fmt.Errorf("search embedding capacity reached")
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	case result := <-call:
+		if result.Err != nil {
+			return nil, result.Err
+		}
+		return result.Val.([]float32), nil
 	}
-	vectors, err := s.embed.Embed(ctx, []string{"Instruct: Given a request, retrieve open-source projects that satisfy the user's requirements.\nQuery: " + query})
-	if err != nil {
-		return nil, err
-	}
-	if s.cache != nil {
-		s.cache.Set(ctx, key, vectors[0])
-	}
-	return vectors[0], nil
 }
 
 type ranked struct {
@@ -136,9 +163,6 @@ func (s *Service) Search(ctx context.Context, query string) (SearchResult, error
 			continue
 		}
 		p := row
-		if strings.TrimSpace(p.Description) == "" && p.GitHubDescription != nil {
-			p.Description = *p.GitHubDescription
-		}
 		kind := "semantic"
 		if r.keyword {
 			kind = "keyword"

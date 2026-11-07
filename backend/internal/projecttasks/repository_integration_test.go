@@ -230,7 +230,7 @@ func TestClaimsAreFencedAndNewRequestsSurvive(t *testing.T) {
 	}
 }
 
-func TestContentChangesAndMissingOutcomesScheduleSearch(t *testing.T) {
+func TestContentChangesWaitForSearchScanAndPreserveDescriptionTasks(t *testing.T) {
 	ctx, db := testutil.Database(t)
 	exec := func(q string) {
 		t.Helper()
@@ -250,8 +250,8 @@ func TestContentChangesAndMissingOutcomesScheduleSearch(t *testing.T) {
 	n := seq()
 	exec(`INSERT INTO project_readmes(project_id,source_url,content_hash,content,content_bytes,fetched_at)
  VALUES('owner/content','https://example.com/README.md',repeat('a',64),'hello',5,now())`)
-	if seq() != n+1 {
-		t.Fatal("README publication did not enqueue search")
+	if seq() != n {
+		t.Fatal("README publication enqueued search before the daily scan")
 	}
 	n = seq()
 	exec(`UPDATE project_readmes SET fetched_at=now() WHERE project_id='owner/content'`)
@@ -259,13 +259,13 @@ func TestContentChangesAndMissingOutcomesScheduleSearch(t *testing.T) {
 		t.Fatal("unchanged README enqueued search")
 	}
 	exec(`UPDATE project_tasks SET last_result='missing' WHERE project_id='owner/content' AND task_type='readme'`)
-	if seq() != n+1 {
-		t.Fatal("missing README did not enqueue search")
+	if seq() != n {
+		t.Fatal("missing README enqueued search before the daily scan")
 	}
 	n = seq()
 	exec(`DELETE FROM project_readmes WHERE project_id='owner/content'`)
-	if seq() != n+1 {
-		t.Fatal("README deletion did not enqueue search")
+	if seq() != n {
+		t.Fatal("README deletion enqueued search before the daily scan")
 	}
 	exec(`UPDATE projects SET description='项目开发工具' WHERE id='owner/content'`)
 	exec(`UPDATE projects SET description='' WHERE id='owner/content'`)
@@ -297,13 +297,15 @@ func TestRemoveGitHubPauseTablesPreservesTaskState(t *testing.T) {
  UPDATE project_tasks SET failure_count=2,last_error='previous failure',next_run_at='2027-01-01' WHERE project_id='owner/kept' AND task_type='readme';
  UPDATE github_api_sync_control SET paused_until=now()+interval '1 hour';
  UPDATE readme_sync_control SET paused_until=now()+interval '1 hour'`)
-	before := scalar(`SELECT jsonb_agg(to_jsonb(t) ORDER BY project_id,task_type)::text FROM project_tasks t`)
+	// input_hash is added after this migration point and is NULL for the
+	// fixture; exclude that additive field from the state comparison.
+	before := scalar(`SELECT jsonb_agg(to_jsonb(t) - 'input_hash' ORDER BY project_id,task_type)::text FROM project_tasks t`)
 	_, err = migrations.Up(ctx)
 	must(err)
 	if scalar(`SELECT count(*)::text FROM information_schema.tables WHERE table_schema=current_schema() AND table_name IN ('github_api_sync_control','readme_sync_control')`) != "0" {
 		t.Fatal("pause tables remain")
 	}
-	if scalar(`SELECT jsonb_agg(to_jsonb(t) ORDER BY project_id,task_type)::text FROM project_tasks t`) != before {
+	if scalar(`SELECT jsonb_agg(to_jsonb(t) - 'input_hash' ORDER BY project_id,task_type)::text FROM project_tasks t`) != before {
 		t.Fatal("removing pause tables modified tasks")
 	}
 	if scalar(`SELECT description FROM projects WHERE id='owner/kept'`) != "保留项目简介" {
@@ -316,7 +318,7 @@ func TestRemoveGitHubPauseTablesPreservesTaskState(t *testing.T) {
 	}
 	_, err = migrations.Up(ctx)
 	must(err)
-	if scalar(`SELECT jsonb_agg(to_jsonb(t) ORDER BY project_id,task_type)::text FROM project_tasks t`) != before {
+	if scalar(`SELECT jsonb_agg(to_jsonb(t) - 'input_hash' ORDER BY project_id,task_type)::text FROM project_tasks t`) != before {
 		t.Fatal("downgrade/re-upgrade modified tasks")
 	}
 }

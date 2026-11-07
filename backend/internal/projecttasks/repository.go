@@ -24,7 +24,7 @@ func (r *Repository) Claim(ctx context.Context, kind Kind, at time.Time, limit i
  WHERE t.task_type=? AND ((t.status <> 'processing' AND t.next_run_at <= ?)
  OR (t.status='processing' AND t.lease_until <= now()))
  AND (NOT ? OR (t.last_succeeded_at IS NULL AND t.failure_count=0))
- AND (t.task_type <> 'description' OR (p.synced_at IS NOT NULL AND btrim(p.description)=''))
+ AND (t.task_type <> 'description' OR p.synced_at IS NOT NULL)
  AND (t.task_type <> 'search' OR (NOT p.archived AND NOT p.disabled))
  ORDER BY (t.last_attempted_at IS NULL AND t.failure_count=0) DESC,t.next_run_at NULLS LAST,t.project_id
  FOR UPDATE OF t SKIP LOCKED LIMIT ?
@@ -65,9 +65,9 @@ func (r *Repository) Complete(ctx context.Context, c Claim, out Completion) erro
 	return r.db.WithContext(ctx).Exec(`UPDATE project_tasks SET
  status=CASE WHEN requested_seq>claimed_seq THEN 'pending' ELSE ? END,
  next_run_at=CASE WHEN requested_seq>claimed_seq THEN COALESCE(next_run_at,now()) ELSE ? END,
- last_attempted_at=?,last_succeeded_at=?,failure_count=0,last_error=NULL,last_result=?,lease_until=NULL,updated_at=now()
+	last_attempted_at=?,last_succeeded_at=?,failure_count=0,last_error=NULL,last_result=?,input_hash=COALESCE(?,input_hash),lease_until=NULL,updated_at=now()
  WHERE project_id=? AND task_type=? AND status='processing' AND claim_token=? AND lease_until>now()`,
-		out.Status, out.NextRunAt, out.CheckedAt, out.CheckedAt, out.Result, c.ProjectID, c.Kind, c.Token).Error
+		out.Status, out.NextRunAt, out.CheckedAt, out.CheckedAt, out.Result, out.InputHash, c.ProjectID, c.Kind, c.Token).Error
 }
 
 // CompleteExternal records full metadata obtained by an import/Trending path.
@@ -110,6 +110,18 @@ func (r *Repository) Request(ctx context.Context, id string, kind Kind) error {
 	return r.db.WithContext(ctx).Exec(`SELECT request_project_task(?, ?, now())`, id, kind).Error
 }
 
+// RequestRefresh bypasses the nonempty-description guard for the periodic
+// input-hash reconciler. It never overwrites the description itself.
+func (r *Repository) RequestRefresh(ctx context.Context, id string, kind Kind) error {
+	if !ValidKind(kind) {
+		return fmt.Errorf("unknown project task type %q", kind)
+	}
+	return r.db.WithContext(ctx).Exec(`UPDATE project_tasks SET
+ status=CASE WHEN status='processing' THEN 'processing' ELSE 'pending' END,
+ next_run_at=LEAST(COALESCE(next_run_at,now()),now()),requested_seq=requested_seq+1,updated_at=now()
+ WHERE project_id=? AND task_type=?`, id, kind).Error
+}
+
 func (r *Repository) List(ctx context.Context, id string) ([]Task, error) {
 	var rows []taskRow
 	q := r.db.WithContext(ctx).Table("project_tasks").Order("project_id, task_type")
@@ -121,7 +133,7 @@ func (r *Repository) List(ctx context.Context, id string) ([]Task, error) {
 	}
 	out := make([]Task, len(rows))
 	for i, v := range rows {
-		out[i] = Task{v.ProjectID, Kind(v.TaskType), v.Status, v.NextRunAt, v.LastAttemptedAt, v.LastSucceededAt, v.FailureCount, v.LastError, v.LastResult, v.LeaseUntil}
+		out[i] = Task{v.ProjectID, Kind(v.TaskType), v.Status, v.NextRunAt, v.LastAttemptedAt, v.LastSucceededAt, v.FailureCount, v.LastError, v.LastResult, v.LeaseUntil, v.InputHash}
 	}
 	return out, nil
 }

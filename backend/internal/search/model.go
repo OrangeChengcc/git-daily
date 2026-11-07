@@ -25,7 +25,6 @@ type Source struct {
 	ID                string
 	FullName          string
 	GithubDescription string
-	Description       string
 	Language          string
 	Topics            []string
 	Readme            string

@@ -48,7 +48,7 @@ Go 查询接口不等待 GitHub。前端不再保存精选清单、分类定义�
 
 ## 配置与凭据
 
-Go 加载工作目录的 `.env`，已有进程环境变量优先。GitHub Token 仅来自 `GITHUB_TOKEN` 或显式 `GITHUB_TOKEN_FILE`；已移除个人电脑默认 Token 文件路径。HTTP 请求不跟随上游重定向，避免凭据转发。
+Go 加载工作目录的 `.env`，已有进程环境变量优先。项目同步的 GitHub Token 仅来自 `GITHUB_TOKEN`，不再读取凭据文件。HTTP 请求不跟随上游重定向，避免凭据转发。
 
 ## GitHub Trending 官网榜单
 
@@ -114,4 +114,4 @@ Top100 排名仅存于 Redis 的 `gitdaily:top100:v1:current`，内容为有序�
 
 ## 项目统一任务（00030）
 
-项目资料、README、简介、搜索共用 `project_tasks`、领取租约、重试与 Scheduler，业务内容留在各自模块。数据库事务触发下游请求，四类通道独立调度；后台启动做一次搜索校准，文本变更按事件增量处理。原资料和 README 检查间隔、GitHub 限流暂停及前端 HTTP 字段保持兼容。字段、触发点、CLI 与升级步骤见 [项目统一任务](project-tasks.md)。
+项目资料、README、简介、搜索共用 `project_tasks`、领取租约、重试与 Scheduler，业务内容留在各自模块。四类通道独立调度；资料、README 和简介保留数据库事务触发请求，搜索在后台启动及每 24 小时扫描当前文本哈希，只处理新增、变化或模型/流水线版本过期的文档。原资料和 README 检查间隔、GitHub 限流暂停及前端 HTTP 字段保持兼容。字段、触发点、CLI 与升级步骤见 [项目统一任务](project-tasks.md)。

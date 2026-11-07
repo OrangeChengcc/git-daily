@@ -7,7 +7,6 @@ import (
 	"net/netip"
 	"net/url"
 	"os"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -182,23 +181,11 @@ func Load() (Config, error) {
 	if err != nil {
 		return Config{}, err
 	}
-	descriptionBatchSize, err := strconv.Atoi(value("DESCRIPTION_BATCH_SIZE", "20"))
+	descriptionBatchSize, err := strconv.Atoi(value("DESCRIPTION_BATCH_SIZE", "30"))
 	if err != nil || descriptionBatchSize < 1 || descriptionBatchSize > 100 {
 		return Config{}, fmt.Errorf("DESCRIPTION_BATCH_SIZE must be between 1 and 100")
 	}
 	cfg.DescriptionBatchSize = int32(descriptionBatchSize)
-	if cfg.GitHubToken == "" && os.Getenv("GITHUB_TOKEN_FILE") != "" {
-		content, err := os.ReadFile(os.Getenv("GITHUB_TOKEN_FILE"))
-		if err != nil {
-			return Config{}, fmt.Errorf("cannot read GITHUB_TOKEN_FILE")
-		}
-		token := regexp.MustCompile(`(?:github_pat_[A-Za-z0-9_]+|gh[pousr]_[A-Za-z0-9_]+)`).Find(content)
-		if token != nil {
-			cfg.GitHubToken = string(token)
-		} else {
-			cfg.GitHubToken = strings.TrimSpace(string(content))
-		}
-	}
 	return cfg, nil
 }
 

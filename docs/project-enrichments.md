@@ -8,11 +8,11 @@
 | `projects.github_description` | GitHub 原始简介，按上游资料更新 |
 | `project_tasks`（description） | 简介生成状态、重试、调度与领取租约 |
 
-不再保存简介独立的创建、更新时间、模型或提示词版本。生成器只填充空简介；重新导入、改名或 GitHub 同步不覆盖非空简介。简介更新在项目写入事务中完成生成任务并请求搜索更新，清空简介会在完整资料存在时重新入队。
+不再保存简介独立的创建、更新时间、模型或提示词版本。生成器只填充空简介；重新导入、改名或 GitHub 同步不覆盖非空简介。简介任务使用 `project_tasks.input_hash` 保存当前名称、GitHub description、topics 的哈希；新项目立即入队，已有项目每 7 天校准，哈希变化后重新生成。生成发布前再次校验输入，清空简介会在完整资料存在时重新入队。
 
 README AI 总结和简介发布流程已移除，README 同步只保存原文、HTML 和媒体。00018 删除历史 README 摘要及任务表，现有简介在 00031 后保存在项目表。
 
-00026 曾将 description 任务并入 `project_enrichments`；00030 将其调度迁至统一任务表，详见 [项目统一任务](project-tasks.md)。后台使用项目名称、GitHub 原始简介和 GitHub Topics 生成 5～10 个字符的中文短简介（至少 2 个汉字，允许保留输入中的 Linux、GitHub、MCP 等必要英文术语，每个汉字或英文字母计为一个字符）；默认每批 20 个项目，任务失败按退避时间重试。新项目完整资料入库或已有项目缺少简介时进入队列，已有简介不会自动覆盖。DeepSeek 凭据只在后端环境变量中配置。
+00026 曾将 description 任务并入 `project_enrichments`；00030 将其调度迁至统一任务表，详见 [项目统一任务](project-tasks.md)。后台使用项目名称、GitHub 原始简介和 GitHub Topics 生成 5～10 个字符的中文短简介（至少 2 个汉字，允许保留输入中的 Linux、GitHub、MCP 等必要英文术语，每个汉字或英文字母计为一个字符）；默认每批 30 个项目，任务失败按退避时间重试。新项目完整资料入库或已有项目缺少简介时进入队列，已有简介不会自动覆盖。DeepSeek 凭据只在后端环境变量中配置。
 
 API 保持平铺结构，description 来自独立表，缺少简介时返回空字符串。00024 起项目、搜索和榜单响应不再提供 tags、category，项目列表也不再返回 tags、categories。GitHub 原生 topics 仍参与展示、收藏页匹配和搜索。
 

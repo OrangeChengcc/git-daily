@@ -68,7 +68,6 @@ Go 从 `backend/.env` 加载配置（工作目录为 backend 时），已有进�
 | `REDIS_ADDR` | `127.0.0.1:6379` |
 | `REDIS_PASSWORD` | 可选 Redis 密码 |
 | `GITHUB_TOKEN` | 可选，推荐配置以提高 GitHub 请求额度 |
-| `GITHUB_TOKEN_FILE` | 可选凭据文件，支持原始 token 或 Markdown 中的 token |
 | `GITHUB_API_URL` | `https://api.github.com`，测试可配置替代服务 |
 | `GITHUB_WEB_PROXY` | 可选，仅用于访问 GitHub Trending 网页；未配置时遵循标准 HTTP 代理环境变量 |
 | `SYNC_INTERVAL` | `1h`，Trending 与收藏关系刷新间隔 |

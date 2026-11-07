@@ -5,6 +5,7 @@ import (
 	"errors"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -72,6 +73,60 @@ func TestSchedulerDrainsSuccessfulBatches(t *testing.T) {
 	if runs != 2 {
 		t.Fatal("draining waited for the normal poll interval", runs)
 	}
+}
+
+func TestSchedulerRepeatsSuccessfulPreparationEveryDay(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		started := time.Now()
+		var scans []time.Time
+		RunScheduler(ctx, []Lane{{Kind: Search, Interval: time.Minute, PrepareInterval: 24 * time.Hour,
+			Prepare: func(context.Context) error { scans = append(scans, time.Now()); return nil },
+			Run: func(context.Context) (int, error) {
+				if time.Since(started) < 24*time.Hour && len(scans) != 1 {
+					t.Fatal("scanned content before the next day", scans)
+				}
+				if len(scans) == 3 {
+					cancel()
+				}
+				return 0, nil
+			},
+		}})
+		if len(scans) != 3 || scans[0] != started || scans[1].Sub(scans[0]) != 24*time.Hour || scans[2].Sub(scans[1]) != 24*time.Hour {
+			t.Fatal("expected startup scan and scans every 24 hours", scans)
+		}
+	})
+}
+
+func TestSchedulerRetriesFailedDailyPreparationWithoutWaitingAnotherDay(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		started := time.Now()
+		var scans []time.Time
+		RunScheduler(ctx, []Lane{{Kind: Search, Interval: time.Minute, PrepareInterval: 24 * time.Hour,
+			Prepare: func(context.Context) error {
+				scans = append(scans, time.Now())
+				if len(scans) == 2 {
+					return errors.New("temporary database failure")
+				}
+				return nil
+			},
+			Run: func(context.Context) (int, error) {
+				if time.Since(started) == 24*time.Hour {
+					t.Fatal("consumed work after a failed scan")
+				}
+				if len(scans) == 3 {
+					cancel()
+				}
+				return 0, nil
+			},
+		}})
+		if len(scans) != 3 || scans[1].Sub(scans[0]) != 24*time.Hour || scans[2].Sub(scans[1]) != time.Minute {
+			t.Fatal("failed daily scan did not retry on the worker interval", scans)
+		}
+	})
 }
 
 func TestRetryDelay(t *testing.T) {

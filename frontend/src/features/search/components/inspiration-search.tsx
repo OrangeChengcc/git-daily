@@ -1,12 +1,11 @@
 "use client";
 
-import Link from "next/link";
 import { SiteHeader } from "@/components/layout/site-header";
 import { useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useRef, useState, type CSSProperties, type FormEvent } from "react";
 import { Icon } from "@/components/ui/icon";
 import { SiteFooter } from "@/components/ui/site-footer";
-import { useFavorites } from "@/features/favorites/favorites-provider";
+import { FavoriteFeedback, useFavoriteFeedback } from "@/features/favorites/favorite-feedback";
 import { ProjectCard } from "@/features/projects/components/project-card";
 import { projectPresentation } from "@/features/projects/presentation";
 import type { Project } from "@/features/projects/types";
@@ -30,12 +29,13 @@ export function InspirationSearch() {
   const inspirationFormRef = useRef<HTMLFormElement>(null);
   const inspirationFieldRef = useRef<HTMLDivElement>(null);
   const gatherTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const { saved, toggle } = useFavorites();
+  const { saved, toggleSaved, message, error: favoriteError } = useFavoriteFeedback();
   const [now, setNow] = useState(() => Date.now());
   const { loading, data, error, retry } = useProjectSearch(submitted);
   const results = data?.projects ?? [];
   const projectCards = results.map((project): Project => ({
     ...project,
+    description: project.description.trim() || "中文简介待生成",
     ...projectPresentation(project.id, project.githubName, project.fullName),
   }));
   useEffect(() => {
@@ -46,10 +46,6 @@ export function InspirationSearch() {
   useEffect(() => () => {
     if (gatherTimer.current) clearTimeout(gatherTimer.current);
   }, []);
-
-  async function toggleSaved(id: string) {
-    await toggle(id);
-  }
 
   useEffect(() => { setQuery(submitted); }, [submitted]);
 
@@ -94,10 +90,10 @@ export function InspirationSearch() {
         item.style.setProperty("--gather-delay", `${(index % 7) * 26}ms`);
       });
       setGathering(true);
+      commitSearch(next);
       gatherTimer.current = setTimeout(() => {
         gatherTimer.current = null;
         setGathering(false);
-        commitSearch(next);
       }, 520);
       return;
     }
@@ -151,10 +147,11 @@ export function InspirationSearch() {
         <div className="inspiration-results-heading"><h2>关于「{submitted}」</h2><span role="status">{loading ? "正在搜索…" : error ? "搜索失败" : `${results.length} 个相关项目`}</span></div>
         {!loading && !error && data?.degraded && <p className="inspiration-demo-note" role="status">语义搜索暂时不可用，当前展示关键词匹配结果。</p>}
         {loading ? <p role="status">正在寻找相关的开源项目…</p> : error ? <div className="empty inspiration-empty"><p role="alert">{error}</p><button type="button" onClick={() => retry()}>重新搜索</button></div> : <>
-        {projectCards.length ? <div className="project-list search-project-list">{projectCards.map(project => <ProjectCard key={project.id} project={project} now={now} saved={saved.has(project.id)} onToggleSaved={toggleSaved} />)}</div> : <div className="empty inspiration-empty"><div className="empty-icon"><Icon name="search" /></div><h2>还没有找到相关项目</h2><p>换个关键词，或更具体地描述你想完成的事情。</p><button type="button" onClick={() => useInspiration("AI")}>探索 AI 项目</button></div>}
+        {projectCards.length ? <div className="project-list search-project-list">{projectCards.map(project => <ProjectCard key={project.id} project={project} now={now} saved={saved.has(project.id)} onToggleSaved={toggleSaved} detailReturnTo={`/search?q=${encodeURIComponent(submitted)}`} />)}</div> : <div className="empty inspiration-empty"><div className="empty-icon"><Icon name="search" /></div><h2>还没有找到相关项目</h2><p>换个关键词，或更具体地描述你想完成的事情。</p><button type="button" onClick={() => useInspiration("AI")}>探索 AI 项目</button></div>}
         </>}
       </section>}
     </main>
     <SiteFooter />
+    <FavoriteFeedback message={message} error={favoriteError} />
   </>;
 }

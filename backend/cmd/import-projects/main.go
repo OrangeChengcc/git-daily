@@ -62,7 +62,7 @@ func run() error {
 		return err
 	}
 	if cfg.GitHubToken == "" {
-		return fmt.Errorf("configure GITHUB_TOKEN or GITHUB_TOKEN_FILE before bulk importing full repository details")
+		return fmt.Errorf("configure GITHUB_TOKEN before bulk importing full repository details")
 	}
 	if err := os.MkdirAll(filepath.Join(*checkpoint, "details"), 0700); err != nil {
 		return err

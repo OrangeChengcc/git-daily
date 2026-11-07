@@ -223,6 +223,7 @@ main { flex: 1 0 auto; width: 100%; padding-top: 48px; padding-bottom: 24px; }
 .inspiration-submit:hover { background: var(--accent); color: var(--paper); }
 .inspiration-submit svg { width: 16px; height: 16px; transform: rotate(45deg); }
 .inspiration-results { padding-top: 16px; }
+.search-project-list { animation: appear 1.1s ease .35s both; }
 .inspiration-results-heading { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; }
 .inspiration-results-heading h2 { min-width: 0; margin: 0; overflow-wrap: anywhere; color: var(--ink); font-size: 15px; line-height: 24px; font-weight: 600; }
 .inspiration-results-heading > span { flex-shrink: 0; color: var(--quiet); font-size: 11px; }
@@ -459,14 +460,14 @@ a.daily-calendar-day:hover { color: var(--accent); background: var(--blue-soft);
 .repository-back svg { width: 18px; height: 18px; }
 .repository-identity > div:last-child { min-width: 0; }
 .repository-identity .repo-icon { width: 48px; height: 48px; border-radius: 13px; font-size: 21px; }
-.repository-owner { margin: 0 0 3px; color: var(--quiet); font-size: 11px; line-height: 17px; overflow-wrap: anywhere; }
-.repository-identity h1 { margin: 0; color: var(--ink); font-size: 24px; line-height: 30px; font-weight: 600; letter-spacing: -.5px; overflow-wrap: anywhere; }
-.repository-description { max-width: 640px; margin: 19px 0 0; color: var(--muted); font-size: 12px; line-height: 1.8; }
+.repository-owner { margin: 0 0 3px; color: var(--quiet); font-size: 12px; line-height: 18px; overflow-wrap: anywhere; }
+.repository-identity h1 { margin: 0; color: var(--ink); font-size: 27px; line-height: 34px; font-weight: 600; letter-spacing: -.5px; overflow-wrap: anywhere; }
+.repository-description { max-width: 680px; margin: 19px 0 0; color: var(--muted); font-size: 14px; line-height: 1.85; }
 .repository-topics { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 15px; }
-.repository-topics a { padding: 5px 10px; border-radius: 999px; color: var(--muted); background: var(--soft); font-size: 11px; line-height: 16px; }
+.repository-topics a { padding: 5px 10px; border-radius: 999px; color: var(--muted); background: var(--soft); font-size: 12px; line-height: 18px; }
 .repository-topics a:hover { color: var(--accent); background: var(--blue-soft); }
 .repository-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin-top: 22px; }
-.repository-button { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 36px; padding: 8px 15px; border: 1px solid var(--line); border-radius: 999px; background: var(--paper); color: var(--muted); font-size: 12px; line-height: 18px; }
+.repository-button { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 38px; padding: 8px 16px; border: 1px solid var(--line); border-radius: 999px; background: var(--paper); color: var(--muted); font-size: 13px; line-height: 20px; }
 .repository-button svg { width: 13px; height: 13px; }
 .repository-button:hover { background: var(--soft); color: var(--ink); }
 .repository-button.primary { color: var(--accent); background: var(--blue-soft); border-color: var(--blue-soft); }
@@ -475,38 +476,39 @@ a.daily-calendar-day:hover { color: var(--accent); background: var(--blue-soft);
 .repository-save[aria-pressed='true'] svg { fill: var(--blue-soft); }
 .repository-layout { display: grid; grid-template-columns: minmax(0,1fr); align-items: start; gap: 24px; }
 .repository-content { min-width: 0; overflow: hidden; border: 1px solid var(--line); border-radius: 18px; background: var(--paper); }
-.repository-file-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 15px 26px; border-bottom: 1px solid var(--line); color: var(--muted); font-size: 11px; line-height: 18px; }
-.repository-file-heading > span:last-child { color: var(--quiet); font-size: 10px; }
-.repository-readme { padding: 24px 26px 30px; font-size: 12px; line-height: 1.9; color: var(--muted); overflow-wrap: anywhere; }
+.repository-file-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 16px 26px; border-bottom: 1px solid var(--line); color: var(--muted); font-size: 12px; line-height: 20px; }
+.repository-file-heading > span:last-child { color: var(--quiet); font-size: 11px; }
+.repository-readme { padding: 32px; font-size: 16px; line-height: 1.5; color: var(--ink); overflow-wrap: break-word; }
 .repository-readme section { scroll-margin-top: 76px; }
-.repository-readme section + section { margin-top: 28px; }
-.repository-readme h2 { margin: 0 0 12px; color: var(--ink); font-size: 17px; line-height: 26px; font-weight: 600; letter-spacing: -.2px; }
-.repository-readme p { margin: 0 0 12px; }
+.repository-readme section + section { margin-top: 24px; }
+.repository-readme h2 { margin: 24px 0 16px; color: var(--ink); font-size: 24px; line-height: 30px; font-weight: 600; letter-spacing: -.2px; padding-bottom: 7px; border-bottom: 1px solid var(--line); }
+.repository-readme p { margin: 0 0 16px; }
 .repository-readme p:last-child { margin-bottom: 0; }
-.repository-readme .repository-preview-note { margin: 0 0 25px; color: var(--quiet); font-size: 11px; line-height: 1.8; }
+.repository-readme .repository-preview-note { margin: 0 0 28px; color: var(--quiet); font-size: 12px; line-height: 1.8; }
 .repository-readme a, .repository-inline-link { color: var(--accent); }
 .repository-preview-note a { display: inline-flex; align-items: center; gap: 3px; }
 .repository-preview-note svg { width: 10px; height: 10px; }
-.repository-readme ul { margin: 0; padding-left: 18px; }
-.repository-readme li { padding-left: 2px; margin: 5px 0; }
+.repository-readme ul, .repository-readme ol { margin: 0 0 16px; padding-left: 32px; }
+.repository-readme li { margin: 0; }
+.repository-readme li + li { margin-top: 4px; }
 .repository-readme li::marker { color: var(--quiet); }
-.repository-inline-link { display: inline-flex; align-items: center; gap: 5px; padding: 0; border: 0; background: transparent; font-size: 12px; line-height: 20px; }
+.repository-inline-link { display: inline-flex; align-items: center; gap: 5px; padding: 0; border: 0; background: transparent; font-size: 13px; line-height: 22px; }
 .repository-inline-link svg { width: 12px; height: 12px; }
 .repository-inline-link:hover { text-decoration: underline; }
 .repository-pending { padding: 56px 24px; }
-.repository-pending h2 { margin-bottom: 14px; font-size: 15px; }
-.repository-pending p { margin: 0 0 22px; color: var(--muted); font-size: 12px; line-height: 1.9; }
+.repository-pending h2 { margin-bottom: 14px; font-size: 18px; line-height: 27px; }
+.repository-pending p { margin: 0 0 22px; color: var(--muted); font-size: 14px; line-height: 1.9; }
 .daily-card-title a:hover { color: var(--accent); }
 @media (max-width: 760px) {
   .repository-layout { grid-template-columns: minmax(0,1fr); gap: 20px; }
 }
 @media (max-width: 620px) {
   .repository-back { right: 100%; width: 22px; }
-  .repository-identity h1 { font-size: 22px; line-height: 28px; }
+  .repository-identity h1 { font-size: 24px; line-height: 30px; }
   .repository-summary { padding-bottom: 25px; }
   .repository-file-heading { padding-left: 20px; padding-right: 20px; }
-  .repository-readme { padding: 22px 20px 26px; }
-  .repository-readme h2 { font-size: 15px; line-height: 24px; }
+  .repository-readme { padding: 24px 20px 30px; font-size: 16px; line-height: 1.5; }
+  .repository-readme h2 { font-size: 24px; line-height: 30px; }
   .repository-readme section { scroll-margin-top: 110px; }
 }
 @media (max-width: 360px) {
@@ -586,16 +588,26 @@ a.daily-calendar-day:hover { color: var(--accent); background: var(--blue-soft);
 }
 
 /* Repository README content uses direct external media links. */
-.repository-readme img, .repository-readme video { max-width: 100%; height: auto; }
-.repository-readme h1, .repository-readme h3, .repository-readme h4 { color: var(--ink); margin: 24px 0 12px; }
-.repository-readme h1 { font-size: 24px; line-height: 1.4; }
-.repository-readme h2 { margin-top: 24px; }
+.repository-readme > :first-child { margin-top: 0; }
+.repository-readme img { box-sizing: content-box; max-width: 100%; height: auto; vertical-align: middle; }
+.repository-readme video { display: block; max-width: 100%; height: auto; }
+.repository-readme h1, .repository-readme h3, .repository-readme h4, .repository-readme h5, .repository-readme h6 { color: var(--ink); margin: 24px 0 16px; font-weight: 600; }
+.repository-readme h1 { font-size: 32px; line-height: 40px; padding-bottom: 9px; border-bottom: 1px solid var(--line); }
+.repository-readme h3 { font-size: 20px; line-height: 25px; }
+.repository-readme h4 { font-size: 16px; line-height: 20px; }
+.repository-readme h5 { font-size: 14px; line-height: 18px; }
+.repository-readme h6 { font-size: 13px; line-height: 17px; color: var(--muted); }
 .repository-readme [id] { scroll-margin-top: 90px; }
-.repository-readme pre { max-width: 100%; overflow: auto; padding: 16px; border: 1px solid var(--line); border-radius: 8px; background: var(--soft); line-height: 1.7; }
-.repository-readme code { font-size: .95em; }
-.repository-readme table { display: block; width: max-content; max-width: 100%; overflow: auto; border-collapse: collapse; margin: 16px 0; }
-.repository-readme th, .repository-readme td { border: 1px solid var(--line); padding: 8px 12px; }
-.repository-readme blockquote { margin: 16px 0; padding-left: 16px; border-left: 3px solid var(--line); }
+.repository-readme pre { max-width: 100%; overflow: auto; margin: 0 0 16px; padding: 16px; border: 1px solid var(--line); border-radius: 6px; background: var(--soft); line-height: 1.45; }
+.repository-readme code { padding: .2em .4em; margin: 0; border-radius: 6px; background: var(--soft); font-size: 85%; }
+.repository-readme pre code { padding: 0; margin: 0; border-radius: 0; background: transparent; font-size: 85%; }
+.repository-readme pre, .repository-readme code { font-family: ui-monospace, SFMono-Regular, SF Mono, Menlo, Consolas, Liberation Mono, monospace; }
+.repository-readme table { display: block; width: max-content; max-width: 100%; overflow: auto; border-spacing: 0; border-collapse: collapse; margin: 0 0 16px; }
+.repository-readme th, .repository-readme td { border: 1px solid var(--line); padding: 6px 13px; }
+.repository-readme th { font-weight: 600; }
+.repository-readme tr { background: var(--paper); border-top: 1px solid var(--line); }
+.repository-readme tr:nth-child(2n) { background: var(--soft); }
+.repository-readme blockquote { margin: 0 0 16px; padding: 0 1em; color: var(--muted); border-left: 4px solid var(--line); }
 .repository-readme hr { border: 0; border-top: 1px solid var(--line); margin: 24px 0; }
 .repository-readme details { margin: 12px 0; }
 .repository-readme summary { cursor: pointer; }

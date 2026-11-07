@@ -24,6 +24,7 @@ func (f *fakeDescriptionStore) Release(context.Context, []projecttasks.Claim) er
 	f.released = true
 	return nil
 }
+func (f *fakeDescriptionStore) ReconcileDescriptionInputs(context.Context) error { return nil }
 func (f *fakeDescriptionStore) ClaimDescriptionJobs(context.Context, int32) ([]DescriptionJob, error) {
 	return f.jobs, nil
 }

@@ -16,7 +16,10 @@ func TestDropCatalogViewPreservesProjectAndTaskData(t *testing.T) {
 	_, err = pool.Exec(ctx, `INSERT INTO projects(id,description,synced_at) VALUES('owner/catalog','保留项目简介',now())`)
 	must(err)
 	content := scalar(`SELECT to_jsonb(p)::text FROM projects p`)
-	tasks := scalar(`SELECT jsonb_agg(to_jsonb(t) ORDER BY task_type)::text FROM project_tasks t`)
+	// input_hash is introduced by a later migration and is intentionally NULL
+	// for this fixture; compare task state that existed before that additive
+	// column.
+	tasks := scalar(`SELECT jsonb_agg(to_jsonb(t) - 'input_hash' ORDER BY task_type)::text FROM project_tasks t`)
 	for range 2 {
 		_, err = migrations.Up(ctx)
 		must(err)
@@ -24,7 +27,7 @@ func TestDropCatalogViewPreservesProjectAndTaskData(t *testing.T) {
 	if scalar(`SELECT (to_regclass(current_schema()||'.project_catalog') IS NULL)::text`) != "true" {
 		t.Fatal("compatibility view still exists")
 	}
-	if scalar(`SELECT to_jsonb(p)::text FROM projects p`) != content || scalar(`SELECT jsonb_agg(to_jsonb(t) ORDER BY task_type)::text FROM project_tasks t`) != tasks {
+	if scalar(`SELECT to_jsonb(p)::text FROM projects p`) != content || scalar(`SELECT jsonb_agg(to_jsonb(t) - 'input_hash' ORDER BY task_type)::text FROM project_tasks t`) != tasks {
 		t.Fatal("dropping view changed business data")
 	}
 	_, err = migrations.DownTo(ctx, 32)
