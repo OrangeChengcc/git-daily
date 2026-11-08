@@ -122,12 +122,22 @@ func TestProjectDetailPostgresIntegration(t *testing.T) {
 		t.Fatal(err)
 	}
 	saved := request("/projects/old/repo", 200)
-	if saved.Readme == nil || saved.Readme.Content != content || saved.Project.Description != "curated description" {
+	if saved.Readme == nil || saved.Readme.Content == nil || *saved.Readme.Content != content || saved.Project.Description != "curated description" {
 		t.Fatal("README sync must preserve the project introduction", saved)
 	}
 	if saved.Readme.HTML == nil || !strings.Contains(*saved.Readme.HTML, "/"+strings.Repeat("a", 40)+"/demo.gif") {
 		t.Fatal("detail must return stored HTML with commit-pinned media", saved.Readme)
 	}
+	// HTML-only reads omit raw Markdown in both SQL and the HTTP response.
+	htmlOnly := request("/projects/new/renamed?readme=html", 200)
+	if htmlOnly.Readme == nil || htmlOnly.Readme.Content != nil || htmlOnly.Readme.HTML == nil || *htmlOnly.Readme.HTML != *saved.Readme.HTML {
+		t.Fatal("HTML-only response lost HTML or included Markdown", htmlOnly)
+	}
+	withoutRaw, _, err := store.ReadDetail(ctx, "old/repo", DetailOptions{HTMLOnly: true})
+	if err != nil || withoutRaw == nil || withoutRaw.Content != "" {
+		t.Fatal("HTML-only SQL still transferred Markdown", withoutRaw, err)
+	}
+	request("/projects/new/renamed?readme=invalid", 400)
 	for range 2 {
 		if _, err := provider.Up(ctx); err != nil {
 			t.Fatal("retire summaries and repeat upgrade", err)
@@ -135,7 +145,7 @@ func TestProjectDetailPostgresIntegration(t *testing.T) {
 	}
 	assertReadmeSummaryTablesRemoved(t, ctx, pool)
 	got := request("/projects/new/renamed", 200)
-	if got.Project.Description != saved.Project.Description || got.Readme == nil || got.Readme.Content != saved.Readme.Content || got.Readme.HTML == nil || *got.Readme.HTML != *saved.Readme.HTML {
+	if got.Project.Description != saved.Project.Description || got.Readme == nil || got.Readme.Content == nil || *got.Readme.Content != *saved.Readme.Content || got.Readme.HTML == nil || *got.Readme.HTML != *saved.Readme.HTML {
 		t.Fatal("retiring summaries must preserve introductions, Markdown and HTML", got)
 	}
 	var media int

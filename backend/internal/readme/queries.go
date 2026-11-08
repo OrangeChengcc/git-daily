@@ -30,7 +30,8 @@ func (q *queries) GetProjectReadme(ctx context.Context, projectID string) (proje
 	return row, rowError(err)
 }
 
-const getProjectReadmeDetail = `SELECT r.source_url, r.commit_sha, r.content_hash, r.content, r.fetched_at,
+const getProjectReadmeDetail = `SELECT r.source_url, r.commit_sha, r.content_hash,
+       CASE WHEN (@p3)::boolean THEN '' ELSE r.content END AS content, r.fetched_at,
        rendered.html, rendered.rendered_at
 FROM project_readmes r
 LEFT JOIN project_readme_renders rendered
@@ -42,7 +43,7 @@ AND NOT EXISTS (SELECT 1 FROM project_tasks s WHERE s.project_id = r.project_id 
 
 func (q *queries) GetProjectReadmeDetail(ctx context.Context, arg getProjectReadmeDetailParams) (getProjectReadmeDetailRow, error) {
 	var row getProjectReadmeDetailRow
-	result := q.db.WithContext(ctx).Raw(getProjectReadmeDetail, sql.Named("p1", arg.RendererVersion), sql.Named("p2", arg.ProjectID)).Scan(&row)
+	result := q.db.WithContext(ctx).Raw(getProjectReadmeDetail, sql.Named("p1", arg.RendererVersion), sql.Named("p2", arg.ProjectID), sql.Named("p3", arg.ExcludeContent)).Scan(&row)
 	if result.Error == nil && result.RowsAffected == 0 {
 		return row, sql.ErrNoRows
 	}

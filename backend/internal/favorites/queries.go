@@ -3,6 +3,7 @@ package favorites
 import (
 	"context"
 	"database/sql"
+	"strings"
 
 	"github.com/jackc/pgx/v5/pgtype"
 	"gorm.io/gorm"
@@ -31,6 +32,16 @@ func (q *queries) AddUserFavoriteWithStarredAt(ctx context.Context, arg addUserF
 	}).Error
 }
 
+func (q *queries) AddUserFavoritesWithStarredAt(ctx context.Context, rows []userFavoriteRow) error {
+	if len(rows) == 0 {
+		return nil
+	}
+	return q.db.WithContext(ctx).Table("user_favorites").Clauses(clause.OnConflict{
+		Columns:   []clause.Column{{Name: "user_id"}, {Name: "project_id"}},
+		DoUpdates: clause.Assignments(map[string]any{"github_starred_at": gorm.Expr("EXCLUDED.github_starred_at"), "last_github_seen_at": gorm.Expr("EXCLUDED.last_github_seen_at")}),
+	}).Create(&rows).Error
+}
+
 const findProjectIDForGitHubStar = `SELECT id
 FROM projects
 WHERE github_id = (@p1)::bigint
@@ -44,6 +55,27 @@ func (q *queries) FindProjectIDForGitHubStar(ctx context.Context, arg findProjec
 	var id string
 	err := row.Scan(&id)
 	return id, err
+}
+
+func (q *queries) FindFavoriteProjectMatches(ctx context.Context, githubIDs []int64, paths []string) ([]favoriteProjectMatchRow, error) {
+	query := q.db.WithContext(ctx).Table("projects").Select("id, github_id, COALESCE(NULLIF(github_full_name, ''), id) AS repository")
+	if len(githubIDs) > 0 {
+		query = query.Where("github_id IN ?", githubIDs)
+	}
+	if len(paths) > 0 {
+		lowerPaths := make([]string, len(paths))
+		for i, path := range paths {
+			lowerPaths[i] = strings.ToLower(path)
+		}
+		condition := "github_id IS NULL AND lower(COALESCE(NULLIF(github_full_name, ''), id)) IN ?"
+		if len(githubIDs) > 0 {
+			query = query.Or(condition, lowerPaths)
+		} else {
+			query = query.Where(condition, lowerPaths)
+		}
+	}
+	var rows []favoriteProjectMatchRow
+	return rows, query.Scan(&rows).Error
 }
 
 const gitHubPathForProject = `SELECT COALESCE(NULLIF(github_full_name, ''), id)

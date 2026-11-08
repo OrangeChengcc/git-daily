@@ -14,3 +14,5 @@
 | `scheduler.go` | 00:05 调度与补发 |
 
 `repository.go`、`persistence_model.go`、`queries.go` 和 `cache.go` 都属于本包：Repository 负责每日名单表、候选查询、发布事务和项目资料关联，Cache 负责每日推荐 Redis Key 与 JSON。项目资料本身仍由 `internal/projects` Catalog 提供。单次生成由 `DailyService.GenerateToday` 执行，读取接口不会触发生成。
+
+发布事务使用独立 advisory lock（714203507），与 README HTML 重渲染锁（714203505）分开，两个后台任务不会因锁编号相同而互相等待。

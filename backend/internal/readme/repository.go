@@ -186,7 +186,7 @@ func text(value string) pgtype.Text {
 	return pgtype.Text{String: value, Valid: true}
 }
 
-func (r *Repository) ReadDetail(ctx context.Context, id string) (*ReadmeDetail, string, error) {
+func (r *Repository) ReadDetail(ctx context.Context, id string, options DetailOptions) (*ReadmeDetail, string, error) {
 	status := "pending"
 	state, err := r.queries.GetReadmeSyncState(ctx, id)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
@@ -195,7 +195,7 @@ func (r *Repository) ReadDetail(ctx context.Context, id string) (*ReadmeDetail, 
 	if err == nil {
 		status = state.Status
 	}
-	snapshot, err := r.queries.GetProjectReadmeDetail(ctx, getProjectReadmeDetailParams{ProjectID: id, RendererVersion: rendererVersion})
+	snapshot, err := r.queries.GetProjectReadmeDetail(ctx, getProjectReadmeDetailParams{ProjectID: id, RendererVersion: rendererVersion, ExcludeContent: options.HTMLOnly})
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, status, nil
 	}
@@ -248,15 +248,31 @@ func (r *Repository) Candidates(ctx context.Context, due time.Time, size int32, 
 	if err != nil {
 		return nil, err
 	}
+	var rows []readmeSyncProjectRow
+	if err := r.database.WithContext(ctx).Raw("SELECT id, COALESCE(NULLIF(github_full_name,''),id) AS repository FROM projects WHERE id IN ?", readmeClaimIDs(claims)).Scan(&rows).Error; err != nil {
+		return nil, projecttasks.ReleaseAfterError(ctx, r, claims, err)
+	}
+	byID := make(map[string]string, len(rows))
+	for _, row := range rows {
+		byID[row.ID] = row.Repository
+	}
 	out := make([]SyncCandidate, 0, len(claims))
 	for _, c := range claims {
-		var row struct{ Repository string }
-		if err := r.database.WithContext(ctx).Raw("SELECT COALESCE(NULLIF(github_full_name,''),id) AS repository FROM projects WHERE id=?", c.ProjectID).Scan(&row).Error; err != nil {
-			return nil, projecttasks.ReleaseAfterError(ctx, r, claims, err)
+		path, ok := byID[c.ProjectID]
+		if !ok {
+			return nil, projecttasks.ReleaseAfterError(ctx, r, claims, sql.ErrNoRows)
 		}
-		out = append(out, SyncCandidate{Claim: c, ID: c.ProjectID, Repository: row.Repository, FailureCount: c.FailureCount})
+		out = append(out, SyncCandidate{Claim: c, ID: c.ProjectID, Repository: path, FailureCount: c.FailureCount})
 	}
 	return out, nil
+}
+
+func readmeClaimIDs(claims []projecttasks.Claim) []string {
+	ids := make([]string, len(claims))
+	for i, c := range claims {
+		ids[i] = c.ProjectID
+	}
+	return ids
 }
 func (r *Repository) CompleteClaim(ctx context.Context, c SyncCandidate, status string, checked, next time.Time) error {
 	return projecttasks.NewRepository(r.database).Complete(ctx, c.Claim, projecttasks.Completion{CheckedAt: checked, Result: status, NextRunAt: &next})

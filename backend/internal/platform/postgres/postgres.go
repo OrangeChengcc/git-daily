@@ -26,6 +26,13 @@ func FromSQLDB(pool *sql.DB) (*gorm.DB, error) {
 }
 
 func Open(ctx context.Context, databaseURL string) (*gorm.DB, error) {
+	return OpenWithMaxOpenConns(ctx, databaseURL, 10)
+}
+
+// OpenWithMaxOpenConns creates an independently managed pool. The API and
+// background schedulers use separate pools so a long upstream sync cannot
+// consume connections needed by HTTP requests.
+func OpenWithMaxOpenConns(ctx context.Context, databaseURL string, maxOpen int) (*gorm.DB, error) {
 	config, err := pgx.ParseConfig(databaseURL)
 	if err != nil {
 		return nil, fmt.Errorf("invalid DATABASE_URL")
@@ -37,8 +44,11 @@ func Open(ctx context.Context, databaseURL string) (*gorm.DB, error) {
 		_ = pool.Close()
 		return nil, fmt.Errorf("create PostgreSQL connection")
 	}
-	pool.SetMaxOpenConns(10)
-	pool.SetMaxIdleConns(10)
+	if maxOpen < 1 {
+		maxOpen = 1
+	}
+	pool.SetMaxOpenConns(maxOpen)
+	pool.SetMaxIdleConns(maxOpen)
 	checkCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	if err := pool.PingContext(checkCtx); err != nil {

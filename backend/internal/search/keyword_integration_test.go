@@ -93,7 +93,7 @@ func TestKeywordCandidatesPreserveRankingAndGeneratedTokens(t *testing.T) {
 	if fingerprint() != before {
 		t.Fatal("rollback changed embeddings or text")
 	}
-	if _, err = migrations.UpTo(ctx, 36); err != nil {
+	if _, err = migrations.UpTo(ctx, 40); err != nil {
 		t.Fatal(err)
 	}
 	if fingerprint() != before {

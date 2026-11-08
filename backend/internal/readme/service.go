@@ -29,7 +29,7 @@ func (s *Service) Configure(batchSize int32, checkInterval time.Duration) {
 	s.batchSize, s.checkInterval = batchSize, checkInterval
 }
 
-func (s *Service) Detail(ctx context.Context, id string) (DetailResult, error) {
+func (s *Service) Detail(ctx context.Context, id string, options DetailOptions) (DetailResult, error) {
 	if !projectIDPattern.MatchString(id) {
 		return DetailResult{}, ErrInvalidProjectID
 	}
@@ -40,11 +40,11 @@ func (s *Service) Detail(ctx context.Context, id string) (DetailResult, error) {
 	if err != nil {
 		return DetailResult{}, err
 	}
-	readme, status, err := s.store.ReadDetail(ctx, project.ID)
+	readme, status, err := s.store.ReadDetail(ctx, project.ID, options)
 	if err != nil {
 		return DetailResult{}, fmt.Errorf("%w: %v", ErrReadmeUnavailable, err)
 	}
-	return DetailResult{Project: project, Readme: readme, ReadmeStatus: status}, nil
+	return DetailResult{Project: project, Readme: readme, ReadmeStatus: status, HTMLOnly: options.HTMLOnly}, nil
 }
 
 func (s *Service) Media(ctx context.Context, id string) (MediaResult, error) {

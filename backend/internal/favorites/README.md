@@ -34,7 +34,9 @@
 
 GitHub 已成功接受 Star 操作后再更新本地关系；完整同步成功后才删除本轮不再存在的收藏。已有项目按稳定 GitHub ID 关联，新项目导入后失效项目列表缓存。Token 刷新、撤销和上游操作由独立 `stars.Service` 完成。
 
-`internal/app/jobs.go` 启动周期同步，间隔为 `SYNC_INTERVAL`。同步使用 Star 服务锁协调站内操作，全量同步失败保留已有关系；上游限流、网络错误与授权失效保持区别。
+完整同步优先一次批量解析本地项目，再批量 upsert 用户收藏关系；不支持批量能力的外部存储仍回退到逐条兼容路径。新项目导入完成后整批只失效一次项目列表缓存。
+
+`internal/app/jobs.go` 启动周期同步，间隔为 `SYNC_INTERVAL`。添加/取消只在 GitHub 成功后幂等更新目标收藏，不再拉取全量 Star。全量同步与写入使用按用户隔离、可取消等待的进程内锁，锁覆盖上游请求和本地关系更新；不同用户可并发，空闲锁条目及时释放。全量同步失败保留已有关系；上游限流、网络错误与授权失效保持区别。
 
 验证：`go test -race ./internal/favorites ./internal/stars`。设置 `TEST_DATABASE_URL` 启用独立 schema 集成测试。
 

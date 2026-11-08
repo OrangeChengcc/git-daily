@@ -479,8 +479,8 @@ export interface components {
              */
             readmeStatus: "pending" | "ready" | "missing" | "failed";
             readme: {
-                /** @description 保留的原始 Markdown；详情页面使用后台生成的 html，不在访问时解析原文 */
-                content: string;
+                /** @description 原始 Markdown；默认 full 模式始终返回（包括空字符串），readme=html 时省略 */
+                content?: string;
                 /** @description 后台预渲染并清理的 HTML 片段，固定到当前正文、来源 commit 和渲染版本；等待回填时为 null */
                 html: string | null;
                 /**
@@ -1156,7 +1156,10 @@ export interface operations {
     };
     getProjectDetail: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description full 保留原始 Markdown；html 只返回预渲染 HTML 与来源信息，省略 content */
+                readme?: "full" | "html";
+            };
             header?: never;
             path: {
                 owner: string;
@@ -1166,7 +1169,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description 项目详情；README 尚未同步或总结尚未生成时相应字段为 null */
+            /** @description 项目详情；README 尚未同步时为 null，HTML 尚未回填时 html 为 null */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -1175,7 +1178,7 @@ export interface operations {
                     "application/json": components["schemas"]["ProjectDetailResponse"];
                 };
             };
-            /** @description 项目编号无效 */
+            /** @description 项目编号或 README 格式无效 */
             400: {
                 headers: {
                     [name: string]: unknown;

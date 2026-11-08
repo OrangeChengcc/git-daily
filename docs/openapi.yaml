@@ -361,15 +361,22 @@ paths:
           required: true
           schema:
             type: string
+        - name: readme
+          in: query
+          description: full 保留原始 Markdown；html 只返回预渲染 HTML 与来源信息，省略 content
+          schema:
+            type: string
+            enum: [full, html]
+            default: full
       responses:
         '200':
-          description: 项目详情；README 尚未同步或总结尚未生成时相应字段为 null
+          description: 项目详情；README 尚未同步时为 null，HTML 尚未回填时 html 为 null
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ProjectDetailResponse'
         '400':
-          description: 项目编号无效
+          description: 项目编号或 README 格式无效
           content:
             application/json:
               schema:
@@ -893,11 +900,11 @@ components:
         readme:
           type: object
           nullable: true
-          required: [content, html, sourceUrl, contentHash, fetchedAt]
+          required: [html, sourceUrl, contentHash, fetchedAt]
           properties:
             content:
               type: string
-              description: 保留的原始 Markdown；详情页面使用后台生成的 html，不在访问时解析原文
+              description: 原始 Markdown；默认 full 模式始终返回（包括空字符串），readme=html 时省略
             html:
               type: string
               nullable: true

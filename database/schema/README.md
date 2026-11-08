@@ -91,3 +91,7 @@ Go 测试、vet 和隔离 schema 的 race 集成测试通过，覆盖已有摘�
 `00027_simplify_top100.sql` 保留最新已发布 Top100 的排名和原获取时间，删除历史榜单及快照表，`top100_entries` 仅保留 `rank`、`project_id`、`fetched_at`。排名为主键、项目唯一；Down 只恢复当前榜单的快照结构，历史需从备份恢复。
 
 `00028_top100_redis.sql` 删除 `top100_entries`，Top100 当前排名改存 Redis。若需保留榜单，请先导出有序项目 ID 与原获取时间至 Redis 并验证，再升级数据库。Down 只恢复空表，详情见 [Top100](../../docs/top100.md)。
+
+`00039_project_path_indexes.sql` 新增 `lower(id)`、`lower(github_full_name)` 和 `lower(COALESCE(NULLIF(github_full_name, ''), id))` 三个非唯一表达式索引，分别匹配详情的稳定 ID/当前路径查询及可复用项目路径查询。不改变大小写匹配、稳定 ID 优先级或现有数据；Down 只删除新增索引。迁移在事务内建立索引，锁等待最多 5 秒，执行 `make db-migrate` 后生效。
+
+`00040_search_performance_indexes.sql` 为项目 ID、名称、GitHub 简介和站内简介的关键词包含匹配增加预计算的小写搜索列和 `pg_trgm` GIN 索引，并为当前 1024 维 Qwen3 搜索流水线增加局部 HNSW 向量索引；Topics 继续由查询中的小数组回退匹配。项目元数据、搜索文本和向量内容不变，关键词排序规则保持原样；Down 删除索引与可重建的搜索列，不删除共享扩展。Embedding 模型或流水线版本变化时需同步调整局部 HNSW 索引。

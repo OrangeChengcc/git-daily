@@ -5,7 +5,6 @@ package stars
 import (
 	"context"
 	"errors"
-	"sync"
 	"time"
 
 	"gitdaily/api/internal/auth"
@@ -18,7 +17,6 @@ type Service struct {
 	tokens    auth.TokenStore
 	refresher auth.TokenRefresher
 	client    Client
-	mu        sync.Mutex
 	refreshes singleflight.Group
 }
 
@@ -151,5 +149,3 @@ func (s *Service) handleError(ctx context.Context, userID string, err error) err
 	}
 	return err
 }
-
-func (s *Service) Lock() func() { s.mu.Lock(); return s.mu.Unlock }

@@ -2,8 +2,8 @@ package projecttasks
 
 import (
 	"context"
-	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"gorm.io/gorm"
@@ -92,15 +92,21 @@ func (r *Repository) Fail(ctx context.Context, c Claim, next time.Time, reason s
 }
 
 func (r *Repository) Release(ctx context.Context, claims []Claim) error {
-	var errs []error
-	for _, c := range claims {
-		err := r.db.WithContext(ctx).Exec(`UPDATE project_tasks SET status='pending',next_run_at=COALESCE(next_run_at,now()),
- lease_until=NULL,updated_at=now() WHERE project_id=? AND task_type=? AND status='processing' AND claim_token=?`, c.ProjectID, c.Kind, c.Token).Error
-		if err != nil {
-			errs = append(errs, err)
-		}
+	if len(claims) == 0 {
+		return nil
 	}
-	return errors.Join(errs...)
+	placeholders := make([]string, len(claims))
+	args := make([]any, 0, len(claims)*3)
+	for i, c := range claims {
+		base := i*3 + 1
+		placeholders[i] = fmt.Sprintf("($%d::text,$%d::text,$%d::bigint)", base, base+1, base+2)
+		args = append(args, c.ProjectID, c.Kind, c.Token)
+	}
+	query := `UPDATE project_tasks AS t SET status='pending',next_run_at=COALESCE(t.next_run_at,now()),
+ lease_until=NULL,updated_at=now() FROM (VALUES ` + strings.Join(placeholders, ",") + `)
+ AS c(project_id,task_type,claim_token) WHERE t.project_id=c.project_id AND t.task_type=c.task_type
+ AND t.status='processing' AND t.claim_token=c.claim_token`
+	return r.db.WithContext(ctx).Exec(query, args...).Error
 }
 
 func (r *Repository) Request(ctx context.Context, id string, kind Kind) error {

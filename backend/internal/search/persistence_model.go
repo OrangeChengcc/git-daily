@@ -21,15 +21,11 @@ type projectSearchDocumentRow struct {
 func (projectSearchDocumentRow) TableName() string { return "project_search_documents" }
 
 type getProjectSearchDocumentRow struct {
-	ProjectID       string             `gorm:"column:project_id"`
-	SearchText      string             `gorm:"column:search_text"`
-	Embedding       string             `gorm:"column:embedding"`
-	ContentHash     string             `gorm:"column:content_hash"`
-	EmbeddingModel  pgtype.Text        `gorm:"column:embedding_model;type:text"`
-	PipelineVersion string             `gorm:"column:pipeline_version"`
-	IndexedAt       pgtype.Timestamptz `gorm:"column:indexed_at;type:timestamptz"`
-	CreatedAt       pgtype.Timestamptz `gorm:"column:created_at;type:timestamptz"`
-	UpdatedAt       pgtype.Timestamptz `gorm:"column:updated_at;type:timestamptz"`
+	ProjectID       string      `gorm:"column:project_id"`
+	ContentHash     string      `gorm:"column:content_hash"`
+	EmbeddingModel  pgtype.Text `gorm:"column:embedding_model;type:text"`
+	PipelineVersion string      `gorm:"column:pipeline_version"`
+	HasEmbedding    bool        `gorm:"column:has_embedding"`
 }
 
 type getSearchSourceRow struct {

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -107,6 +108,31 @@ func (f *fakeTop100Client) GetRepository(_ context.Context, path string) (github
 type fakeTop100Cache struct {
 	ProjectCache
 	invalidations int
+}
+
+type blockingTop100Store struct {
+	fakeTop100Store
+	calls   atomic.Int32
+	started chan struct{}
+	release chan struct{}
+}
+
+func (s *blockingTop100Store) ProjectRecordsByIDs(ctx context.Context, ids []string) ([]projects.ProjectRecord, error) {
+	s.calls.Add(1)
+	select {
+	case s.started <- struct{}{}:
+	default:
+	}
+	select {
+	case <-s.release:
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+	rows := make([]projects.ProjectRecord, len(ids))
+	for i, id := range ids {
+		rows[i] = projects.ProjectRecord{Project: projects.Project{ID: id, DataAvailable: true}}
+	}
+	return rows, nil
 }
 
 func (f *fakeTop100Cache) Invalidate(context.Context) error { f.invalidations++; return nil }
@@ -292,6 +318,27 @@ func TestTop100HTTPReadDoesNotFetchGitHub(t *testing.T) {
 	store.boardErr = errors.New("database unavailable")
 	if request("/api/v1/top100").Code != 503 {
 		t.Fatal("Redis failure must return 503")
+	}
+}
+
+func TestTop100CoalescesConcurrentHydration(t *testing.T) {
+	at := time.Now()
+	store := &blockingTop100Store{fakeTop100Store: fakeTop100Store{board: boardFixture(at)}, started: make(chan struct{}, 1), release: make(chan struct{})}
+	service := NewTop100Service(store, &fakeTop100Client{}, store, nil)
+	results := make(chan error, 2)
+	go func() { _, err := service.List(context.Background(), 1); results <- err }()
+	<-store.started
+	go func() { _, err := service.List(context.Background(), 1); results <- err }()
+	time.Sleep(20 * time.Millisecond)
+	close(store.release)
+	if err := <-results; err != nil {
+		t.Fatal(err)
+	}
+	if err := <-results; err != nil {
+		t.Fatal(err)
+	}
+	if store.calls.Load() != 1 {
+		t.Fatalf("expected one shared hydration, got %d", store.calls.Load())
 	}
 }
 

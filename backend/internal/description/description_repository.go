@@ -78,16 +78,32 @@ func (r *Repository) ClaimDescriptionJobs(ctx context.Context, size int32) ([]De
 	if err != nil {
 		return nil, err
 	}
+	var rows []descriptionJobRow
+	if err := r.database.WithContext(ctx).Raw(`SELECT id AS project_id,COALESCE(github_name,'') AS name,
+ COALESCE(github_description,'') AS github_description,COALESCE(topics,'{}') AS topics FROM projects WHERE id IN ?`, descriptionClaimIDs(claims)).Scan(&rows).Error; err != nil {
+		return nil, projecttasks.ReleaseAfterError(ctx, r, claims, err)
+	}
+	byID := make(map[string]descriptionJobRow, len(rows))
+	for _, row := range rows {
+		byID[row.ProjectID] = row
+	}
 	out := make([]DescriptionJob, 0, len(claims))
 	for _, c := range claims {
-		var row descriptionJobRow
-		if err := r.database.WithContext(ctx).Raw(`SELECT id AS project_id,COALESCE(github_name,'') AS name,
- COALESCE(github_description,'') AS github_description,COALESCE(topics,'{}') AS topics FROM projects WHERE id=?`, c.ProjectID).Scan(&row).Error; err != nil {
-			return nil, projecttasks.ReleaseAfterError(ctx, r, claims, err)
+		row, ok := byID[c.ProjectID]
+		if !ok {
+			return nil, projecttasks.ReleaseAfterError(ctx, r, claims, fmt.Errorf("project %s not found", c.ProjectID))
 		}
 		out = append(out, DescriptionJob{Claim: c, ProjectID: c.ProjectID, Name: row.Name, GitHubDescription: row.GitHubDescription, Topics: append([]string{}, row.Topics...), Attempts: c.FailureCount + 1, InputHash: DescriptionInputHash(row.Name, row.GitHubDescription, row.Topics)})
 	}
 	return out, nil
+}
+
+func descriptionClaimIDs(claims []projecttasks.Claim) []string {
+	ids := make([]string, len(claims))
+	for i, c := range claims {
+		ids[i] = c.ProjectID
+	}
+	return ids
 }
 
 func (r *Repository) MarkDescriptionReady(ctx context.Context, job DescriptionJob, value string) (bool, error) {

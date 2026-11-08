@@ -5,10 +5,14 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"strings"
+	"sync"
 	"time"
 
 	"gitdaily/api/internal/github"
 	"gitdaily/api/internal/stars"
+
+	"golang.org/x/sync/semaphore"
 )
 
 type SyncService struct {
@@ -16,6 +20,13 @@ type SyncService struct {
 	stars        StarOperations
 	projectRepo  ProjectWriter
 	projectCache ProjectInvalidator
+	mu           sync.Mutex
+	users        map[string]*userOperation
+}
+
+type userOperation struct {
+	gate *semaphore.Weighted
+	refs int
 }
 
 func NewSyncService(store SyncStore, starService StarOperations, projectRepo ProjectWriter, projectCache ProjectInvalidator) *SyncService {
@@ -23,6 +34,14 @@ func NewSyncService(store SyncStore, starService StarOperations, projectRepo Pro
 }
 
 func (s *SyncService) Add(ctx context.Context, userID, projectID string) error {
+	unlock, err := s.lockUser(ctx, userID)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	if s.stars == nil {
+		return ErrGitHubNotConnected
+	}
 	path, err := s.store.GitHubPath(ctx, projectID)
 	if err != nil {
 		return err
@@ -33,10 +52,18 @@ func (s *SyncService) Add(ctx context.Context, userID, projectID string) error {
 		}
 		return err
 	}
-	return s.SyncUser(ctx, userID)
+	return s.store.Add(ctx, userID, projectID)
 }
 
 func (s *SyncService) Remove(ctx context.Context, userID, projectID string) error {
+	unlock, err := s.lockUser(ctx, userID)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	if s.stars == nil {
+		return ErrGitHubNotConnected
+	}
 	path, err := s.store.GitHubPath(ctx, projectID)
 	if err != nil {
 		return err
@@ -47,14 +74,17 @@ func (s *SyncService) Remove(ctx context.Context, userID, projectID string) erro
 		}
 		return err
 	}
-	return s.SyncUser(ctx, userID)
+	return s.store.Remove(ctx, userID, projectID)
 }
 
 func (s *SyncService) SyncUser(ctx context.Context, userID string) error {
 	if s.stars == nil {
 		return ErrGitHubNotConnected
 	}
-	unlock := s.stars.Lock()
+	unlock, err := s.lockUser(ctx, userID)
+	if err != nil {
+		return err
+	}
 	defer unlock()
 	started := time.Now().UTC()
 	items, err := s.stars.List(ctx, userID)
@@ -63,6 +93,9 @@ func (s *SyncService) SyncUser(ctx context.Context, userID string) error {
 			return ErrGitHubNotConnected
 		}
 		return err
+	}
+	if batchStore, ok := s.store.(BatchSyncStore); ok && s.projectRepo != nil {
+		return s.syncUserBatch(ctx, userID, items, started, batchStore)
 	}
 	for _, item := range items {
 		projectID, err := s.ensureProject(ctx, item.Repository)
@@ -76,7 +109,86 @@ func (s *SyncService) SyncUser(ctx context.Context, userID string) error {
 	return s.store.RemoveMissing(ctx, userID, started)
 }
 
+func (s *SyncService) syncUserBatch(ctx context.Context, userID string, items []github.StarredRepository, started time.Time, store BatchSyncStore) error {
+	resolvedRows, err := store.FindProjects(ctx, items)
+	if err != nil {
+		return err
+	}
+	byGitHubID := make(map[int64]string, len(resolvedRows))
+	byPath := make(map[string]string, len(resolvedRows))
+	for _, row := range resolvedRows {
+		if row.GitHubID > 0 {
+			byGitHubID[row.GitHubID] = row.ProjectID
+		}
+		if row.RepositoryPath != "" {
+			byPath[strings.ToLower(row.RepositoryPath)] = row.ProjectID
+		}
+	}
+	favorites := make([]SyncedFavorite, 0, len(items))
+	imported := false
+	for _, item := range items {
+		projectID := byGitHubID[item.Repository.ID]
+		if projectID == "" {
+			projectID = byPath[strings.ToLower(item.Repository.FullName)]
+		}
+		if projectID == "" {
+			projectID, err = s.ensureProjectWithoutInvalidation(ctx, item.Repository)
+			if err != nil {
+				return err
+			}
+			imported = true
+		}
+		favorites = append(favorites, SyncedFavorite{ProjectID: projectID, StarredAt: item.StarredAt})
+	}
+	if err := store.AddSyncedBatch(ctx, userID, favorites); err != nil {
+		return err
+	}
+	if imported && s.projectCache != nil {
+		if err := s.projectCache.Invalidate(ctx); err != nil {
+			slog.Warn("project cache invalidation failed after GitHub Star import")
+		}
+	}
+	return store.RemoveMissing(ctx, userID, started)
+}
+
+// Serialize a user's upstream write and local update with full reconciliation.
+// Other users proceed independently; canceled waiters release their map entry.
+func (s *SyncService) lockUser(ctx context.Context, userID string) (func(), error) {
+	s.mu.Lock()
+	if s.users == nil {
+		s.users = make(map[string]*userOperation)
+	}
+	op := s.users[userID]
+	if op == nil {
+		op = &userOperation{gate: semaphore.NewWeighted(1)}
+		s.users[userID] = op
+	}
+	op.refs++
+	s.mu.Unlock()
+	releaseRef := func() {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		op.refs--
+		if op.refs == 0 {
+			delete(s.users, userID)
+		}
+	}
+	if err := op.gate.Acquire(ctx, 1); err != nil {
+		releaseRef()
+		return nil, err
+	}
+	return func() { op.gate.Release(1); releaseRef() }, nil
+}
+
 func (s *SyncService) ensureProject(ctx context.Context, repo github.Repository) (string, error) {
+	return s.ensureProjectWithInvalidation(ctx, repo, true)
+}
+
+func (s *SyncService) ensureProjectWithoutInvalidation(ctx context.Context, repo github.Repository) (string, error) {
+	return s.ensureProjectWithInvalidation(ctx, repo, false)
+}
+
+func (s *SyncService) ensureProjectWithInvalidation(ctx context.Context, repo github.Repository, invalidate bool) (string, error) {
 	if s.projectRepo == nil {
 		return repo.FullName, nil
 	}
@@ -98,7 +210,7 @@ func (s *SyncService) ensureProject(ctx context.Context, repo github.Repository)
 	if err := s.projectRepo.Save(ctx, projectID, repo); err != nil {
 		return "", fmt.Errorf("save starred project %s: %w", repo.FullName, err)
 	}
-	if s.projectCache != nil {
+	if invalidate && s.projectCache != nil {
 		if err := s.projectCache.Invalidate(ctx); err != nil {
 			slog.Warn("project cache invalidation failed after GitHub Star import")
 		}

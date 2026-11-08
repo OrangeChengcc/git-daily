@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -21,6 +22,31 @@ type currentProjectStore struct {
 type savedBoardCache struct {
 	Cache
 	board TrendingResult
+}
+
+type blockingProjectStore struct {
+	currentProjectStore
+	calls   atomic.Int32
+	started chan struct{}
+	release chan struct{}
+}
+
+func (s *blockingProjectStore) ProjectsByIDs(ctx context.Context, ids []string) ([]Project, error) {
+	s.calls.Add(1)
+	select {
+	case s.started <- struct{}{}:
+	default:
+	}
+	select {
+	case <-s.release:
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+	items := make([]Project, len(ids))
+	for i, id := range ids {
+		items[i] = Project{ID: id, Description: "current"}
+	}
+	return items, nil
 }
 
 func (c *savedBoardCache) Load(context.Context, string) (TrendingResult, error) {
@@ -106,5 +132,27 @@ func TestTrendingHydratesBoardLoadedFromCache(t *testing.T) {
 	}
 	if cache.board.Projects[0].Description != "旧的缓存简介" {
 		t.Fatal("cache snapshot was modified")
+	}
+}
+
+func TestTrendingCoalescesConcurrentHydration(t *testing.T) {
+	at := time.Now()
+	store := &blockingProjectStore{started: make(chan struct{}, 1), release: make(chan struct{})}
+	service := NewOfficialTrendingService(store, nil, nil, nil, nil, time.Hour)
+	service.boards["daily"] = TrendingResult{Period: "daily", UpdatedAt: &at, Total: 1, Projects: []TrendingProject{{Project: Project{ID: "owner/repo"}}}}
+	results := make(chan error, 2)
+	go func() { _, err := service.List(context.Background(), "daily"); results <- err }()
+	<-store.started
+	go func() { _, err := service.List(context.Background(), "daily"); results <- err }()
+	time.Sleep(20 * time.Millisecond)
+	close(store.release)
+	if err := <-results; err != nil {
+		t.Fatal(err)
+	}
+	if err := <-results; err != nil {
+		t.Fatal(err)
+	}
+	if store.calls.Load() != 1 {
+		t.Fatalf("expected one shared hydration, got %d", store.calls.Load())
 	}
 }

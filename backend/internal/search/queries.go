@@ -24,8 +24,8 @@ func (q *queries) CountCurrentSearchDocuments(ctx context.Context, arg countCurr
 	return count, err
 }
 
-const getProjectSearchDocument = `SELECT project_id, search_text, embedding::text AS embedding, content_hash, embedding_model,
-       pipeline_version, indexed_at, created_at, updated_at
+const getProjectSearchDocument = `SELECT project_id, content_hash, embedding_model,
+	       pipeline_version, embedding IS NOT NULL AS has_embedding
 FROM project_search_documents WHERE project_id = (@p1)
 `
 
@@ -36,6 +36,14 @@ func (q *queries) GetProjectSearchDocument(ctx context.Context, projectID string
 		return row, sql.ErrNoRows
 	}
 	return row, result.Error
+}
+
+func (q *queries) ListProjectSearchDocumentChecks(ctx context.Context, ids []string) ([]getProjectSearchDocumentRow, error) {
+	var rows []getProjectSearchDocumentRow
+	err := q.db.WithContext(ctx).Raw(`SELECT project_id, content_hash, embedding_model,
+ pipeline_version, embedding IS NOT NULL AS has_embedding
+ FROM project_search_documents WHERE project_id IN ?`, ids).Scan(&rows).Error
+	return rows, err
 }
 
 const getSearchSource = `SELECT p.id, COALESCE(p.github_full_name, p.id)::text AS full_name,
@@ -54,6 +62,17 @@ func (q *queries) GetSearchSource(ctx context.Context, id string) (getSearchSour
 		return row, sql.ErrNoRows
 	}
 	return row, result.Error
+}
+
+func (q *queries) ListSearchSourcesByIDs(ctx context.Context, ids []string) ([]getSearchSourceRow, error) {
+	var rows []getSearchSourceRow
+	err := q.db.WithContext(ctx).Raw(`SELECT p.id, COALESCE(p.github_full_name, p.id)::text AS full_name,
+ COALESCE(p.github_description, '')::text AS github_description, p.language, p.topics,
+ COALESCE(left(r.content, 18000), '')::text AS readme
+ FROM projects p LEFT JOIN project_readmes r ON r.project_id = p.id
+   AND NOT EXISTS (SELECT 1 FROM project_tasks t WHERE t.project_id=p.id AND t.task_type='readme' AND t.last_result='missing')
+ WHERE NOT p.disabled AND NOT p.archived AND p.id IN ?`, ids).Scan(&rows).Error
+	return rows, err
 }
 
 const listSearchDocumentVersions = `SELECT project_id, content_hash, embedding_model, pipeline_version
@@ -85,26 +104,32 @@ const searchKeywordCandidates = `WITH fulltext_hits AS MATERIALIZED (
     SELECT d.project_id, ts_rank_cd(d.search_vector, plainto_tsquery('simple', (@p1))) AS rank_score
     FROM project_search_documents d
     WHERE d.search_vector @@ plainto_tsquery('simple', (@p1))
+), unindexed AS MATERIALIZED (
+	SELECT p.id, p.github_description
+	FROM projects p LEFT JOIN project_search_documents d ON d.project_id = p.id
+	WHERE d.project_id IS NULL AND NOT p.disabled AND NOT p.archived
 ), fallback_hits AS MATERIALIZED (
     SELECT p.id AS project_id,
         ts_rank_cd(to_tsvector('simple', p.id || ' ' || COALESCE(p.github_description, '')), plainto_tsquery('simple', (@p1))) AS rank_score
-    FROM projects p LEFT JOIN project_search_documents d ON d.project_id = p.id
-    WHERE d.project_id IS NULL AND NOT p.disabled AND NOT p.archived
-      AND to_tsvector('simple', p.id || ' ' || COALESCE(p.github_description, '')) @@ plainto_tsquery('simple', (@p1))
+	    FROM unindexed p
+	    WHERE to_tsvector('simple', p.id || ' ' || COALESCE(p.github_description, '')) @@ plainto_tsquery('simple', (@p1))
 ), candidates AS (
     SELECT project_id FROM fulltext_hits
     UNION SELECT project_id FROM fallback_hits
     UNION SELECT p.id FROM projects p
     WHERE NOT p.disabled AND NOT p.archived
-      AND (strpos(lower(p.id), lower((@p1)::text)) > 0
-        OR strpos(lower(p.github_name), lower((@p1)::text)) > 0
-        OR strpos(lower(COALESCE(p.github_description, '') || ' ' || p.description || ' ' || array_to_string(p.topics, ' ')), lower((@p1)::text)) > 0)
+	      AND p.search_match_text LIKE (
+	          '%' || replace(replace(replace(lower((@p1)::text), '\', '\\'), '%', '\%'), '_', '\_') || '%'
+	      ) ESCAPE '\'
+	    UNION SELECT p.id FROM projects p
+	    WHERE NOT p.disabled AND NOT p.archived
+	      AND EXISTS (SELECT 1 FROM unnest(p.topics) AS topic WHERE strpos(lower(topic), lower((@p1)::text)) > 0)
 )
 SELECT p.id AS project_id,
     (CASE WHEN lower(p.id) = lower((@p1)::text) OR lower(p.github_name) = lower((@p1)::text) THEN 100
        WHEN starts_with(lower(p.github_name), lower((@p1)::text)) THEN 80
        WHEN strpos(lower(p.id), lower((@p1)::text)) > 0 THEN 60 ELSE 0 END
-     + CASE WHEN strpos(lower(COALESCE(p.github_description, '') || ' ' || p.description || ' ' || array_to_string(p.topics, ' ')), lower((@p1)::text)) > 0 THEN 10 ELSE 0 END
+	     + CASE WHEN strpos(lower(COALESCE(p.github_description, '') || ' ' || p.description || ' ' || array_to_string(p.topics, ' ')), lower((@p1)::text)) > 0 THEN 10 ELSE 0 END
      + COALESCE(f.rank_score, b.rank_score, 0)
     )::float8 AS keyword_score
 FROM candidates c JOIN projects p ON p.id = c.project_id
@@ -124,7 +149,7 @@ const searchVectorCandidates = `SELECT d.project_id, (1 - (d.embedding <=> (@p1)
 FROM project_search_documents d JOIN projects p ON p.id = d.project_id
 WHERE d.embedding IS NOT NULL AND d.embedding_model = (@p2)
   AND d.pipeline_version = (@p3) AND NOT p.disabled AND NOT p.archived
-  AND (1 - (d.embedding <=> (@p1)::text::public.vector)) >= 0.52
+  AND (d.embedding <=> (@p1)::text::public.vector) <= 0.48
 ORDER BY d.embedding <=> (@p1)::text::public.vector, d.project_id
 LIMIT 60
 `

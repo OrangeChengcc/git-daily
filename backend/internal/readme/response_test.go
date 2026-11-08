@@ -2,6 +2,7 @@ package readme
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 	"time"
 
@@ -16,6 +17,14 @@ func TestReadmeResponseContract(t *testing.T) {
 	projectJSON := json.RawMessage(`{"id":"owner/repo","description":"","language":"","stars":null,"topics":[],"disabled":false,"fork":false,"isTemplate":false,"archived":false,"dataAvailable":false}`)
 	result := DetailResult{Project: project, Readme: &ReadmeDetail{Content: "README", HTML: &html, SourceURL: "https://example.com/README.md", CommitSHA: "commit", ContentHash: "hash", FetchedAt: at}, ReadmeStatus: "ready"}
 	testutil.AssertJSON(t, newDetailResponse(result), map[string]any{"project": projectJSON, "readmeStatus": "ready", "readme": map[string]any{"content": "README", "html": html, "sourceUrl": "https://example.com/README.md", "commitSha": "commit", "contentHash": "hash", "fetchedAt": at}})
+	result.HTMLOnly = true
+	testutil.AssertJSON(t, newDetailResponse(result), map[string]any{"project": projectJSON, "readmeStatus": "ready", "readme": map[string]any{"html": html, "sourceUrl": "https://example.com/README.md", "commitSha": "commit", "contentHash": "hash", "fetchedAt": at}})
+	result.HTMLOnly = false
+	result.Readme.Content = ""
+	encoded, err := json.Marshal(newDetailResponse(result))
+	if err != nil || !strings.Contains(string(encoded), `"content":""`) {
+		t.Fatal("default mode must preserve empty Markdown field", string(encoded), err)
+	}
 	result.Readme, result.ReadmeStatus = nil, "missing"
 	testutil.AssertJSON(t, newDetailResponse(result), map[string]any{"project": projectJSON, "readme": nil, "readmeStatus": "missing"})
 	testutil.AssertJSON(t, newMediaResponse(MediaResult{Media: []MediaItem{}}), json.RawMessage(`{"media":[]}`))

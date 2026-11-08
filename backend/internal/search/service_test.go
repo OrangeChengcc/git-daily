@@ -4,10 +4,76 @@ import (
 	"context"
 	"errors"
 	"reflect"
+	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"gitdaily/api/internal/projects"
 )
+
+type coalescingStore struct {
+	Store
+	keywords, counts, hydrates atomic.Int32
+	started                    chan struct{}
+	release                    chan struct{}
+}
+
+func (s *coalescingStore) Keywords(ctx context.Context, _ string) ([]KeywordCandidate, error) {
+	s.keywords.Add(1)
+	select {
+	case s.started <- struct{}{}:
+	default:
+	}
+	select {
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	case <-s.release:
+		return []KeywordCandidate{{ProjectID: "owner/first", KeywordScore: 100}}, nil
+	}
+}
+func (s *coalescingStore) CountDocuments(context.Context, string, string) (int64, error) {
+	s.counts.Add(1)
+	return 0, nil
+}
+
+type coalescingReader struct{ calls atomic.Int32 }
+
+func (r *coalescingReader) ProjectsByIDs(context.Context, []string) ([]projects.Project, error) {
+	r.calls.Add(1)
+	return []projects.Project{{ID: "owner/first"}}, nil
+}
+
+func TestSearchCoalescesCompleteRequest(t *testing.T) {
+	store := &coalescingStore{started: make(chan struct{}, 8), release: make(chan struct{})}
+	reader := &coalescingReader{}
+	service := NewService(store, NewClient("", "", "fixture"), nil, reader)
+	const callers = 8
+	results := make(chan error, callers)
+	var wg sync.WaitGroup
+	wg.Go(func() { _, err := service.Search(context.Background(), "same query"); results <- err })
+	select {
+	case <-store.started:
+	case <-time.After(2 * time.Second):
+		t.Fatal("search did not start")
+	}
+	for range callers - 1 {
+		wg.Go(func() { _, err := service.Search(context.Background(), "same query"); results <- err })
+	}
+	// Give followers a scheduling turn to join the in-flight singleflight call.
+	time.Sleep(50 * time.Millisecond)
+	close(store.release)
+	wg.Wait()
+	close(results)
+	for err := range results {
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	if store.keywords.Load() != 1 || store.counts.Load() != 1 || reader.calls.Load() != 1 {
+		t.Fatalf("same query was not coalesced: keywords=%d counts=%d hydrate=%d", store.keywords.Load(), store.counts.Load(), reader.calls.Load())
+	}
+}
 
 type keywordStore struct{ Store }
 

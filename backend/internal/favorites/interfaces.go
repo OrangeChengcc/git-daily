@@ -19,6 +19,8 @@ type ProjectReader interface {
 }
 
 type SyncStore interface {
+	Add(context.Context, string, string) error
+	Remove(context.Context, string, string) error
 	GitHubPath(context.Context, string) (string, error)
 	AddSynced(context.Context, string, string, time.Time) error
 	RemoveMissing(context.Context, string, time.Time) error
@@ -26,10 +28,17 @@ type SyncStore interface {
 	InsertProject(context.Context, github.Repository) error
 }
 
+// BatchSyncStore is an optional fast path for full Star reconciliation. The
+// legacy SyncStore methods remain available for small or external stores.
+type BatchSyncStore interface {
+	SyncStore
+	FindProjects(context.Context, []github.StarredRepository) ([]ResolvedProject, error)
+	AddSyncedBatch(context.Context, string, []SyncedFavorite) error
+}
+
 type StarOperations interface {
 	Add(context.Context, string, string) error
 	Remove(context.Context, string, string) error
-	Lock() func()
 	List(context.Context, string) ([]github.StarredRepository, error)
 	UserIDs(context.Context) ([]string, error)
 }

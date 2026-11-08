@@ -5,6 +5,8 @@ import (
 	"gitdaily/api/internal/github"
 	"log/slog"
 	"time"
+
+	"golang.org/x/sync/singleflight"
 )
 
 type Service struct {
@@ -16,6 +18,7 @@ type Service struct {
 	checkInterval   time.Duration
 	requestInterval time.Duration
 	now             func() time.Time
+	reads           singleflight.Group
 }
 
 func NewService(store Store, client GitHubClient, cache ProjectCache) *Service {
@@ -23,6 +26,24 @@ func NewService(store Store, client GitHubClient, cache ProjectCache) *Service {
 }
 
 func (s *Service) List(ctx context.Context) (ListResult, error) {
+	call := s.reads.DoChan("all", func() (any, error) {
+		// A cancelled client must not cancel another client sharing the read.
+		readCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 4*time.Second)
+		defer cancel()
+		return s.readThrough(readCtx)
+	})
+	select {
+	case <-ctx.Done():
+		return ListResult{}, ctx.Err()
+	case result := <-call:
+		if result.Err != nil {
+			return ListResult{}, result.Err
+		}
+		return result.Val.(ListResult), nil
+	}
+}
+
+func (s *Service) readThrough(ctx context.Context) (ListResult, error) {
 	revision := ""
 	if s.cache != nil {
 		result, version, err := s.cache.Get(ctx)

@@ -10,7 +10,7 @@ export const getProjectDetail = cache(async (owner: string, repo: string): Promi
   if (!isRepositoryPath(owner, repo)) return null;
   let data: components["schemas"]["ProjectDetailResponse"];
   try {
-    data = await apiGet(`/api/v1/projects/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}`) as typeof data;
+    data = await apiGet(`/api/v1/projects/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}?readme=html`) as typeof data;
   } catch (error) {
     if (error instanceof ApiError && error.status === 404) return null;
     throw error;
@@ -24,7 +24,7 @@ export const getProjectDetail = cache(async (owner: string, repo: string): Promi
     description: project.description || project.githubDescription || "这个项目暂未提供介绍。",
     topics: project.topics,
     readmeStatus: data.readmeStatus,
-    // Keep Markdown on the server; the client only needs the pre-rendered HTML.
+    // Request only the pre-rendered HTML used by the detail page.
     readme: data.readme ? {
       html: data.readme.html, sourceUrl: data.readme.sourceUrl, commitSha: data.readme.commitSha,
       contentHash: data.readme.contentHash, fetchedAt: data.readme.fetchedAt,

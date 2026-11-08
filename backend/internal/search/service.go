@@ -18,6 +18,7 @@ type Service struct {
 	cache        QueryCache
 	slots        chan struct{}
 	queryVectors singleflight.Group
+	searches     singleflight.Group
 }
 
 func NewService(store Store, embed Embedder, cache QueryCache, projectReader ProjectReader) *Service {
@@ -114,6 +115,23 @@ func fuse(keywords []KeywordCandidate, vectors []VectorCandidate) []ranked {
 }
 
 func (s *Service) Search(ctx context.Context, query string) (SearchResult, error) {
+	call := s.searches.DoChan(query, func() (any, error) {
+		sharedCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+		defer cancel()
+		return s.searchOnce(sharedCtx, query)
+	})
+	select {
+	case <-ctx.Done():
+		return SearchResult{}, ctx.Err()
+	case result := <-call:
+		if result.Err != nil {
+			return SearchResult{}, result.Err
+		}
+		return result.Val.(SearchResult), nil
+	}
+}
+
+func (s *Service) searchOnce(ctx context.Context, query string) (SearchResult, error) {
 	result := SearchResult{Query: query, Projects: []Hit{}, Mode: "keyword", Degraded: true}
 	keywords, err := s.store.Keywords(ctx, query)
 	if err != nil {

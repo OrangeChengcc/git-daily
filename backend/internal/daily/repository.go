@@ -52,7 +52,8 @@ func (r *Repository) ReadDaily(ctx context.Context, date string) (DailyResult, e
 func (r *Repository) PublishDaily(ctx context.Context, date string, choose func([]DailyCandidate) []string) (DailyGenerationResult, error) {
 	result := DailyGenerationResult{Date: date}
 	err := r.database.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := tx.Exec("SELECT pg_advisory_xact_lock(hashtext(current_schema()), 714203505)").Error; err != nil {
+		// Keep publication independent from README rendering's session lock (714203505).
+		if err := tx.Exec("SELECT pg_advisory_xact_lock(hashtext(current_schema()), 714203507)").Error; err != nil {
 			return err
 		}
 		var existing int64

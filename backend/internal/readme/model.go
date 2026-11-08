@@ -43,6 +43,11 @@ type DetailResult struct {
 	Project      projects.Project
 	Readme       *ReadmeDetail
 	ReadmeStatus string
+	HTMLOnly     bool
+}
+
+type DetailOptions struct {
+	HTMLOnly bool
 }
 
 type MediaResult struct {

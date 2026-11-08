@@ -24,7 +24,7 @@
 
 会话失效返回 401/login_required；认证依赖故障返回 503/auth_unavailable；来源拒绝返回 403/origin_rejected；GitHub 授权缺失或撤销返回 409/github_reauthorization_required，权限拒绝返回 409/github_permission_required。GitHub 限流返回 429/github_rate_limited 和向上取整的 Retry-After，其余上游故障为 503/github_unavailable。消息均受控，不返回 Token 或 GitHub 原始响应。
 
-成功 Star 后推进 Redis `gitdaily:site:v1:repository:revision` 并更新本实例原子版本，不删除历史快照。其他实例下一次读取会检查版本；旧请求写回旧版本也不能使其重新变新。Redis 故障时本实例仍会刷新，其他实例最多沿用原 10 分钟新鲜度；缓存失效失败不将真实 Star 成功改成失败。刷新失败保留旧数量，不直接将数量加一。GitHub 的公开计数可能存在传播延迟，后续仍按正常周期刷新。
+成功 Star 后推进 Redis `gitdaily:site:v1:repository:revision` 并更新本实例原子版本，不删除历史快照。其他实例下一次读取会检查版本；Redis 版本查询不持有状态锁，慢查询不会让其他读者逐个排队。刷新由单个请求执行，缓存和 GitHub I/O 均在状态锁外；刷新等待可随请求取消，刷新请求取消不触发故障冷却；旧请求写回旧版本也不能使其重新变新。Redis 故障时本实例仍会刷新，其他实例最多沿用原 10 分钟新鲜度；缓存失效失败不将真实 Star 成功改成失败。刷新失败保留旧数量，不直接将数量加一。GitHub 的公开计数可能存在传播延迟，后续仍按正常周期刷新。
 
 用户 Token 继续由 auth.TokenStore 加密存储，stars.Service 负责有效期、刷新及权限检查。只在 GitHub 明确拒绝访问令牌时撤销本地 Token；网络、限流与权限不足均不撤销。过期的 Refresh Token 或 GitHub 明确返回无效刷新授权会提示重新连接。全量 Star 收藏同步仍按既有规则运行，后续可能将 GitDaily 同步进用户收藏。
 

@@ -51,7 +51,7 @@ Go 使用 Goldmark GFM 生成 HTML，通过 Bluemonday 清理脚本、事件、i
 
 ## API 与运维
 
-`GET /api/v1/projects/{owner}/{repo}` 返回项目、可空的 `readme` 和 `readmeStatus`；未知项目 404，数据库故障 503。详情页直接读取保存的 HTML，不等待 GitHub 或实时解析 Markdown。确认没有 README 时展示“该项目暂无 README”；等待首次同步与获取失败分别展示对应提示。
+`GET /api/v1/projects/{owner}/{repo}` 返回项目、可空的 `readme` 和 `readmeStatus`；未知项目 404，数据库故障 503。默认请求保留原始 `content`，包括空正文；`?readme=html` 在 SQL 中跳过原文并从响应中省略 `content`，HTML 尚未回填时仍返回 `html: null`。详情页使用此模式直接读取保存的 HTML，不等待 GitHub 或实时解析 Markdown。确认没有 README 时展示“该项目暂无 README”；等待首次同步与获取失败分别展示对应提示。
 
 ```sh
 make db-migrate          # 先升级数据库，再启动新后端

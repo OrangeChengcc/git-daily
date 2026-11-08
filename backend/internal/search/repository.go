@@ -92,25 +92,39 @@ func (r *Repository) Claim(ctx context.Context, model, pipeline string, size int
 		return nil, err
 	}
 	jobs := make([]IndexJob, 0, len(claims))
+	ids := make([]string, len(claims))
+	for i, c := range claims {
+		ids[i] = c.ProjectID
+	}
+	sources, err := r.queries.ListSearchSourcesByIDs(ctx, ids)
+	if err != nil {
+		return nil, projecttasks.ReleaseAfterError(ctx, r, claims, err)
+	}
+	bySource := make(map[string]getSearchSourceRow, len(sources))
+	for _, src := range sources {
+		bySource[src.ID] = src
+	}
+	documents, err := r.queries.ListProjectSearchDocumentChecks(ctx, ids)
+	if err != nil {
+		return nil, projecttasks.ReleaseAfterError(ctx, r, claims, err)
+	}
+	byDocument := make(map[string]getProjectSearchDocumentRow, len(documents))
+	for _, doc := range documents {
+		byDocument[doc.ProjectID] = doc
+	}
 	for _, c := range claims {
-		src, err := r.queries.GetSearchSource(ctx, c.ProjectID)
-		if err == sql.ErrNoRows {
+		src, exists := bySource[c.ProjectID]
+		if !exists {
 			if err := projecttasks.NewRepository(r.database).Complete(ctx, c, projecttasks.Completion{Status: "skipped", Result: "excluded"}); err != nil {
 				return nil, projecttasks.ReleaseAfterError(ctx, r, claims, err)
 			}
 			continue
 		}
-		if err != nil {
-			return nil, projecttasks.ReleaseAfterError(ctx, r, claims, err)
-		}
 		text, hash := document(sourceFromRow(listSearchSourcesRow(src)))
 		// Content can change and revert between scanning and execution. Avoid paying for
 		// a vector that already matches the canonical document.
-		doc, docErr := r.queries.GetProjectSearchDocument(ctx, c.ProjectID)
-		if docErr != nil && docErr != sql.ErrNoRows {
-			return nil, projecttasks.ReleaseAfterError(ctx, r, claims, docErr)
-		}
-		if docErr == nil && doc.ContentHash == hash && doc.EmbeddingModel.String == model && doc.PipelineVersion == pipeline && doc.Embedding != "" {
+		doc, hasDoc := byDocument[c.ProjectID]
+		if hasDoc && doc.ContentHash == hash && doc.EmbeddingModel.String == model && doc.PipelineVersion == pipeline && doc.HasEmbedding {
 			if err := projecttasks.NewRepository(r.database).Complete(ctx, c, projecttasks.Completion{Result: "unchanged"}); err != nil {
 				return nil, projecttasks.ReleaseAfterError(ctx, r, claims, err)
 			}

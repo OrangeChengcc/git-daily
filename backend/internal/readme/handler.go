@@ -16,7 +16,12 @@ func NewHandler(service *Service) *Handler { return &Handler{service: service} }
 func (h *Handler) Detail(c *gin.Context) {
 	w, r := c.Writer, c.Request
 	request := parseProjectRequest(c)
-	detail, err := h.service.Detail(r.Context(), request.projectID())
+	format := c.Query("readme")
+	if format != "" && format != "full" && format != "html" {
+		respond(w, http.StatusBadRequest, ErrorResponse{Error: "无效的 README 格式"})
+		return
+	}
+	detail, err := h.service.Detail(r.Context(), request.projectID(), DetailOptions{HTMLOnly: format == "html"})
 	switch {
 	case errors.Is(err, ErrInvalidProjectID):
 		respond(w, http.StatusBadRequest, ErrorResponse{Error: "无效的项目编号"})
@@ -65,7 +70,7 @@ func parseProjectRequest(c *gin.Context) ProjectRequest {
 func (r ProjectRequest) projectID() string { return r.Owner + "/" + r.Repository }
 
 type ReadmeResponse struct {
-	Content     string    `json:"content"`
+	Content     *string   `json:"content,omitempty"`
 	HTML        *string   `json:"html"`
 	SourceURL   string    `json:"sourceUrl"`
 	CommitSHA   string    `json:"commitSha,omitempty"`
@@ -95,7 +100,11 @@ type MediaResponse struct {
 func newDetailResponse(result DetailResult) DetailResponse {
 	response := DetailResponse{Project: projects.NewProjectResponse(result.Project), ReadmeStatus: result.ReadmeStatus}
 	if result.Readme != nil {
-		readme := ReadmeResponse(*result.Readme)
+		value := result.Readme
+		readme := ReadmeResponse{HTML: value.HTML, SourceURL: value.SourceURL, CommitSHA: value.CommitSHA, ContentHash: value.ContentHash, FetchedAt: value.FetchedAt}
+		if !result.HTMLOnly {
+			readme.Content = &value.Content
+		}
 		response.Readme = &readme
 	}
 	return response

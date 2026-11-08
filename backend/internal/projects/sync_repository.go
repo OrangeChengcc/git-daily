@@ -8,6 +8,7 @@ import (
 
 	"gitdaily/api/internal/github"
 	"gitdaily/api/internal/projecttasks"
+	"github.com/jackc/pgx/v5/pgtype"
 )
 
 func (r *Repository) Release(ctx context.Context, claims []projecttasks.Claim) error {
@@ -20,10 +21,18 @@ func (r *Repository) ListSyncCandidates(ctx context.Context, due time.Time, size
 		return nil, err
 	}
 	items := make([]SyncCandidate, 0, len(claims))
+	var rows []syncProjectRow
+	if err := r.database.WithContext(ctx).Table("projects").Select("id", "github_id", "github_full_name").Where("id IN ?", claimIDs(claims)).Find(&rows).Error; err != nil {
+		return nil, projecttasks.ReleaseAfterError(ctx, r, claims, err)
+	}
+	byID := make(map[string]syncProjectRow, len(rows))
+	for _, row := range rows {
+		byID[row.ID] = row
+	}
 	for _, c := range claims {
-		var row projectRow
-		if err := r.database.WithContext(ctx).Where("id=?", c.ProjectID).Take(&row).Error; err != nil {
-			return nil, projecttasks.ReleaseAfterError(ctx, r, claims, err)
+		row, ok := byID[c.ProjectID]
+		if !ok {
+			return nil, projecttasks.ReleaseAfterError(ctx, r, claims, sql.ErrNoRows)
 		}
 		path := c.ProjectID
 		if row.GithubFullName.Valid && row.GithubFullName.String != "" {
@@ -32,6 +41,20 @@ func (r *Repository) ListSyncCandidates(ctx context.Context, due time.Time, size
 		items = append(items, SyncCandidate{Claim: c, ID: c.ProjectID, GitHubID: row.GithubID.Int64, Repository: path, FailureCount: c.FailureCount})
 	}
 	return items, nil
+}
+
+type syncProjectRow struct {
+	ID             string
+	GithubID       pgtype.Int8
+	GithubFullName pgtype.Text
+}
+
+func claimIDs(claims []projecttasks.Claim) []string {
+	ids := make([]string, len(claims))
+	for i, c := range claims {
+		ids[i] = c.ProjectID
+	}
+	return ids
 }
 
 func (r *Repository) SaveClaimed(ctx context.Context, c SyncCandidate, repo github.Repository, checked, next time.Time) (bool, error) {

@@ -56,6 +56,12 @@ type projectReadmeSyncStateRow struct {
 type getProjectReadmeDetailParams struct {
 	RendererVersion string
 	ProjectID       string
+	ExcludeContent  bool
+}
+
+type readmeSyncProjectRow struct {
+	ID         string `gorm:"column:id"`
+	Repository string `gorm:"column:repository"`
 }
 
 type getProjectReadmeDetailRow struct {

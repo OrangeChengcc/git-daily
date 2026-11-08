@@ -6,6 +6,8 @@ import (
 	"gitdaily/api/internal/github"
 	"sync"
 	"time"
+
+	"golang.org/x/sync/singleflight"
 )
 
 type OfficialTrendingService struct {
@@ -19,6 +21,7 @@ type OfficialTrendingService struct {
 	mutex        sync.RWMutex
 	boards       map[string]TrendingResult
 	failed       map[string]bool
+	reads        singleflight.Group
 }
 
 func validPeriod(period string) bool {
@@ -33,6 +36,24 @@ func (s *OfficialTrendingService) List(ctx context.Context, period string) (Tren
 	if !validPeriod(period) {
 		return TrendingResult{}, fmt.Errorf("invalid trending period")
 	}
+	call := s.reads.DoChan(period, func() (any, error) {
+		// A cancelled client must not cancel another client sharing the hydrate.
+		readCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 4*time.Second)
+		defer cancel()
+		return s.listOnce(readCtx, period)
+	})
+	select {
+	case <-ctx.Done():
+		return TrendingResult{}, ctx.Err()
+	case result := <-call:
+		if result.Err != nil {
+			return TrendingResult{}, result.Err
+		}
+		return result.Val.(TrendingResult), nil
+	}
+}
+
+func (s *OfficialTrendingService) listOnce(ctx context.Context, period string) (TrendingResult, error) {
 	s.mutex.RLock()
 	result, found := s.boards[period]
 	failed := s.failed[period]

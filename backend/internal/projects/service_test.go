@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -22,6 +23,27 @@ type fakeStore struct {
 	locked     bool
 	saves      int
 	failures   int
+}
+
+type blockingListStore struct {
+	fakeStore
+	calls   atomic.Int32
+	started chan struct{}
+	release chan struct{}
+}
+
+func (s *blockingListStore) ListProjects(ctx context.Context) ([]ProjectRecord, error) {
+	s.calls.Add(1)
+	select {
+	case s.started <- struct{}{}:
+	default:
+	}
+	select {
+	case <-s.release:
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+	return []ProjectRecord{{Project: Project{ID: "shared/repo"}}}, nil
 }
 
 func (s *fakeStore) ListProjects(context.Context) ([]ProjectRecord, error) {
@@ -188,6 +210,26 @@ func TestCacheHitDoesNotReadDatabase(t *testing.T) {
 	result, err := NewService(store, nil, cache).List(context.Background())
 	if err != nil || result.Projects[0].ID != "cached/repo" {
 		t.Fatal("expected cached response")
+	}
+}
+
+func TestListCoalescesConcurrentCacheMisses(t *testing.T) {
+	store := &blockingListStore{started: make(chan struct{}, 1), release: make(chan struct{})}
+	service := NewService(store, nil, nil)
+	results := make(chan error, 2)
+	go func() { _, err := service.List(context.Background()); results <- err }()
+	<-store.started
+	go func() { _, err := service.List(context.Background()); results <- err }()
+	time.Sleep(20 * time.Millisecond)
+	close(store.release)
+	if err := <-results; err != nil {
+		t.Fatal(err)
+	}
+	if err := <-results; err != nil {
+		t.Fatal(err)
+	}
+	if store.calls.Load() != 1 {
+		t.Fatalf("expected one shared database read, got %d", store.calls.Load())
 	}
 }
 

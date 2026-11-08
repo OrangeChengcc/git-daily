@@ -4,6 +4,7 @@ import (
 	"testing"
 	"time"
 
+	"gitdaily/api/internal/github"
 	"gitdaily/api/internal/projects"
 	"gitdaily/api/internal/testutil"
 )
@@ -33,5 +34,32 @@ func TestFavoriteProjectsCatalogIntegration(t *testing.T) {
 	result, err := service.ListProjects(ctx, alice)
 	if err != nil || len(result.Projects) != 2 || result.Projects[0].ID != "saved/newer" || result.Projects[1].ID != "saved/older" || result.Projects[0].Description != "收藏资料" {
 		t.Fatal("favorite project scope, order or catalog hydration failed", result, err)
+	}
+}
+
+func TestBatchFavoriteSyncRepository(t *testing.T) {
+	ctx, db := testutil.Database(t)
+	userID := "00000000-0000-4000-8000-000000000003"
+	if err := db.Exec(`INSERT INTO users(id,github_id,github_login,registration_number) VALUES (?,3,'batch',3)`, userID).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Exec(`INSERT INTO projects(id,github_id,github_full_name) VALUES ('batch/one',101,'batch/one'), ('batch/two',102,'batch/two')`).Error; err != nil {
+		t.Fatal(err)
+	}
+	repo := NewRepository(db)
+	items := []github.StarredRepository{
+		{Repository: github.Repository{ID: 101, FullName: "batch/one"}, StarredAt: time.Now().Add(-time.Hour)},
+		{Repository: github.Repository{ID: 102, FullName: "batch/two"}, StarredAt: time.Now()},
+	}
+	resolved, err := repo.FindProjects(ctx, items)
+	if err != nil || len(resolved) != 2 {
+		t.Fatal("batch project resolution failed", resolved, err)
+	}
+	if err := repo.AddSyncedBatch(ctx, userID, []SyncedFavorite{{ProjectID: "batch/one", StarredAt: items[0].StarredAt}, {ProjectID: "batch/two", StarredAt: items[1].StarredAt}}); err != nil {
+		t.Fatal("batch favorite upsert failed", err)
+	}
+	var count int64
+	if err := db.Table("user_favorites").Where("user_id = ?", userID).Count(&count).Error; err != nil || count != 2 {
+		t.Fatal("batch favorite rows missing", count, err)
 	}
 }

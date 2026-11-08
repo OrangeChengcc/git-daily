@@ -90,6 +90,51 @@ func (r *Repository) FindProject(ctx context.Context, githubID int64, path strin
 	return id, err
 }
 
+func (r *Repository) FindProjects(ctx context.Context, items []github.StarredRepository) ([]ResolvedProject, error) {
+	if len(items) == 0 {
+		return []ResolvedProject{}, nil
+	}
+	githubIDs := make([]int64, 0, len(items))
+	paths := make([]string, 0, len(items))
+	for _, item := range items {
+		githubIDs = append(githubIDs, item.Repository.ID)
+		paths = append(paths, item.Repository.FullName)
+	}
+	rows, err := r.queries.FindFavoriteProjectMatches(ctx, githubIDs, paths)
+	if err != nil {
+		return nil, err
+	}
+	resolved := make([]ResolvedProject, 0, len(rows))
+	for _, row := range rows {
+		resolved = append(resolved, ResolvedProject{GitHubID: row.GithubID.Int64, RepositoryPath: row.Repository, ProjectID: row.ID})
+	}
+	return resolved, nil
+}
+
+func (r *Repository) AddSyncedBatch(ctx context.Context, userID string, items []SyncedFavorite) error {
+	if len(items) == 0 {
+		return nil
+	}
+	id, err := uuid(userID)
+	if err != nil {
+		return err
+	}
+	now := time.Now().UTC()
+	rows := make([]userFavoriteRow, len(items))
+	for i, item := range items {
+		starredAt := pgtype.Timestamptz{Time: item.StarredAt, Valid: !item.StarredAt.IsZero()}
+		createdAt := starredAt
+		if !createdAt.Valid {
+			createdAt = pgtype.Timestamptz{Time: now, Valid: true}
+		}
+		rows[i] = userFavoriteRow{
+			UserID: id, ProjectID: item.ProjectID, CreatedAt: createdAt,
+			GithubStarredAt: starredAt, LastGithubSeenAt: pgtype.Timestamptz{Time: now, Valid: true},
+		}
+	}
+	return r.queries.AddUserFavoritesWithStarredAt(ctx, rows)
+}
+
 func (r *Repository) GitHubPath(ctx context.Context, projectID string) (string, error) {
 	return r.queries.GitHubPathForProject(ctx, projectID)
 }

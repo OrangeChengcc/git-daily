@@ -16,6 +16,7 @@ import (
 // RenderReadmes backfills existing snapshots and rebuilds outdated renderer
 // versions without GitHub calls.
 func (s *Service) RenderReadmes(ctx context.Context) error {
+	// Rendering and daily publication use separate advisory lock IDs.
 	release, acquired, err := s.store.TryLock(ctx, 714203505)
 	if err != nil || !acquired {
 		return err

@@ -176,11 +176,41 @@ func Run(ctx context.Context, cfg config.Config, mode Mode) error {
 	repositoryStar := site.NewStarHandler(login, site.NewStarService(starService, siteRepository), cfg.AppBaseURL)
 	favoriteSync := favorites.NewSyncService(favoriteRepository, starService, repository, projectCache)
 	favoriteHandler := favorites.NewHandler(favorites.NewService(favoriteRepository, favoriteSync, repository), login, cfg.AppBaseURL)
+	// Keep scheduler traffic out of the HTTP pool. Background jobs can hold a
+	// session lock while waiting on GitHub; an independent pool prevents that
+	// wait from consuming connections needed by request handlers.
+	workerPool, err := postgres.OpenWithMaxOpenConns(ctx, cfg.DatabaseURL, 6)
+	if err != nil {
+		return err
+	}
+	defer postgres.Close(workerPool)
+	var workerTokenRepository auth.TokenStore
+	if cfg.GitHubOAuthClientID != "" {
+		workerTokenRepository, err = auth.NewTokenRepository(workerPool, cfg.GitHubTokenEncryptionKey)
+		if err != nil {
+			return err
+		}
+	}
+	workerStars := stars.NewService(workerTokenRepository, oauth, starClient)
+	workerCatalog := projects.NewRepository(workerPool)
+	workerCatalog.ConfigureCheckInterval(cfg.ProjectCheckInterval)
+	workerMetadata := projects.NewService(workerCatalog, client, projectCache)
+	workerMetadata.Configure(cfg.ProjectBatchSize, cfg.ProjectCheckInterval)
+	workerDescription := description.NewService(description.NewRepository(workerPool), descriptionGenerator, projectCache)
+	workerDescription.Configure(cfg.DescriptionBatchSize)
+	workerTop100 := projecttop100.NewTop100Service(projecttop100.NewRepository(workerPool, workerCatalog), client, projecttop100.NewRedisStore(redis), projectCache)
+	workerSearch := search.NewService(search.NewRepository(workerPool), search.NewClient(cfg.EmbeddingAPIURL, cfg.EmbeddingAPIKey, cfg.EmbeddingModel), search.NewCache(redis), workerCatalog)
+	workerDaily := projectdaily.NewDailyService(projectdaily.NewRepository(workerPool), projectdaily.NewDailyCache(redis, cfg.DailyCacheTTL, cfg.DailyNegativeCacheTTL), cfg.DailyStartDate, cfg.DailyCount)
+	workerOfficial := projecttrending.NewOfficialTrendingService(projecttrending.NewRepository(workerPool, workerCatalog), client, webClient, trendingCache, projectCache, cfg.SyncInterval)
+	workerReadmes := readme.NewService(readme.NewRepository(workerPool), client, workerCatalog)
+	workerReadmes.Configure(cfg.ReadmeBatchSize, cfg.ReadmeCheckInterval)
+	workerFavorites := favorites.NewSyncService(favorites.NewRepository(workerPool), workerStars, workerCatalog, projectCache)
+	configureGitHubPause(client, workerMetadata, workerReadmes, workerOfficial, workerTop100)
 
 	if err := pool.WithContext(ctx).Exec("SELECT 1 FROM daily_recommendations LIMIT 0").Error; err != nil {
 		return fmt.Errorf("daily recommendation schema unavailable; run make db-migrate")
 	}
-	stopJobs := startJobs(ctx, cfg, service, official, favoriteSync, readmeService, top100, searchService, daily, descriptionService)
+	stopJobs := startJobs(ctx, cfg, workerMetadata, workerOfficial, workerFavorites, workerReadmes, workerTop100, workerSearch, workerDaily, workerDescription)
 	defer stopJobs()
 	handlers := server.Handlers{
 		Projects:       projects.NewHandler(service),

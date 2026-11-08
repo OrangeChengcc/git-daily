@@ -51,3 +51,9 @@ type removeUserFavoriteParams struct {
 	UserID    pgtype.UUID
 	ProjectID string
 }
+
+type favoriteProjectMatchRow struct {
+	ID         string      `gorm:"column:id"`
+	GithubID   pgtype.Int8 `gorm:"column:github_id;type:bigint"`
+	Repository string      `gorm:"column:repository"`
+}
