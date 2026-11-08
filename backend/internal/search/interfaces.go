@@ -36,3 +36,8 @@ type Embedder interface {
 type ProjectReader interface {
 	ProjectsByIDs(context.Context, []string) ([]projects.Project, error)
 }
+
+// EmbeddingBudget bounds paid anonymous query calls across all API instances.
+type EmbeddingBudget interface {
+	AllowEmbedding(context.Context) (bool, error)
+}

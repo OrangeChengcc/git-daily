@@ -37,7 +37,7 @@ FROM project_readmes r
 LEFT JOIN project_readme_renders rendered
     ON rendered.project_id = r.project_id AND rendered.readme_hash = r.content_hash
     AND rendered.source_url = r.source_url AND rendered.renderer_version = (@p1)
-WHERE r.project_id = (@p2)
+WHERE r.project_id = (@p2) AND EXISTS (SELECT 1 FROM projects p WHERE p.id=r.project_id AND p.visibility='public')
 AND NOT EXISTS (SELECT 1 FROM project_tasks s WHERE s.project_id = r.project_id AND s.task_type='readme' AND s.last_result = 'missing')
 `
 
@@ -69,7 +69,7 @@ func (q *queries) InsertProjectReadmeMedia(ctx context.Context, arg insertProjec
 const listCurrentProjectReadmeMedia = `SELECT m.position, m.kind, m.url, m.alt_text, m.title, m.recommended
 FROM project_readme_media m
 JOIN project_readmes r ON r.project_id = m.project_id AND r.content_hash = m.readme_hash
-WHERE m.project_id = (@p1)
+WHERE m.project_id = (@p1) AND EXISTS (SELECT 1 FROM projects p WHERE p.id=m.project_id AND p.visibility='public')
 AND NOT EXISTS (SELECT 1 FROM project_tasks s WHERE s.project_id = m.project_id AND s.task_type='readme' AND s.last_result = 'missing')
 ORDER BY m.position
 `
@@ -85,7 +85,7 @@ FROM project_readmes r
 LEFT JOIN project_readme_renders rendered
     ON rendered.project_id = r.project_id AND rendered.readme_hash = r.content_hash
     AND rendered.source_url = r.source_url AND rendered.renderer_version = (@p1)
-WHERE rendered.project_id IS NULL
+WHERE rendered.project_id IS NULL AND EXISTS (SELECT 1 FROM projects p WHERE p.id=r.project_id AND p.visibility='public')
 ORDER BY r.project_id
 `
 

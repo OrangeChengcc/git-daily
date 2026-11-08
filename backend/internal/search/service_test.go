@@ -110,3 +110,29 @@ func TestSearchHydratesBusinessProjectsThroughReader(t *testing.T) {
 		t.Fatal("project-reader failures must propagate", err)
 	}
 }
+
+type denyEmbeddingBudget struct{ err error }
+
+func (b denyEmbeddingBudget) AllowEmbedding(context.Context) (bool, error) { return false, b.err }
+func TestEmbeddingQuotaFailsClosedBeforePaidCall(t *testing.T) {
+	for _, budgetErr := range []error{nil, errors.New("redis offline")} {
+		var calls atomic.Int32
+		service := NewService(nil, &queryEmbedder{call: func(context.Context, []string) ([][]float32, error) {
+			calls.Add(1)
+			return [][]float32{testVector(0)}, nil
+		}}, nil, nil)
+		service.UseEmbeddingBudget(denyEmbeddingBudget{err: budgetErr})
+		if _, err := service.queryVector(context.Background(), "random expensive query"); err == nil || calls.Load() != 0 {
+			t.Fatal("paid call escaped budget", err, calls.Load())
+		}
+	}
+}
+func TestSearchConcurrencyRejectsBeforeDatabase(t *testing.T) {
+	service := NewService(nil, nil, nil, nil)
+	for range cap(service.searchSlots) {
+		service.searchSlots <- struct{}{}
+	}
+	if _, err := service.Search(context.Background(), "random query"); !errors.Is(err, ErrCapacity) {
+		t.Fatal("database concurrency bound failed", err)
+	}
+}

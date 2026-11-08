@@ -1,6 +1,7 @@
 package statistics
 
 import (
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"github.com/gin-gonic/gin"
@@ -10,12 +11,17 @@ import (
 )
 
 type Handler struct {
-	service *Service
-	origin  string
+	service    *Service
+	origin     string
+	signingKey []byte
 }
 
 func NewHandler(service *Service, origin string) *Handler {
-	return &Handler{service: service, origin: origin}
+	key := make([]byte, 32)
+	if _, err := rand.Read(key); err != nil {
+		panic(err)
+	}
+	return &Handler{service: service, origin: origin, signingKey: key}
 }
 
 func (h *Handler) Get(c *gin.Context) {
@@ -44,6 +50,14 @@ func (h *Handler) RecordVisit(c *gin.Context) {
 		return
 	}
 
+	if !validVisitID(request.VisitID) {
+		h.respond(w, 400, ErrorResponse{Error: "无效的访问编号"})
+		return
+	}
+	if !h.validVisitToken(r, request.VisitID, request.VisitToken) {
+		h.respond(w, 403, ErrorResponse{Error: "访问凭证无效或已过期"})
+		return
+	}
 	totals, err := h.service.RecordVisit(r.Context(), request.VisitID)
 	if errors.Is(err, ErrInvalidVisitID) {
 		h.respond(w, http.StatusBadRequest, ErrorResponse{Error: "无效的访问编号"})
@@ -67,7 +81,8 @@ func (h *Handler) respond(w http.ResponseWriter, status int, body any) {
 var errJSONRequired = errors.New("JSON request required")
 
 type RecordVisitRequest struct {
-	VisitID string `json:"visitId"`
+	VisitID    string `json:"visitId"`
+	VisitToken string `json:"visitToken"`
 }
 
 func parseRecordVisitRequest(w http.ResponseWriter, r *http.Request) (RecordVisitRequest, error) {

@@ -12,9 +12,11 @@ import (
 	"gitdaily/api/internal/description"
 	"gitdaily/api/internal/favorites"
 	"gitdaily/api/internal/github"
+	"gitdaily/api/internal/httpx"
 	"gitdaily/api/internal/platform/postgres"
 	redisplatform "gitdaily/api/internal/platform/redis"
 	"gitdaily/api/internal/projects"
+	"gitdaily/api/internal/ratelimit"
 	"gitdaily/api/internal/readme"
 	"gitdaily/api/internal/search"
 	"gitdaily/api/internal/server"
@@ -56,11 +58,15 @@ func Run(ctx context.Context, cfg config.Config, mode Mode) error {
 	if err := pool.WithContext(ctx).Exec("SELECT 1 FROM project_readme_renders LIMIT 0").Error; err != nil {
 		return fmt.Errorf("README rendering schema unavailable; run make db-migrate")
 	}
+	var visibilityTriggers int64
+	if err := pool.WithContext(ctx).Raw("SELECT count(*) FROM pg_trigger WHERE NOT tgisinternal AND ((tgrelid=to_regclass('projects') AND tgname='projects_visibility_boundary') OR (tgrelid IN (to_regclass('project_readmes'),to_regclass('project_readme_renders'),to_regclass('project_readme_media'),to_regclass('project_search_documents')) AND tgname IN ('public_readmes','public_renders','public_media','public_search')))").Scan(&visibilityTriggers).Error; err != nil || visibilityTriggers != 5 {
+		return fmt.Errorf("public visibility boundary unavailable; run make db-migrate")
+	}
 	redis := redisplatform.NewClient(cfg.RedisAddr, cfg.RedisPassword)
 	defer redis.Close()
 	pingCtx, pingCancel := context.WithTimeout(ctx, time.Second)
 	if err := redis.Ping(pingCtx).Err(); err != nil {
-		slog.Warn("Redis unavailable; project reads will use PostgreSQL")
+		slog.Warn("Redis unavailable; HTTP quotas and writes will fail closed")
 	}
 	pingCancel()
 	repository := projects.NewRepository(pool)
@@ -77,7 +83,9 @@ func Run(ctx context.Context, cfg config.Config, mode Mode) error {
 	descriptionService := description.NewService(description.NewRepository(pool), descriptionGenerator, projectCache)
 	descriptionService.Configure(cfg.DescriptionBatchSize)
 	top100Repository := projecttop100.NewRepository(pool, repository)
+	limiter := ratelimit.New(redis)
 	searchService := search.NewService(search.NewRepository(pool), search.NewClient(cfg.EmbeddingAPIURL, cfg.EmbeddingAPIKey, cfg.EmbeddingModel), search.NewCache(redis), repository)
+	searchService.UseEmbeddingBudget(limiter)
 	if mode.IndexSearch {
 		if cfg.EmbeddingAPIKey == "" {
 			return fmt.Errorf("EMBEDDING_API_KEY is required for search indexing")
@@ -142,6 +150,9 @@ func Run(ctx context.Context, cfg config.Config, mode Mode) error {
 		return fmt.Errorf("site statistics schema unavailable; run make db-migrate")
 	}
 	stats := statistics.NewHandler(statistics.NewService(statsRepository, statistics.NewRedisDeduplicator(redis), statistics.NewRedisCache(redis)), cfg.AppBaseURL)
+	if len(cfg.VisitSigningKey) > 0 {
+		stats.UseSigningKey(cfg.VisitSigningKey)
+	}
 	if cfg.GitHubOAuthClientID != "" {
 		checkCtx, checkCancel := context.WithTimeout(ctx, 5*time.Second)
 		err := pool.WithContext(checkCtx).Exec("SELECT u.id FROM users u LEFT JOIN user_github_tokens t ON t.user_id = u.id LIMIT 0").Error
@@ -230,7 +241,7 @@ func Run(ctx context.Context, cfg config.Config, mode Mode) error {
 			return err
 		}
 		return redis.Ping(ctx).Err()
-	})
+	}, httpx.PublicRateLimit(limiter, cfg.AuthTrustedProxies))
 	return serve(ctx, cfg.HTTPAddr, router)
 }
 

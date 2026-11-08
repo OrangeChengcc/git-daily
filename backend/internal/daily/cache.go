@@ -17,7 +17,7 @@ type RedisDailyCache struct {
 }
 
 func NewDailyCache(client *redis.Client, ttl, negativeTTL time.Duration) *RedisDailyCache {
-	return &RedisDailyCache{client: client, prefix: "gitdaily:daily:v1:", ttl: ttl, negativeTTL: negativeTTL}
+	return &RedisDailyCache{client: client, prefix: "gitdaily:daily:v2:", ttl: ttl, negativeTTL: negativeTTL}
 }
 
 // WithPrefix is used by isolated tests to avoid the running application cache.

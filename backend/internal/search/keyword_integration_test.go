@@ -35,15 +35,8 @@ func TestKeywordCandidatesPreserveRankingAndGeneratedTokens(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	exec(`INSERT INTO projects(id,github_name,github_description,description,stars,topics,archived,disabled) VALUES
- ('owner/browser','playwright','Browser automation','浏览器测试工具',100,ARRAY['testing'],false,false),
- ('owner/fulltext','fulltext','Different purpose','',200,ARRAY['needle'],false,false),
- ('owner/fallback','fallback','rareterm browser automation','',NULL,ARRAY[]::text[],false,false),
- ('owner/local','local',NULL,'中文独有词条',1,ARRAY[]::text[],false,false),
- ('owner/archived','archived','rareterm browser automation','',9999,ARRAY[]::text[],true,false),
- ('owner/disabled','disabled','rareterm browser automation','',9999,ARRAY[]::text[],false,true);
- INSERT INTO projects(id,github_name,description,stars)
- SELECT 'owner/rank-'||n,'tool-'||n,'common tool',n FROM generate_series(1,80)n;`)
+	exec(`INSERT INTO projects(visibility,id,github_name,github_description,description,stars,topics,archived,disabled) VALUES('public','owner/browser','playwright','Browser automation','浏览器测试工具',100,ARRAY['testing'],false,false),('public','owner/fulltext','fulltext','Different purpose','',200,ARRAY['needle'],false,false),('public','owner/fallback','fallback','rareterm browser automation','',NULL,ARRAY[]::text[],false,false),('public','owner/local','local',NULL,'中文独有词条',1,ARRAY[]::text[],false,false),('public','owner/archived','archived','rareterm browser automation','',9999,ARRAY[]::text[],true,false),('public','owner/disabled','disabled','rareterm browser automation','',9999,ARRAY[]::text[],false,true);
+ INSERT INTO projects(visibility,id,github_name,description,stars) SELECT 'public', 'owner/rank-'||n,'tool-'||n,'common tool',n FROM generate_series(1,80)n;`)
 	exec(`INSERT INTO project_search_documents(project_id,search_text,content_hash,embedding_model,pipeline_version,embedding) VALUES
  ('owner/fulltext','rareterm browser automation needle',repeat('a',64),'fixture','fixture',?::text::public.vector),
  ('owner/archived','rareterm browser automation',repeat('a',64),'fixture','fixture',NULL),

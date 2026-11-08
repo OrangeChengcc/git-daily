@@ -63,7 +63,7 @@ func TestProjectDetailPostgresIntegration(t *testing.T) {
 	if _, err := provider.UpTo(ctx, 17); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := pool.Exec(ctx, `INSERT INTO projects(id,github_full_name,github_name) VALUES('old/repo','new/renamed','renamed');
+	if _, err := pool.Exec(ctx, `INSERT INTO projects(visibility,id,github_full_name,github_name) VALUES('public','old/repo','new/renamed','renamed');
  INSERT INTO project_enrichments(project_id,description) VALUES('old/repo','curated description');`); err != nil {
 		t.Fatal(err)
 	}

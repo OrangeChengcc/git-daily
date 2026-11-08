@@ -171,6 +171,33 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+  /api/stats/visit-token:
+    get:
+      operationId: issueSiteVisitToken
+      summary: 为文档 UUID 签发 15 分钟有效的访问凭证，绑定 HttpOnly Cookie；与上报共享限流
+      parameters:
+        - name: visitId
+          in: query
+          required: true
+          schema: {type: string, format: uuid}
+      responses:
+        '200':
+          description: 设置访问 Cookie 并返回签名凭证，禁止缓存
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [visitToken]
+                properties:
+                  visitToken: {type: string}
+        '400':
+          description: 无效的访问编号
+        '403':
+          description: 请求来源无效
+        '429':
+          description: 请求过于频繁，Retry-After 为秒数
+        '503':
+          description: 限流服务暂不可用
   /api/stats/visits:
     post:
       operationId: recordSiteVisit
@@ -188,9 +215,12 @@ paths:
           application/json:
             schema:
               type: object
-              required: [visitId]
+              required: [visitId, visitToken]
               additionalProperties: false
               properties:
+                visitToken:
+                  type: string
+                  description: visit-token 接口签发的凭证，重试保持不变
                 visitId:
                   type: string
                   format: uuid
@@ -204,8 +234,10 @@ paths:
                 $ref: '#/components/schemas/SiteStatistics'
         '400':
           description: 访问编号或请求体无效
+        '429':
+          description: 请求过于频繁，Retry-After 为秒数
         '403':
-          description: 请求来源不匹配
+          description: 请求来源或签名凭证无效
         '415':
           description: 需要 application/json
         '503':
@@ -288,8 +320,10 @@ paths:
       responses:
         '204':
           description: 已退出，没有会话时也成功
+        '429':
+          description: 请求过于频繁，Retry-After 为秒数
         '403':
-          description: 请求来源不匹配
+          description: 请求来源或签名凭证无效
           content:
             application/json:
               schema:

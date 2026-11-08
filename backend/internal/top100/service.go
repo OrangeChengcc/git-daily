@@ -82,9 +82,9 @@ func (s *Top100Service) listOnce(ctx context.Context, page int) (Top100Result, e
 	for index, id := range ids {
 		project, exists := byID[id]
 		if !exists {
-			// Redis has no foreign key: retain the rank if a project was removed.
-			project = Project{ID: id}
+			// Retain rank numbers without exposing hidden repository identifiers.
 			result.Unavailable = true
+			continue
 		}
 		result.Projects = append(result.Projects, Top100Project{Project: project, Rank: start + index + 1})
 	}

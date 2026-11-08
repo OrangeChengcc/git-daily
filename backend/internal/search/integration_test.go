@@ -76,8 +76,7 @@ func TestHybridSearchPostgres(t *testing.T) {
 	if _, err := provider.Up(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := pool.Exec(ctx, `INSERT INTO projects(id,github_name,github_description,stars) VALUES
- ('microsoft/playwright','playwright','Browser automation and testing',100),('linux/linux','linux','Operating system',1000);`); err != nil {
+	if _, err := pool.Exec(ctx, `INSERT INTO projects(visibility,id,github_name,github_description,stars) VALUES('public','microsoft/playwright','playwright','Browser automation and testing',100),('public','linux/linux','linux','Operating system',1000);`); err != nil {
 		t.Fatal(err)
 	}
 	embed := &fakeEmbedder{}

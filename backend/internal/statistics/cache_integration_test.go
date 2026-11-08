@@ -30,7 +30,9 @@ func TestStatisticsCacheIntegration(t *testing.T) {
 	cache.prefix = prefix
 	service := NewService(repo, deduplicator, cache)
 	const visitID = "00000000-0000-4000-8000-000000000001"
-	t.Cleanup(func() { _ = client.Del(ctx, cache.cacheKey(), deduplicator.prefix+visitID).Err() })
+	t.Cleanup(func() {
+		_ = client.Del(ctx, cache.cacheKey(), deduplicator.prefix+visitID, deduplicator.prefix+"index").Err()
+	})
 	if _, err := service.Get(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -109,4 +111,44 @@ func (failedCacheWriteClient) Set(ctx context.Context, key string, value interfa
 	cmd := redis.NewStatusCmd(ctx)
 	cmd.SetErr(fmt.Errorf("cache write unavailable"))
 	return cmd
+}
+
+func TestVisitDeduplicationCapacityAndExpiry(t *testing.T) {
+	if os.Getenv("TEST_REDIS_ADDR") == "" {
+		t.Skip("uses an isolated prefix; set TEST_REDIS_ADDR")
+	}
+	client := redis.NewClient(&redis.Options{Addr: os.Getenv("TEST_REDIS_ADDR"), Password: os.Getenv("TEST_REDIS_PASSWORD")})
+	t.Cleanup(func() { _ = client.Close() })
+	ctx := context.Background()
+	d := NewRedisDeduplicator(client)
+	d.prefix = fmt.Sprintf("gitdaily:test:visit-cap:%d:", time.Now().UnixNano())
+	const id = "00000000-0000-4000-8000-000000000001"
+	t.Cleanup(func() { client.Del(ctx, d.prefix+"index", d.prefix+id) })
+	_, err := client.Eval(ctx, `local now=tonumber(redis.call('TIME')[1]);for i=1,50000 do redis.call('ZADD',KEYS[1],now+86400,'placeholder:'..i);end;return 1`, []string{d.prefix + "index"}).Result()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, accepted, err := d.Acquire(ctx, id); err == nil || accepted {
+		t.Fatal("dedup accepted over capacity", accepted, err)
+	}
+	client.Del(ctx, d.prefix+"index")
+	claim, accepted, err := d.Acquire(ctx, id)
+	if err != nil || !accepted {
+		t.Fatal("capacity recovery failed", err)
+	}
+	if _, accepted, err := d.Acquire(ctx, id); err != nil || accepted {
+		t.Fatal("retry not deduplicated", err)
+	}
+	if err := d.Release(ctx, VisitClaim{key: claim.key, owner: "wrong-owner"}); err != nil {
+		t.Fatal(err)
+	}
+	if client.Exists(ctx, claim.key).Val() != 1 {
+		t.Fatal("wrong owner released claim")
+	}
+	if err := d.Release(ctx, claim); err != nil {
+		t.Fatal(err)
+	}
+	if client.ZCard(ctx, d.prefix+"index").Val() != 0 || client.Exists(ctx, claim.key).Val() != 0 {
+		t.Fatal("release leaked capacity")
+	}
 }

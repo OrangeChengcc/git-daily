@@ -18,7 +18,7 @@ import (
 
 // Bump this when Markdown, sanitization or URL/anchor rules change. Old renders
 // are never served by a new renderer version and are rebuilt from saved text.
-const rendererVersion = "readme-html-v2-filtered"
+const rendererVersion = "readme-html-v3-security"
 
 func RenderHTML(content, sourceURL string) (string, error) {
 	source, err := url.Parse(sourceURL)

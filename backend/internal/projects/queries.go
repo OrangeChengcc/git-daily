@@ -36,7 +36,7 @@ func (q *queries) FindProjectForImport(ctx context.Context, arg findProjectForIm
 }
 
 const getProjectByPath = `SELECT id, github_id, github_name, github_full_name, owner_login, owner_avatar_url, github_description, language, topics, license, stars, forks, subscribers_count, open_issues, default_branch, visibility, archived, disabled, is_fork, is_template, html_url, homepage, clone_url, ssh_url, github_created_at, github_updated_at, pushed_at, synced_at, sync_attempted_at, sync_failed, description FROM projects
-WHERE lower(id) = lower((@p1)::text) OR lower(github_full_name) = lower((@p1)::text)
+WHERE visibility = 'public' AND (lower(id) = lower((@p1)::text) OR lower(github_full_name) = lower((@p1)::text))
 ORDER BY (lower(id) = lower((@p1)::text)) DESC, id
 LIMIT 1
 `
@@ -71,7 +71,7 @@ func (q *queries) InsertImportedProject(ctx context.Context, arg insertImportedP
 
 func (q *queries) ListProjects(ctx context.Context) ([]projectCatalogRow, error) {
 	var rows []projectCatalogRow
-	err := q.db.WithContext(ctx).Order("stars DESC NULLS LAST").Order("id ASC").Find(&rows).Error
+	err := q.db.WithContext(ctx).Where("visibility = 'public'").Order("stars DESC NULLS LAST").Order("id ASC").Find(&rows).Error
 	return rows, err
 }
 

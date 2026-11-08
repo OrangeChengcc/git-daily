@@ -94,6 +94,22 @@ func (s *SyncService) SyncUser(ctx context.Context, userID string) error {
 		}
 		return err
 	}
+	publicItems := make([]github.StarredRepository, 0, len(items))
+	for _, item := range items {
+		if item.Repository.Visibility == "public" {
+			publicItems = append(publicItems, item)
+		} else if s.projectRepo != nil && (item.Repository.Visibility == "private" || item.Repository.Visibility == "internal") {
+			id, err := s.store.FindProject(ctx, item.Repository.ID, item.Repository.FullName)
+			if err == nil {
+				if err := s.projectRepo.Save(ctx, id, item.Repository); err != nil {
+					return err
+				}
+			} else if !errors.Is(err, ErrProjectNotFound) {
+				return err
+			}
+		}
+	}
+	items = publicItems
 	if batchStore, ok := s.store.(BatchSyncStore); ok && s.projectRepo != nil {
 		return s.syncUserBatch(ctx, userID, items, started, batchStore)
 	}
@@ -189,6 +205,9 @@ func (s *SyncService) ensureProjectWithoutInvalidation(ctx context.Context, repo
 }
 
 func (s *SyncService) ensureProjectWithInvalidation(ctx context.Context, repo github.Repository, invalidate bool) (string, error) {
+	if repo.Visibility != "public" {
+		return "", ErrProjectNotFound
+	}
 	if s.projectRepo == nil {
 		return repo.FullName, nil
 	}

@@ -93,3 +93,5 @@ go run ./cmd/import-projects -limit 3000 -query 'is:public fork:true' \
 项目资料、README、简介和搜索使用 [统一任务框架](../../../docs/project-tasks.md)，调度入口为 `internal/projecttasks/scheduler.go`，业务依旧通过各模块单批 Service 执行。
 
 00031 合并简介存储后，项目列表/详情、搜索、榜单和每日推荐均直接读取 projects。GitHub 写入字段清单不包含 description，简介生成只更新空值。项目表不保存简介的独立时间戳，完整迁移与恢复步骤见 [简介存储](../../../docs/project-enrichments.md)。
+
+公开读取只返回 visibility=public 的项目；缓存命中也查询当前可见性，数据库故障时不会返回未经验证的旧快照。README/媒体与模型输入同样受此边界约束，迁移 00041 在可见性变更时清理衍生内容并撤销任务租约。

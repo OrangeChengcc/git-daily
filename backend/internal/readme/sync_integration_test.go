@@ -72,10 +72,10 @@ func TestReadmeScheduleMigrationIntegration(t *testing.T) {
 	if _, err := provider.UpTo(ctx, 19); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := pool.Exec(ctx, `INSERT INTO projects(id) SELECT 'old/project-'||i FROM generate_series(1,3000) i;
+	if _, err := pool.Exec(ctx, `INSERT INTO projects(visibility,id) SELECT 'public', 'old/project-'||i FROM generate_series(1,3000) i;
  INSERT INTO project_readmes(project_id,source_url,content_hash,content,content_bytes,fetched_at)
  SELECT id,'https://github.com/'||id||'/blob/main/README.md',repeat('a',64),'saved',5,now()-interval '1 day' FROM projects;
- INSERT INTO projects(id) VALUES('new/project');`); err != nil {
+ INSERT INTO projects(visibility,id) VALUES('public','new/project');`); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := provider.Up(ctx); err != nil {
@@ -92,7 +92,7 @@ func TestReadmeScheduleMigrationIntegration(t *testing.T) {
 	if err != nil || state.Status != "pending" || state.LastCheckedAt.Valid || state.NextCheckAt.Time.After(time.Now()) {
 		t.Fatal(state, err)
 	}
-	if _, err := pool.Exec(ctx, `INSERT INTO projects(id) VALUES('favorite/new'),('trending/new')`); err != nil {
+	if _, err := pool.Exec(ctx, `INSERT INTO projects(visibility,id) VALUES('public','favorite/new'),('public','trending/new')`); err != nil {
 		t.Fatal(err)
 	}
 	if err := pool.QueryRow(ctx, `SELECT count(*) FROM project_tasks WHERE task_type='readme' AND project_id IN ('favorite/new','trending/new') AND status='pending' AND next_run_at<=now()`).Scan(&count); err != nil || count != 2 {
@@ -124,7 +124,7 @@ func TestReadmeSyncHTTPIntegration(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	exec(`INSERT INTO projects(id) VALUES('a/good'),('b/missing'),('c/failure')`)
+	exec(`INSERT INTO projects(visibility,id) VALUES('public','a/good'),('public','b/missing'),('public','c/failure')`)
 	const content = "# Demo\n\n![Diagram](./diagram.png)\n\n## Sponsors\n![Sponsor](./sponsor.png)\n\n## Usage\nUseful instructions."
 	var calls atomic.Int32
 	var goodStatus, failureStatus atomic.Int32
@@ -308,7 +308,7 @@ func TestReadmeSyncLockAndInitializationIntegration(t *testing.T) {
 	if _, err := provider.Up(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := pool.Exec(ctx, `INSERT INTO projects(id) VALUES('owner/one'),('owner/two')`); err != nil {
+	if _, err := pool.Exec(ctx, `INSERT INTO projects(visibility,id) VALUES('public','owner/one'),('public','owner/two')`); err != nil {
 		t.Fatal(err)
 	}
 	store := NewRepository(testutil.GORM(t, pool))

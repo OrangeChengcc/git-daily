@@ -166,7 +166,7 @@ func TestDescriptionConfiguration(t *testing.T) {
 			t.Setenv(tc.key, tc.value)
 			cfg, err := Load()
 			if tc.valid {
-			if err != nil || cfg.DescriptionBatchSize != 30 || cfg.DescriptionPollInterval != 5*time.Minute {
+				if err != nil || cfg.DescriptionBatchSize != 30 || cfg.DescriptionPollInterval != 5*time.Minute {
 					t.Fatal("unexpected description configuration", cfg, err)
 				}
 			} else if err == nil || !strings.Contains(err.Error(), tc.key) {
@@ -201,5 +201,22 @@ func TestDailyConfiguration(t *testing.T) {
 				t.Fatal("expected daily configuration validation", tc.key, err)
 			}
 		})
+	}
+}
+
+func TestVisitSigningKeyValidation(t *testing.T) {
+	t.Setenv("APP_BASE_URL", "https://gitdaily.example")
+	t.Setenv("GITHUB_OAUTH_CALLBACK_URL", "https://gitdaily.example/api/auth/github/callback")
+	t.Setenv("GITHUB_OAUTH_CLIENT_ID", "")
+	t.Setenv("GITHUB_OAUTH_CLIENT_SECRET", "")
+	for _, value := range []string{"", "not-base64", "c2hvcnQ="} {
+		t.Setenv("VISIT_SIGNING_KEY", value)
+		if _, err := Load(); err == nil {
+			t.Fatal("HTTPS accepted missing/invalid visit signing key")
+		}
+	}
+	t.Setenv("VISIT_SIGNING_KEY", "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=")
+	if cfg, err := Load(); err != nil || len(cfg.VisitSigningKey) != 32 {
+		t.Fatal("valid signing key rejected", err)
 	}
 }

@@ -16,3 +16,5 @@
 `repository.go`、`persistence_model.go`、`queries.go` 和 `cache.go` 都属于本包：Repository 负责每日名单表、候选查询、发布事务和项目资料关联，Cache 负责每日推荐 Redis Key 与 JSON。项目资料本身仍由 `internal/projects` Catalog 提供。单次生成由 `DailyService.GenerateToday` 执行，读取接口不会触发生成。
 
 发布事务使用独立 advisory lock（714203507），与 README HTML 重渲染锁（714203505）分开，两个后台任务不会因锁编号相同而互相等待。
+
+公开读取只返回 visibility=public 的项目；缓存命中也查询当前可见性，数据库故障时不会返回未经验证的旧快照。README/媒体与模型输入同样受此边界约束，迁移 00041 在可见性变更时清理衍生内容并撤销任务租约。

@@ -51,7 +51,14 @@ func (s *Service) Media(ctx context.Context, id string) (MediaResult, error) {
 	if !projectIDPattern.MatchString(id) {
 		return MediaResult{}, ErrInvalidProjectID
 	}
-	items, err := s.store.ReadMedia(ctx, id)
+	project, err := s.projects.GetProject(ctx, id)
+	if errors.Is(err, projects.ErrNotFound) {
+		return MediaResult{}, ErrProjectNotFound
+	}
+	if err != nil {
+		return MediaResult{}, err
+	}
+	items, err := s.store.ReadMedia(ctx, project.ID)
 	return MediaResult{Media: items}, err
 }
 

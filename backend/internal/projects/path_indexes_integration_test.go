@@ -14,10 +14,8 @@ import (
 
 func TestProjectPathIndexesAndMigrationIntegration(t *testing.T) {
 	ctx, db := testutil.Database(t)
-	if err := db.Exec(`INSERT INTO projects(id,github_full_name,stars,synced_at)
- SELECT 'fixture/repo-'||n,'fixture/repo-'||n,1,now() FROM generate_series(1,3044) n;
- INSERT INTO projects(id,github_full_name,stars,synced_at) VALUES
- ('old/stable','new/renamed',1,now()),('new/renamed','other/path',1,now());
+	if err := db.Exec(`INSERT INTO projects(visibility,id,github_full_name,stars,synced_at) SELECT 'public', 'fixture/repo-'||n,'fixture/repo-'||n,1,now() FROM generate_series(1,3044) n;
+ INSERT INTO projects(visibility,id,github_full_name,stars,synced_at) VALUES('public','old/stable','new/renamed',1,now()),('public','new/renamed','other/path',1,now());
  UPDATE project_tasks SET next_run_at=now()+interval '1 day' WHERE task_type='metadata';
  ANALYZE projects; ANALYZE project_tasks;`).Error; err != nil {
 		t.Fatal(err)

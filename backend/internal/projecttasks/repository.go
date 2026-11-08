@@ -24,6 +24,7 @@ func (r *Repository) Claim(ctx context.Context, kind Kind, at time.Time, limit i
  WHERE t.task_type=? AND ((t.status <> 'processing' AND t.next_run_at <= ?)
  OR (t.status='processing' AND t.lease_until <= now()))
  AND (NOT ? OR (t.last_succeeded_at IS NULL AND t.failure_count=0))
+ AND (t.task_type = 'metadata' OR p.visibility = 'public')
  AND (t.task_type <> 'description' OR p.synced_at IS NOT NULL)
  AND (t.task_type <> 'search' OR (NOT p.archived AND NOT p.disabled))
  ORDER BY (t.last_attempted_at IS NULL AND t.failure_count=0) DESC,t.next_run_at NULLS LAST,t.project_id

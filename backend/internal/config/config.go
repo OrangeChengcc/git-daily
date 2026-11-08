@@ -15,6 +15,7 @@ import (
 )
 
 type Config struct {
+	VisitSigningKey          []byte
 	EmbeddingAPIURL          string
 	EmbeddingAPIKey          string
 	EmbeddingModel           string
@@ -101,6 +102,16 @@ func Load() (Config, error) {
 			return Config{}, fmt.Errorf("GITHUB_TOKEN_ENCRYPTION_KEY must be base64 for exactly 32 bytes")
 		}
 		cfg.GitHubTokenEncryptionKey = key
+	}
+	visitKey := strings.TrimSpace(os.Getenv("VISIT_SIGNING_KEY"))
+	if visitKey != "" {
+		key, err := base64.StdEncoding.DecodeString(visitKey)
+		if err != nil || len(key) != 32 {
+			return Config{}, fmt.Errorf("VISIT_SIGNING_KEY must be base64 for exactly 32 bytes")
+		}
+		cfg.VisitSigningKey = key
+	} else if strings.HasPrefix(cfg.AppBaseURL, "https://") {
+		return Config{}, fmt.Errorf("VISIT_SIGNING_KEY is required for HTTPS deployments")
 	}
 	var err error
 	cfg.AuthTrustedProxies, err = parseTrustedProxies(os.Getenv("AUTH_TRUSTED_PROXY_CIDRS"))

@@ -43,3 +43,5 @@ Redis 不可用时访问上报返回 503，不直接写库绕过去重。明确 
 ## 模块内的模型与查询
 
 每日统计的表映射与聚合投影统一位于 `persistence_model.go`，数据库查询在 `repository.go`，访问请求和对外总数都在 `handler.go`；业务总数由 `model.go` 定义，缓存格式在 `cache.go`。
+
+访问上报先 GET /api/stats/visit-token?visitId=UUID 获取 15 分钟签名凭证，POST 携带 visitId、visitToken 和服务端 HttpOnly Cookie。相同文档重试保持凭证和编号不变；签发与上报共享 IP/全局配额。HTTPS 部署必须设置稳定的 VISIT_SIGNING_KEY。Redis 去重容量 50000 条，满额/故障关闭写入，不影响已持久化累计统计的读取。

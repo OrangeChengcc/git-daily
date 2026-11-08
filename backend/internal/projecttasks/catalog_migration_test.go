@@ -13,7 +13,7 @@ func TestDropCatalogViewPreservesProjectAndTaskData(t *testing.T) {
 	scalar := func(q string) string { t.Helper(); var v string; must(pool.QueryRow(ctx, q).Scan(&v)); return v }
 	_, err := migrations.UpTo(ctx, 32)
 	must(err)
-	_, err = pool.Exec(ctx, `INSERT INTO projects(id,description,synced_at) VALUES('owner/catalog','保留项目简介',now())`)
+	_, err = pool.Exec(ctx, `INSERT INTO projects(visibility,id,description,synced_at) VALUES('public','owner/catalog','保留项目简介',now())`)
 	must(err)
 	content := scalar(`SELECT (to_jsonb(p) - 'search_match_text')::text FROM projects p`)
 	// input_hash is introduced by a later migration and is intentionally NULL

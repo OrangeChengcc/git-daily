@@ -2,6 +2,7 @@ package search
 
 import (
 	"encoding/json"
+	"errors"
 	"gitdaily/api/internal/projects"
 	"github.com/gin-gonic/gin"
 	"net/http"
@@ -24,6 +25,12 @@ func (h *Handler) Search(c *gin.Context) {
 		return
 	}
 	response, err := h.service.Search(r.Context(), request.Query)
+	if errors.Is(err, ErrCapacity) {
+		w.Header().Set("Retry-After", "1")
+		w.WriteHeader(http.StatusTooManyRequests)
+		_ = json.NewEncoder(w).Encode(ErrorResponse{Error: "搜索请求过于频繁"})
+		return
+	}
 	if err != nil {
 		w.WriteHeader(http.StatusServiceUnavailable)
 		_ = json.NewEncoder(w).Encode(ErrorResponse{Error: "搜索暂时不可用，请稍后重试"})

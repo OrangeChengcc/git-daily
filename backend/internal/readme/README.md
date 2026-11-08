@@ -96,3 +96,5 @@ API_BASE_URL=http://127.0.0.1:18080 ../node_modules/.bin/next start --hostname 1
 ## 模块内的模型与查询
 
 README、媒体、渲染和同步状态的私有行类型位于 `persistence_model.go`，SQL/GORM 查询位于 `queries.go`，业务实体、用例结果位于 `model.go`，HTTP 输入输出和转换位于 `handler.go`。
+
+公开读取只返回 visibility=public 的项目；缓存命中也查询当前可见性，数据库故障时不会返回未经验证的旧快照。README/媒体与模型输入同样受此边界约束，迁移 00041 在可见性变更时清理衍生内容并撤销任务租约。

@@ -80,7 +80,7 @@ func (q *queries) FindFavoriteProjectMatches(ctx context.Context, githubIDs []in
 
 const gitHubPathForProject = `SELECT COALESCE(NULLIF(github_full_name, ''), id)
 FROM projects
-WHERE id = (@p1)
+WHERE visibility='public' AND id = (@p1)
 `
 
 func (q *queries) GitHubPathForProject(ctx context.Context, projectID string) (string, error) {
@@ -98,7 +98,7 @@ func (q *queries) InsertFavoriteProject(ctx context.Context, arg insertFavoriteP
 
 func (q *queries) ListUserFavoriteProjectIDs(ctx context.Context, userID pgtype.UUID) ([]string, error) {
 	var items []string
-	err := q.db.WithContext(ctx).Model(&userFavoriteRow{}).Where("user_id = ?", userID).
+	err := q.db.WithContext(ctx).Model(&userFavoriteRow{}).Where("user_id = ? AND EXISTS (SELECT 1 FROM projects p WHERE p.id=user_favorites.project_id AND p.visibility='public')", userID).
 		Order("COALESCE(github_starred_at, created_at) DESC").Order("project_id ASC").Pluck("project_id", &items).Error
 	return items, err
 }
@@ -110,7 +110,7 @@ func (q *queries) MarkFavoriteGitHubSeen(ctx context.Context, arg markFavoriteGi
 
 func (q *queries) ProjectExists(ctx context.Context, projectID string) (bool, error) {
 	var count int64
-	err := q.db.WithContext(ctx).Table("projects").Where("id = ?", projectID).Count(&count).Error
+	err := q.db.WithContext(ctx).Table("projects").Where("visibility = 'public' AND id = ?", projectID).Count(&count).Error
 	return count > 0, err
 }
 

@@ -18,6 +18,10 @@ func NewRepository(database *gorm.DB) *Repository {
 	return &Repository{database: database, catalog: projects.NewRepository(database)}
 }
 
+func (r *Repository) PublicProjectIDs(ctx context.Context, ids []string) ([]string, error) {
+	return r.catalog.PublicProjectIDs(ctx, ids)
+}
+
 func (r *Repository) ReadDaily(ctx context.Context, date string) (DailyResult, error) {
 	var rows []dailyRecommendationRow
 	if err := r.database.WithContext(ctx).Where("recommendation_date = ?::date", date).Order("position").Find(&rows).Error; err != nil {
@@ -40,7 +44,6 @@ func (r *Repository) ReadDaily(ctx context.Context, date string) (DailyResult, e
 		record, ok := byID[row.ProjectID]
 		if !ok {
 			result.Unavailable = true
-			result.Projects = append(result.Projects, projects.Project{ID: row.ProjectID})
 			continue
 		}
 		result.Projects = append(result.Projects, record.Project)

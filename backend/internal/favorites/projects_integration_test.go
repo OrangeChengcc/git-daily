@@ -16,7 +16,7 @@ func TestFavoriteProjectsCatalogIntegration(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, id := range []string{"saved/older", "saved/newer", "other/project"} {
-		if err := db.Exec(`INSERT INTO projects(id,description) VALUES (?, '收藏资料')`, id).Error; err != nil {
+		if err := db.Exec(`INSERT INTO projects(visibility,id,description) VALUES('public',?, '收藏资料')`, id).Error; err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -43,7 +43,7 @@ func TestBatchFavoriteSyncRepository(t *testing.T) {
 	if err := db.Exec(`INSERT INTO users(id,github_id,github_login,registration_number) VALUES (?,3,'batch',3)`, userID).Error; err != nil {
 		t.Fatal(err)
 	}
-	if err := db.Exec(`INSERT INTO projects(id,github_id,github_full_name) VALUES ('batch/one',101,'batch/one'), ('batch/two',102,'batch/two')`).Error; err != nil {
+	if err := db.Exec(`INSERT INTO projects(visibility,id,github_id,github_full_name) VALUES('public','batch/one',101,'batch/one'),('public','batch/two',102,'batch/two')`).Error; err != nil {
 		t.Fatal(err)
 	}
 	repo := NewRepository(db)

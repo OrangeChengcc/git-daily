@@ -80,9 +80,8 @@ func (s *OfficialTrendingService) listOnce(ctx context.Context, period string) (
 	}
 	current, err := s.repository.ProjectsByIDs(ctx, ids)
 	if err != nil {
-		// Keep the last published board available during a catalog outage.
-		result.Unavailable = true
-		return result, nil
+		// Cached metadata cannot establish whether public access was withdrawn.
+		return TrendingResult{}, err
 	}
 	byID := make(map[string]Project, len(current))
 	for _, project := range current {
@@ -90,14 +89,16 @@ func (s *OfficialTrendingService) listOnce(ctx context.Context, period string) (
 	}
 	// The cached board's slice is shared with concurrent readers and Sync.
 	// Copy before hydrating so updated content never mutates the snapshot.
-	result.Projects = append([]TrendingProject{}, result.Projects...)
-	for i := range result.Projects {
-		if project, exists := byID[result.Projects[i].ID]; exists {
-			result.Projects[i].Project = project
+	items := make([]TrendingProject, 0, len(result.Projects))
+	for _, item := range result.Projects {
+		if project, exists := byID[item.ID]; exists {
+			item.Project = project
+			items = append(items, item)
 		} else {
 			result.Unavailable = true
 		}
 	}
+	result.Projects = items
 	return result, nil
 }
 

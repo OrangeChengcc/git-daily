@@ -48,6 +48,13 @@ func (r *Repository) Save(ctx context.Context, projectID, sourceURL, commitSHA, 
 		return err
 	}
 	defer tx.Rollback()
+	var public bool
+	if err := tx.Raw("SELECT visibility='public' FROM projects WHERE id=? FOR SHARE", projectID).Row().Scan(&public); err != nil {
+		return err
+	}
+	if !public {
+		return nil
+	}
 	queries := r.queries.WithTx(tx)
 	if err := saveSnapshot(ctx, queries, projectID, sourceURL, commitSHA, hash, content, rendered, media); err != nil {
 		return err
@@ -96,6 +103,13 @@ func (r *Repository) saveChecked(ctx context.Context, projectID, sourceURL, comm
 		return err
 	}
 	defer tx.Rollback()
+	var public bool
+	if err := tx.Raw("SELECT visibility='public' FROM projects WHERE id=? FOR SHARE", projectID).Row().Scan(&public); err != nil {
+		return err
+	}
+	if !public {
+		return nil
+	}
 	tasks := projecttasks.NewRepository(tx)
 	if claim != nil {
 		owned, err := tasks.Lock(ctx, *claim)
@@ -147,6 +161,13 @@ func (r *Repository) SaveRender(ctx context.Context, candidate RenderCandidate, 
 		return err
 	}
 	defer tx.Rollback()
+	var public bool
+	if err := tx.Raw("SELECT visibility='public' FROM projects WHERE id=? FOR SHARE", candidate.ProjectID).Row().Scan(&public); err != nil {
+		return err
+	}
+	if !public {
+		return nil
+	}
 	queries := r.queries.WithTx(tx)
 	current, err := queries.LockProjectReadme(ctx, candidate.ProjectID)
 	if errors.Is(err, sql.ErrNoRows) {

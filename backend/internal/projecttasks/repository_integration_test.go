@@ -68,7 +68,7 @@ func TestUnifiedTaskMigrationAndTriggers(t *testing.T) {
 	scalar := func(q string) string { t.Helper(); var v string; must(pool.QueryRow(ctx, q).Scan(&v)); return v }
 	_, err := migrations.UpTo(ctx, 29)
 	must(err)
-	exec(`INSERT INTO projects(id,github_name,synced_at,stars) VALUES ('owner/old','old',now(),100);
+	exec(`INSERT INTO projects(visibility,id,github_name,synced_at,stars) VALUES('public','owner/old','old',now(),100);
  UPDATE project_sync_state SET failure_count=2,next_check_at='2027-01-01' WHERE project_id='owner/old';
  UPDATE project_readme_sync_state SET status='missing',last_checked_at=now() WHERE project_id='owner/old';
  INSERT INTO project_enrichments(project_id,description) VALUES('owner/old','原有中文简介');`)
@@ -89,7 +89,7 @@ func TestUnifiedTaskMigrationAndTriggers(t *testing.T) {
 	if scalar(`SELECT count(*)::text FROM information_schema.tables WHERE table_schema=current_schema() AND table_name IN ('project_sync_state','project_readme_sync_state','project_search_index_jobs')`) != "0" {
 		t.Fatal("retired queues remain")
 	}
-	exec(`INSERT INTO projects(id,github_name) VALUES('owner/new','new')`)
+	exec(`INSERT INTO projects(visibility,id,github_name) VALUES('public','owner/new','new')`)
 	if scalar(`SELECT count(*)::text FROM project_tasks WHERE project_id='owner/new'`) != "4" {
 		t.Fatal("new project not scheduled")
 	}
@@ -140,7 +140,7 @@ func TestClaimsAreFencedAndNewRequestsSurvive(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	exec(`INSERT INTO projects(id,github_name) SELECT 'owner/repo'||i,'repo'||i FROM generate_series(1,20)i`)
+	exec(`INSERT INTO projects(visibility,id,github_name) SELECT 'public', 'owner/repo'||i,'repo'||i FROM generate_series(1,20)i`)
 	r := NewRepository(testutil.GORM(t, pool))
 	var wg sync.WaitGroup
 	var mu sync.Mutex
@@ -246,7 +246,7 @@ func TestContentChangesWaitForSearchScanAndPreserveDescriptionTasks(t *testing.T
 		}
 		return n
 	}
-	exec(`INSERT INTO projects(id,github_name,synced_at) VALUES('owner/content','content',now())`)
+	exec(`INSERT INTO projects(visibility,id,github_name,synced_at) VALUES('public','owner/content','content',now())`)
 	n := seq()
 	exec(`INSERT INTO project_readmes(project_id,source_url,content_hash,content,content_bytes,fetched_at)
  VALUES('owner/content','https://example.com/README.md',repeat('a',64),'hello',5,now())`)
@@ -293,7 +293,7 @@ func TestRemoveGitHubPauseTablesPreservesTaskState(t *testing.T) {
 	scalar := func(q string) string { t.Helper(); var v string; must(pool.QueryRow(ctx, q).Scan(&v)); return v }
 	_, err := migrations.UpTo(ctx, 31)
 	must(err)
-	exec(`INSERT INTO projects(id,description) VALUES('owner/kept','保留项目简介');
+	exec(`INSERT INTO projects(visibility,id,description) VALUES('public','owner/kept','保留项目简介');
  UPDATE project_tasks SET failure_count=2,last_error='previous failure',next_run_at='2027-01-01' WHERE project_id='owner/kept' AND task_type='readme';
  UPDATE github_api_sync_control SET paused_until=now()+interval '1 hour';
  UPDATE readme_sync_control SET paused_until=now()+interval '1 hour'`)

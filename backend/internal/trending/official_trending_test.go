@@ -112,8 +112,8 @@ func TestTrendingHydratesCurrentDescriptionsWithoutChangingSnapshot(t *testing.T
 	}
 	store.err = errors.New("catalog unavailable")
 	result, err = service.List(ctx, "daily")
-	if err != nil || !result.Unavailable || len(result.Projects) != 1 || result.Projects[0].Growth != 42 {
-		t.Fatal("catalog failure must retain the published board", result, err)
+	if err == nil || len(result.Projects) != 0 {
+		t.Fatal("catalog failure must not expose cached metadata", result, err)
 	}
 }
 

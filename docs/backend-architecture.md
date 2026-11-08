@@ -223,3 +223,5 @@ go test -race ./...
 `internal/projecttasks` 是项目任务业务模块，统一 metadata/readme/description/search 的持久状态、领取租约、退避和调度。`app/jobs.go` 配置各类型通道，四个原业务模块保留单批 Service 和结果发布 Repository。触发规则由 00030 数据库迁移维护，源写入与请求下游处于同一事务。模块不放入 platform，也不提供 HTTP DTO。详见 [项目统一任务](project-tasks.md)。
 
 资料、README、Trending、Top100 的 GitHub 限流协调由 `github.SyncPause` 业务契约承担，`app.configureGitHubPause` 向客户端和四个服务注入同一个进程内实例。Store/Repository 不再读写暂停，任务状态与跨实例互斥保持原有实现。
+
+共享安全适配器：`httpx/client_identity.go` 解析可信代理链，`httpx/rate_limit.go` 在 HTTP 用例执行前检查配额；`ratelimit/cache.go` 封装 Redis 原子共享配额并实现搜索模型预算端口。应用层只依赖相应接口，组装位于 `app/app.go`。

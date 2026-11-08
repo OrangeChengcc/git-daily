@@ -32,6 +32,17 @@ func (r *Repository) ListProjects(ctx context.Context) ([]ProjectRecord, error) 
 	return items, err
 }
 
+// Revalidate cached membership against current visibility. A cache or database
+// outage must never revive a project whose public access has been withdrawn.
+func (r *Repository) PublicProjectIDs(ctx context.Context, ids []string) ([]string, error) {
+	result := []string{}
+	if len(ids) == 0 {
+		return result, nil
+	}
+	err := r.database.WithContext(ctx).Model(&projectRow{}).Where("id IN ? AND visibility = 'public'", ids).Pluck("id", &result).Error
+	return result, err
+}
+
 func (r *Repository) MarkSyncFailed(ctx context.Context, id string) error {
 	_, err := r.RecordSyncFailure(ctx, id, time.Now(), time.Now().Add(time.Hour))
 	return err
@@ -40,6 +51,10 @@ func (r *Repository) MarkSyncFailed(ctx context.Context, id string) error {
 func (r *Repository) ConfigureCheckInterval(interval time.Duration) { r.checkInterval = interval }
 
 func (r *Repository) Save(ctx context.Context, id string, repo github.Repository) error {
+	// A private Star payload must revoke public access even when details are sparse.
+	if repo.Visibility == "private" || repo.Visibility == "internal" {
+		return r.database.WithContext(ctx).Table("projects").Where("id=?", id).Update("visibility", repo.Visibility).Error
+	}
 	// Star-list payloads can omit full-detail fields. New projects may show a
 	// preview, but stay due for their first complete metadata check.
 	if repo.SubscribersCount == nil {
@@ -192,7 +207,7 @@ func (r *Repository) GetProject(ctx context.Context, path string) (Project, erro
 // ProjectsByIDs hydrates search results using this module's private catalog model.
 func (r *Repository) ProjectsByIDs(ctx context.Context, ids []string) ([]Project, error) {
 	var rows []projectCatalogRow
-	if err := r.database.WithContext(ctx).Where("id IN ?", ids).Find(&rows).Error; err != nil {
+	if err := r.database.WithContext(ctx).Where("id IN ? AND visibility = 'public'", ids).Find(&rows).Error; err != nil {
 		return nil, err
 	}
 	items := make([]Project, 0, len(rows))
@@ -205,7 +220,7 @@ func (r *Repository) ProjectsByIDs(ctx context.Context, ids []string) ([]Project
 // ProjectRecordsByIDs hydrates projects together with synchronization health.
 func (r *Repository) ProjectRecordsByIDs(ctx context.Context, ids []string) ([]ProjectRecord, error) {
 	var rows []projectCatalogRow
-	if err := r.database.WithContext(ctx).Where("id IN ?", ids).Find(&rows).Error; err != nil {
+	if err := r.database.WithContext(ctx).Where("id IN ? AND visibility = 'public'", ids).Find(&rows).Error; err != nil {
 		return nil, err
 	}
 	records := make([]ProjectRecord, 0, len(rows))

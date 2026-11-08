@@ -148,6 +148,13 @@ func (r *Repository) Publish(ctx context.Context, job IndexJob, vector []float32
 		return err
 	}
 	defer tx.Rollback()
+	var public bool
+	if err := tx.Raw("SELECT visibility='public' FROM projects WHERE id=? FOR SHARE", job.ProjectID).Row().Scan(&public); err != nil {
+		return err
+	}
+	if !public {
+		return nil
+	}
 	tasks := projecttasks.NewRepository(tx)
 	owned, err := tasks.Lock(ctx, job.Claim)
 	if err != nil || !owned {

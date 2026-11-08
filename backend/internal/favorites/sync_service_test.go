@@ -165,8 +165,8 @@ func TestSyncIsolatesUsersAndSerializesTheirMutations(t *testing.T) {
 func TestSyncUsesBatchProjectResolutionAndFavoriteUpsert(t *testing.T) {
 	store := &batchMutationStore{resolved: []ResolvedProject{{GitHubID: 1, RepositoryPath: "owner/one", ProjectID: "owner/one"}, {GitHubID: 2, RepositoryPath: "owner/two", ProjectID: "owner/two"}}}
 	items := []github.StarredRepository{
-		{Repository: github.Repository{ID: 1, FullName: "owner/one"}, StarredAt: time.Now().Add(-time.Hour)},
-		{Repository: github.Repository{ID: 2, FullName: "owner/two"}, StarredAt: time.Now()},
+		{Repository: github.Repository{Visibility: "public", ID: 1, FullName: "owner/one"}, StarredAt: time.Now().Add(-time.Hour)},
+		{Repository: github.Repository{Visibility: "public", ID: 2, FullName: "owner/two"}, StarredAt: time.Now()},
 	}
 	upstream := operationStars{list: func(context.Context, string) ([]github.StarredRepository, error) { return items, nil }}
 	service := NewSyncService(store, upstream, noopProjectWriter{}, nil)

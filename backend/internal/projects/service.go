@@ -49,6 +49,25 @@ func (s *Service) readThrough(ctx context.Context) (ListResult, error) {
 		result, version, err := s.cache.Get(ctx)
 		revision = version
 		if err == nil {
+			ids := make([]string, len(result.Projects))
+			for i, p := range result.Projects {
+				ids[i] = p.ID
+			}
+			public, err := s.store.PublicProjectIDs(ctx, ids)
+			if err != nil {
+				return ListResult{}, err
+			}
+			allowed := make(map[string]bool, len(public))
+			for _, id := range public {
+				allowed[id] = true
+			}
+			filtered := make([]Project, 0, len(result.Projects))
+			for _, p := range result.Projects {
+				if allowed[p.ID] {
+					filtered = append(filtered, p)
+				}
+			}
+			result.Projects = filtered
 			return result, nil
 		}
 	}

@@ -53,3 +53,5 @@ Service 只依赖 Store、ProjectReader、QueryCache 和 Embedder。模型不可
 搜索性能：00036 生成列 `search_vector` 在写入文本时预计算全文检索词，GIN 索引负责全文召回；只有缺少搜索文档的项目进入回退分支，避免对已索引项目重复 `to_tsvector`。Service 用 singleflight 合并相同查询的完整检索流程，取消只影响当前等待者，共享任务最多十秒，不同查询仍受四个并行模型请求限制。索引任务按批次读取来源和版本元数据，释放租约使用单条批量 UPDATE；缓存仍仅保存查询向量 24 小时。
 
 00040 为项目 ID、名称和简介的包含匹配增加 `pg_trgm` GIN 索引，并为当前 Qwen3 v3 向量增加局部 HNSW 索引；Topics 保留小数组回退匹配。更换 Embedding 模型或流水线版本时，需要同步调整局部 HNSW 索引定义。
+
+匿名搜索由 httpx.PublicRateLimit / ratelimit 保护；Redis 共享模型日预算只在缓存未命中时收费，失败或额度耗尽降级关键词。检索并发上限 16，查询向量缓存上限 5000。所有候选与索引源必须 visibility=public。

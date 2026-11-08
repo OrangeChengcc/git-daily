@@ -43,6 +43,8 @@ func (h *Handler) Media(c *gin.Context) {
 	switch {
 	case errors.Is(err, ErrInvalidProjectID):
 		respond(w, http.StatusBadRequest, ErrorResponse{Error: "无效的项目编号"})
+	case errors.Is(err, ErrProjectNotFound):
+		respond(w, http.StatusNotFound, ErrorResponse{Error: "项目不存在"})
 	case err != nil:
 		respond(w, http.StatusServiceUnavailable, ErrorResponse{Error: "README 媒体暂时不可用"})
 	default:

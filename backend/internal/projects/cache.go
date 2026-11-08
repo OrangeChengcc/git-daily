@@ -9,7 +9,7 @@ import (
 	"github.com/redis/go-redis/v9"
 )
 
-const cachePrefix = "gitdaily:projects:v6:"
+const cachePrefix = "gitdaily:projects:v7:"
 
 type Cache struct {
 	client *redis.Client

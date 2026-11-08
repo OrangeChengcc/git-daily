@@ -35,10 +35,11 @@ type Handlers struct {
 	Search         *search.Handler
 }
 
-func NewRouter(h Handlers, ready func(context.Context) error) *gin.Engine {
+func NewRouter(h Handlers, ready func(context.Context) error, protection ...gin.HandlerFunc) *gin.Engine {
 	router := httpx.NewRouter()
 	router.Use(httpx.RequestID)
 	router.Use(httpx.Recovery())
+	router.Use(protection...)
 	router.GET("/healthz", func(c *gin.Context) {
 		w := c.Writer
 		w.Header().Set("Content-Type", "application/json")
@@ -70,6 +71,7 @@ func NewRouter(h Handlers, ready func(context.Context) error) *gin.Engine {
 	router.GET("/api/v1/projects/:owner/:repo", httpx.Timeout(5*time.Second), h.Readme.Detail)
 	router.GET("/api/v1/projects/:owner/:repo/readme-media", httpx.Timeout(5*time.Second), h.Readme.Media)
 	router.GET("/api/stats", httpx.Timeout(5*time.Second), h.Statistics.Get)
+	router.GET("/api/stats/visit-token", httpx.Timeout(5*time.Second), h.Statistics.VisitToken)
 	router.POST("/api/stats/visits", httpx.Timeout(5*time.Second), h.Statistics.RecordVisit)
 	return router
 }

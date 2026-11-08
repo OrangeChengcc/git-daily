@@ -312,7 +312,7 @@ func TestTop100HTTPReadDoesNotFetchGitHub(t *testing.T) {
 	store.boardErr = nil
 	service.now = func() time.Time { return at.Add(top100Interval) }
 	result, err := service.List(context.Background(), 1)
-	if err != nil || !result.Unavailable || len(result.Projects) != 20 {
+	if err != nil || !result.Unavailable || len(result.Projects) != 0 {
 		t.Fatal("overdue board must remain readable", result, err)
 	}
 	store.boardErr = errors.New("database unavailable")
@@ -366,7 +366,7 @@ func TestTop100RedisWriteFailurePreservesBoard(t *testing.T) {
 	}
 }
 
-func TestTop100PageUsesOnlyRankedIDsAndKeepsMissingMembers(t *testing.T) {
+func TestTop100PageOmitsMissingOrNonpublicMembers(t *testing.T) {
 	board := boardFixture(time.Now())
 	store := &fakeTop100Store{board: board, rows: []projects.ProjectRecord{
 		{Project: Project{ID: board.ProjectIDs[21], DataAvailable: true}},
@@ -374,7 +374,7 @@ func TestTop100PageUsesOnlyRankedIDsAndKeepsMissingMembers(t *testing.T) {
 	}}
 	service := NewTop100Service(store, &fakeTop100Client{}, store, nil)
 	result, err := service.List(context.Background(), 2)
-	if err != nil || len(result.Projects) != 20 || result.Total != 100 || !result.Unavailable {
+	if err != nil || len(result.Projects) != 2 || result.Total != 100 || !result.Unavailable {
 		t.Fatal(result, err)
 	}
 	if len(store.requestedIDs) != 20 || store.requestedIDs[0] != board.ProjectIDs[20] {
@@ -385,8 +385,8 @@ func TestTop100PageUsesOnlyRankedIDsAndKeepsMissingMembers(t *testing.T) {
 			t.Fatal("must preserve Redis order and ranks", p)
 		}
 	}
-	if result.Projects[2].DataAvailable {
-		t.Fatal("missing metadata must remain explicitly unavailable")
+	if result.Projects[0].ID == "" || result.Projects[1].ID == "" {
+		t.Fatal("only currently public metadata may appear")
 	}
 	store.rowErr = errors.New("database unavailable")
 	if _, err := service.List(context.Background(), 2); err == nil {

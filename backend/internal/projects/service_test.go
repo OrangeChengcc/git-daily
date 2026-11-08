@@ -46,6 +46,10 @@ func (s *blockingListStore) ListProjects(ctx context.Context) ([]ProjectRecord, 
 	return []ProjectRecord{{Project: Project{ID: "shared/repo"}}}, nil
 }
 
+func (s *fakeStore) PublicProjectIDs(_ context.Context, ids []string) ([]string, error) {
+	return ids, s.err
+}
+
 func (s *fakeStore) ListProjects(context.Context) ([]ProjectRecord, error) {
 	items := make([]ProjectRecord, 0, len(s.rows))
 	for _, v := range s.rows {
@@ -204,12 +208,12 @@ func TestCacheOutageFallsBackToDatabase(t *testing.T) {
 	}
 }
 
-func TestCacheHitDoesNotReadDatabase(t *testing.T) {
+func TestCacheHitFailsClosedWhenVisibilityUnavailable(t *testing.T) {
 	store := &fakeStore{err: errors.New("database unavailable")}
 	cache := &fakeCache{result: ListResult{Projects: []Project{{ID: "cached/repo"}}}}
 	result, err := NewService(store, nil, cache).List(context.Background())
-	if err != nil || result.Projects[0].ID != "cached/repo" {
-		t.Fatal("expected cached response")
+	if err == nil || len(result.Projects) != 0 {
+		t.Fatal("visibility outage must not expose cached metadata")
 	}
 }
 
@@ -289,3 +293,19 @@ func TestLicenseLabel(t *testing.T) {
 }
 
 func (s *fakeStore) Release(context.Context, []projecttasks.Claim) error { return nil }
+
+type revokedStore struct{ fakeStore }
+
+func (*revokedStore) PublicProjectIDs(context.Context, []string) ([]string, error) {
+	return []string{"public/repo"}, nil
+}
+func TestCachedCatalogRevalidatesRevokedProjects(t *testing.T) {
+	cache := &fakeCache{result: ListResult{Projects: []Project{{ID: "public/repo"}, {ID: "private/repo"}, {ID: "unknown/repo"}}}}
+	result, err := NewService(&revokedStore{}, nil, cache).List(context.Background())
+	if err != nil || len(result.Projects) != 1 || result.Projects[0].ID != "public/repo" {
+		t.Fatal("cached nonpublic metadata escaped", result, err)
+	}
+	if len(cache.result.Projects) != 3 {
+		t.Fatal("validation mutated shared cache snapshot")
+	}
+}

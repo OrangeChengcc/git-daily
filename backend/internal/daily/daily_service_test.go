@@ -15,8 +15,16 @@ import (
 )
 
 type dailyTestStore struct {
-	read    func(context.Context, string) (DailyResult, error)
-	publish func(context.Context, string, func([]DailyCandidate) []string) (DailyGenerationResult, error)
+	publicIDs func(context.Context, []string) ([]string, error)
+	read      func(context.Context, string) (DailyResult, error)
+	publish   func(context.Context, string, func([]DailyCandidate) []string) (DailyGenerationResult, error)
+}
+
+func (s *dailyTestStore) PublicProjectIDs(ctx context.Context, ids []string) ([]string, error) {
+	if s.publicIDs != nil {
+		return s.publicIDs(ctx, ids)
+	}
+	return ids, nil
 }
 
 func (s *dailyTestStore) ReadDaily(ctx context.Context, date string) (DailyResult, error) {
@@ -227,5 +235,27 @@ func TestDailySchedulerCatchesUpAndStops(t *testing.T) {
 	}
 	if calls.Load() != 1 {
 		t.Fatal("startup after publication time must catch up today", calls.Load())
+	}
+}
+
+type savedDailyCache struct {
+	unavailableDailyCache
+	result DailyResult
+}
+
+func (c savedDailyCache) Get(context.Context, string) (DailyResult, string, error) {
+	return c.result, "1", nil
+}
+func TestCachedDailyRevalidatesVisibilityAndFailsClosed(t *testing.T) {
+	cache := savedDailyCache{result: DailyResult{Date: "2026-11-06", Projects: []Project{{ID: "public/repo"}, {ID: "private/repo"}}}}
+	store := &dailyTestStore{publicIDs: func(context.Context, []string) ([]string, error) { return []string{"public/repo"}, nil }}
+	service := dailyTestService(store, cache)
+	result, err := service.List(context.Background(), "")
+	if err != nil || len(result.Projects) != 1 || result.Projects[0].ID != "public/repo" || !result.Unavailable {
+		t.Fatal("cached revoked recommendation escaped", result, err)
+	}
+	store.publicIDs = func(context.Context, []string) ([]string, error) { return nil, errors.New("database unavailable") }
+	if result, err := service.List(context.Background(), ""); err == nil || len(result.Projects) != 0 {
+		t.Fatal("visibility outage exposed snapshot", result, err)
 	}
 }

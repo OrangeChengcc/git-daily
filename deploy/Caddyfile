@@ -3,6 +3,14 @@
 # record points to this server and ports 80/443 are reachable from the internet.
 gitdaily.example.com {
 	encode zstd gzip
+ header {
+  Strict-Transport-Security "max-age=31536000"
+  X-Content-Type-Options "nosniff"
+  X-Frame-Options "DENY"
+  Referrer-Policy "strict-origin-when-cross-origin"
+  Permissions-Policy "camera=(), microphone=(), geolocation=()"
+  -Server
+ }
 
 	# Browser API calls stay on the public origin, while Go remains private on
 	# loopback. This also keeps the OAuth callback and session cookie same-origin.

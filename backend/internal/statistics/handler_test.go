@@ -2,6 +2,7 @@ package statistics
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -54,6 +55,16 @@ func TestStatisticsHTTP(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			before := len(store.recorded)
 			r := httptest.NewRequest("POST", "/api/stats/visits", strings.NewReader(tc.body))
+			if tc.name == "valid" {
+				tokenReply := httptest.NewRecorder()
+				testutil.HTTP(h.VisitToken)(tokenReply, httptest.NewRequest("GET", "/api/stats/visit-token?visitId=c0a039b0-9454-4572-85c4-927fef5e59f5", nil))
+				var token VisitTokenResponse
+				if err := json.Unmarshal(tokenReply.Body.Bytes(), &token); err != nil {
+					t.Fatal(err)
+				}
+				r = httptest.NewRequest("POST", "/api/stats/visits", strings.NewReader(`{"visitId":"c0a039b0-9454-4572-85c4-927fef5e59f5","visitToken":"`+token.VisitToken+`"}`))
+				r.AddCookie(tokenReply.Result().Cookies()[0])
+			}
 			r.Header.Set("Origin", tc.origin)
 			r.Header.Set("Sec-Fetch-Site", tc.site)
 			r.Header.Set("Content-Type", tc.contentType)

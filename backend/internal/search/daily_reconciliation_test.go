@@ -35,9 +35,7 @@ func TestScanIndexesOnlyNewChangedOrOutdatedDocuments(t *testing.T) {
 	}
 	embed := &countingEmbedder{}
 	s := NewService(NewRepository(db), embed, nil, projects.NewRepository(db))
-	exec(`INSERT INTO projects(id,github_name,github_description,archived) VALUES
- ('owner/browser','browser','Browser automation',false),('owner/os','os','Operating system',false),
- ('owner/archived','archived','Archived browser',true)`)
+	exec(`INSERT INTO projects(visibility,id,github_name,github_description,archived) VALUES('public','owner/browser','browser','Browser automation',false),('public','owner/os','os','Operating system',false),('public','owner/archived','archived','Archived browser',true)`)
 	if scalar(`SELECT count(*)::text FROM project_tasks WHERE task_type='search' AND next_run_at IS NOT NULL`) != "0" {
 		t.Fatal("new projects queued before a scan")
 	}
@@ -58,7 +56,7 @@ func TestScanIndexesOnlyNewChangedOrOutdatedDocuments(t *testing.T) {
  UPDATE projects SET github_description='Browser testing latest' WHERE id='owner/browser';
  INSERT INTO project_readmes(project_id,source_url,content_hash,content,content_bytes,fetched_at)
  VALUES('owner/browser','https://example.com/README.md',repeat('a',64),'Browser README',14,now());
- INSERT INTO projects(id,github_name,github_description) VALUES('owner/new','new','New repository')`)
+ INSERT INTO projects(visibility,id,github_name,github_description) VALUES('public','owner/new','new','New repository')`)
 	n, err = s.ProcessBatch(ctx)
 	must(err)
 	if n != 0 || len(embed.batches) != 1 {

@@ -15,12 +15,14 @@ openssl rand -hex 32
 编辑 `deploy/.env`：
 
 - `DOMAIN`：正式域名，例如 `gitdaily.example.com`，不带协议、端口或路径。
-- `POSTGRES_PASSWORD`：填写上一步生成的十六进制密码，避免连接 URL 中特殊字符需要编码。
+- `POSTGRES_PASSWORD`：数据库引导管理员密码，只供 PostgreSQL 容器使用。
+- `PG_OWNER_PASSWORD`、`PG_API_PASSWORD`、`REDIS_PASSWORD`：分别执行 `openssl rand -hex 32` 生成不同的密码。API 只接收受限账号密码，不接收管理员或迁移账号密码。
+- `VISIT_SIGNING_KEY`：用 `openssl rand -base64 32` 生成，所有 API 实例保持一致；用于签发访问统计凭证。
 - `GITHUB_TOKEN`、OAuth Client ID/Secret、Embedding/Description 密钥：从现有 `backend/.env` 复制需要保留的值。未配置 OAuth 时公开页面仍可用；未配置模型密钥时相关任务不可用。
 - `GITHUB_TOKEN_ENCRYPTION_KEY`：**恢复已有数据库时必须保留原值**，否则已有用户的 GitHub Token 无法解密。只有全新数据库才用 `openssl rand -base64 32` 生成新密钥。
 - 如果现有 `backend/.env` 调整过任务周期等其他配置，也可将这些配置复制进 `deploy/.env`；不要复制指向本机文件或本机代理的路径。容器的 `127.0.0.1` 指向容器自身。
 
-Compose 会统一设置 `DATABASE_URL`、`REDIS_ADDR`、`APP_BASE_URL`、OAuth 回调和监听地址，不需要逐项替换。GitHub OAuth App 的 Homepage URL 填 `https://你的域名`，Authorization callback URL 填 `https://你的域名/api/auth/github/callback`。如果沿用现有 OAuth App，需要更新它的回调配置；如果创建新的 OAuth App，需要使用它的新 Client ID/Secret。
+Compose 会统一设置 `DATABASE_URL`、`REDIS_ADDR`、`APP_BASE_URL`、OAuth 回调和监听地址，不需要逐项替换。生产环境通过 Compose 的 `environment` 白名单传入配置，新增环境选项时也需要加入该白名单。GitHub OAuth App 的 Homepage URL 填 `https://你的域名`，Authorization callback URL 填 `https://你的域名/api/auth/github/callback`。如果沿用现有 OAuth App，需要更新它的回调配置；如果创建新的 OAuth App，需要使用它的新 Client ID/Secret。
 
 `.env` 不会提交到 Git，也不会进入构建上下文。不要把服务器上的实际密码填入 `.env.example`。
 
@@ -61,6 +63,10 @@ docker compose --env-file .env -f compose.production.yaml exec -T postgres \
   --no-owner --no-privileges --single-transaction --exit-on-error \
   < "$HOME/gitdaily.dump"
 
+# 恢复的表可能属于旧管理员：先移交给迁移账号并应用权限。
+docker compose --env-file .env -f compose.production.yaml exec -T postgres \
+  sh /scripts/provision-database.sh
+
 docker compose --env-file .env -f compose.production.yaml run --rm migrate
 ```
 
@@ -83,7 +89,11 @@ docker compose --env-file .env -f compose.production.yaml run --rm migrate \
 
 ## 4. 启动网站并验证
 
+迁移完成后重新应用现有对象授权，收回 API 对迁移版本表的权限（空库初始化、恢复和升级均执行）：
+
 ```bash
+docker compose --env-file .env -f compose.production.yaml exec -T postgres \
+  sh /scripts/provision-database.sh
 docker compose --env-file .env -f compose.production.yaml run --rm --no-deps caddy \
   caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
 docker compose --env-file .env -f compose.production.yaml up -d --wait
@@ -110,12 +120,20 @@ docker compose --env-file .env -f compose.production.yaml exec -T postgres \
 
 将备份移到服务器以外保存，同时妥善保存原来的加密密钥。`*.dump` 已被 Git 忽略。
 
-拉取新代码后构建，停止旧 API，应用迁移，再启动新版本；这段时间网站会短暂不可用：
+本次升级新增必填的三个服务密码和访问签名密钥。保留原有 `POSTGRES_PASSWORD` 和 GitHub 加密密钥，补齐新配置。旧数据库容器必须重建以加载权限脚本和新环境变量；它的数据卷保持原样。Redis 重建会启用新密码，API 必须一起更新。
+
+拉取新代码后构建，停止旧 API，配置受限账号并应用迁移，再启动新版本；这段时间网站会短暂不可用：
 
 ```bash
 docker compose --env-file .env -f compose.production.yaml build api web
 docker compose --env-file .env -f compose.production.yaml stop caddy web api
+docker compose --env-file .env -f compose.production.yaml up -d --wait postgres redis
+docker compose --env-file .env -f compose.production.yaml exec -T postgres \
+  sh /scripts/provision-database.sh
 docker compose --env-file .env -f compose.production.yaml run --rm migrate
+# 旧库或首次迁移后确认现有对象权限，并收回迁移版本表的 API 权限。
+docker compose --env-file .env -f compose.production.yaml exec -T postgres \
+  sh /scripts/provision-database.sh
 docker compose --env-file .env -f compose.production.yaml up -d --wait
 ```
 
@@ -127,3 +145,25 @@ docker compose --env-file .env -f compose.production.yaml down
 ```
 
 不要给 `down` 加 `-v`：它会删除生产数据卷。持久卷能跨容器重建保留数据，但服务器损坏后仍需要外部备份。Redis 使用 AOF、每秒落盘；Caddy 的 `/data` 卷保存证书和 ACME 账号。
+
+
+## 安全边界与上线验证
+
+- `gitdaily_owner` 拥有业务对象并运行迁移；`gitdaily_api` 只有表 DML、序列使用和 schema USAGE，没有超级用户、建库、建角色或 schema CREATE 权限。引导管理员仅用于扩展安装、账号配置和备份恢复。`provision-database.sh` 只能在本套独立 PostgreSQL 容器运行，不能对共享数据库服务执行，它会为固定的应用账号设置密码，并转移 public schema 中的业务表、序列、视图和函数。
+- Caddy、Web 在 edge 网络，PostgreSQL、Redis 在 internal data 网络；只有 API 跨两个网络。数据服务不发布宿主机端口。Redis ACL 限于 `gitdaily:*`，拒绝管理员和危险命令，使用 192 MB `noeviction` 上限，避免缓存逐出登录会话；内存满时相关写操作会失败关闭，需要关注错误率和容量。
+- 匿名 API 配额由 Redis 在实例间共享：普通 API 每 IP 120 次/分钟、全局 3000；搜索 20/120；访问凭证签发和上报共享 20/600（一次文档访问通常消耗两次）；收藏写入 10/120。IPv6 按 /64 合并，只信任配置中的 Caddy 地址。超限 429 携带 `Retry-After`，Redis 故障 503；健康探针不受限。固定窗口切换附近可能出现两倍瞬时突发。
+- 匿名搜索未命中向量缓存时每天 UTC 最多调用模型 1000 次，达到预算或预算服务不可用时降级关键词检索；这是调用次数上限，实际金额仍由模型供应商计价。数据库检索最多并发 16，模型最多并发 4；后台索引由受信任任务调度，不计入匿名查询预算。查询向量最多 5000 条、24 小时过期，访问去重最多 50000 条、24 小时过期。
+- 迁移 00041 会清除非公开/未知可见性的 README、媒体、渲染、搜索索引和收藏关系，并撤销内容任务租约。该清理无法用 Down 恢复，升级前必须备份。未知仓库会隐藏，等待元数据同步确认 public 后才展示。已发送到第三方模型的历史内容无法通过代码撤回；若以前导入过私有仓库，应按供应商策略处理历史数据。
+- Next.js 为 HTML 每次请求生成 CSP nonce，因此页面使用动态渲染；Caddy 添加 HSTS 等响应头。上线后检查主题、站内导航、详情、搜索、访问统计、GitHub 登录/退出，并检查浏览器 CSP 报错。
+
+```bash
+# 不输出真实密码的配置校验
+docker compose --env-file .env -f compose.production.yaml config --quiet
+# API 应是 f|f|f（没有超管/建库/建角色权限）
+docker compose --env-file .env -f compose.production.yaml exec -T postgres \
+  psql -U gitdaily -d gitdaily -Atc "SELECT rolsuper,rolcreatedb,rolcreaterole FROM pg_roles WHERE rolname='gitdaily_api'"
+# 应为 f：API 不可在 public schema 创建对象
+docker compose --env-file .env -f compose.production.yaml exec -T postgres \
+  psql -U gitdaily -d gitdaily -Atc "SELECT has_schema_privilege('gitdaily_api','public','CREATE')"
+curl -I https://你的域名/login
+```

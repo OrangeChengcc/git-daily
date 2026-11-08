@@ -197,7 +197,7 @@ func TestPostgresRedisIntegration(t *testing.T) {
 	defer upstream.Close()
 	service := NewService(store, github.NewClient(upstream.URL, ""), cache)
 	initial, err := service.List(ctx)
-	if err != nil || len(initial.Projects) != 2 || !initial.Unavailable || initial.Projects[0].Stars != nil {
+	if err != nil || len(initial.Projects) != 0 {
 		t.Fatalf("unexpected initial response: %+v, %v", initial, err)
 	}
 	if err := service.Sync(ctx); err != nil {
@@ -343,9 +343,9 @@ func TestPostgresRedisIntegration(t *testing.T) {
 		t.Fatal("license name fallback must persist", err)
 	}
 	// New rows no longer require a curated name, fallback language or position.
-	if _, err := pool.Exec(ctx, `INSERT INTO projects (id, github_name, stars) VALUES
-		('test/high', 'high', 9999),
-		('aa-test/unsynced', NULL, NULL)`); err != nil {
+	if _, err := pool.Exec(ctx, `INSERT INTO projects (id, github_name, stars,visibility) VALUES
+		('test/high', 'high', 9999,'public'),
+		('aa-test/unsynced', NULL, NULL,'public')`); err != nil {
 		t.Fatal(err)
 	}
 	ordered, err := store.queries.ListProjects(ctx)
@@ -379,11 +379,20 @@ func TestPostgresRedisIntegration(t *testing.T) {
 	for i := range expectedRows {
 		if expectedRows[i]["github_name"] == nil {
 			expectedRows[i]["github_name"] = strings.Split(expectedRows[i]["id"].(string), "/")[1]
+			// Generated text follows the derived name restored by the old schema.
+			expectedRows[i]["search_match_text"] = strings.ToLower(expectedRows[i]["id"].(string) + " " + expectedRows[i]["github_name"].(string) + "  ")
 		}
 	}
 	expectedJSON, _ := json.Marshal(expectedRows)
 	migratedJSON, _ := json.Marshal(migratedRows)
 	if string(expectedJSON) != string(migratedJSON) {
+		for i, row := range expectedRows {
+			for key, want := range row {
+				if fmt.Sprint(want) != fmt.Sprint(migratedRows[i][key]) {
+					t.Logf("%s: %s changed from %v to %v", row["id"], key, want, migratedRows[i][key])
+				}
+			}
+		}
 		t.Fatal("rollback/upgrade must preserve all retained values")
 	}
 

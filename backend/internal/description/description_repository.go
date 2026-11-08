@@ -41,7 +41,7 @@ func (r *Repository) ReconcileDescriptionInputs(ctx context.Context) error {
  COALESCE(p.topics,'{}') AS topics,COALESCE(p.description,'') AS description,
  p.synced_at,t.input_hash
  FROM projects p JOIN project_tasks t ON t.project_id=p.id AND t.task_type='description'
- ORDER BY p.id`).Scan(&rows).Error; err != nil {
+ WHERE p.visibility='public' ORDER BY p.id`).Scan(&rows).Error; err != nil {
 		return err
 	}
 	tasks := projecttasks.NewRepository(r.database)
@@ -80,7 +80,7 @@ func (r *Repository) ClaimDescriptionJobs(ctx context.Context, size int32) ([]De
 	}
 	var rows []descriptionJobRow
 	if err := r.database.WithContext(ctx).Raw(`SELECT id AS project_id,COALESCE(github_name,'') AS name,
- COALESCE(github_description,'') AS github_description,COALESCE(topics,'{}') AS topics FROM projects WHERE id IN ?`, descriptionClaimIDs(claims)).Scan(&rows).Error; err != nil {
+ COALESCE(github_description,'') AS github_description,COALESCE(topics,'{}') AS topics FROM projects WHERE visibility='public' AND id IN ?`, descriptionClaimIDs(claims)).Scan(&rows).Error; err != nil {
 		return nil, projecttasks.ReleaseAfterError(ctx, r, claims, err)
 	}
 	byID := make(map[string]descriptionJobRow, len(rows))

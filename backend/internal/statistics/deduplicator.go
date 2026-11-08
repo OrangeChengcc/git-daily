@@ -30,15 +30,16 @@ func (d *RedisDeduplicator) Acquire(ctx context.Context, id string) (VisitClaim,
 		return VisitClaim{}, false, errors.New("visit deduplication unavailable")
 	}
 	owner := rand.Text()
-	accepted, err := d.client.SetNX(ctx, d.prefix+uuid.String(), owner, visitDedupTTL).Result()
-	if err != nil {
-		return VisitClaim{}, false, errors.New("visit deduplication unavailable")
+	result, err := acquireVisit.Run(ctx, d.client, []string{d.prefix + "index", d.prefix + uuid.String()}, owner, int64(visitDedupTTL/time.Second)).Int64()
+	if err != nil || result < 0 {
+		return VisitClaim{}, false, errors.New("visit deduplication unavailable or capacity reached")
 	}
-	return VisitClaim{key: d.prefix + uuid.String(), owner: owner}, accepted, nil
+	return VisitClaim{key: d.prefix + uuid.String(), owner: owner}, result == 1, nil
 }
 
 var releaseVisit = redis.NewScript(`
 if redis.call('GET', KEYS[1]) == ARGV[1] then
+    redis.call('ZREM',KEYS[2],KEYS[1])
     return redis.call('DEL', KEYS[1])
 end
 return 0
@@ -48,5 +49,16 @@ func (d *RedisDeduplicator) Release(ctx context.Context, claim VisitClaim) error
 	if d.client == nil || claim.key == "" || claim.owner == "" {
 		return nil
 	}
-	return releaseVisit.Run(ctx, d.client, []string{claim.key}, claim.owner).Err()
+	return releaseVisit.Run(ctx, d.client, []string{claim.key, d.prefix + "index"}, claim.owner).Err()
 }
+
+var acquireVisit = redis.NewScript(`
+local now=tonumber(redis.call('TIME')[1])
+if redis.call('EXISTS',KEYS[2])==1 then return 0 end
+redis.call('ZREMRANGEBYSCORE',KEYS[1],'-inf',now)
+if redis.call('ZCARD',KEYS[1])>=50000 then return -1 end
+redis.call('SET',KEYS[2],ARGV[1],'EX',ARGV[2])
+redis.call('ZADD',KEYS[1],now+tonumber(ARGV[2]),KEYS[2])
+redis.call('EXPIRE',KEYS[1],tonumber(ARGV[2])+1)
+return 1
+`)

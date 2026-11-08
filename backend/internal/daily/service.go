@@ -61,6 +61,26 @@ func (s *DailyService) readThrough(ctx context.Context, date string) (DailyResul
 		cached, version, err := s.cache.Get(ctx, date)
 		revision = version
 		if err == nil {
+			ids := make([]string, len(cached.Projects))
+			for i, p := range cached.Projects {
+				ids[i] = p.ID
+			}
+			public, err := s.store.PublicProjectIDs(ctx, ids)
+			if err != nil {
+				return DailyResult{}, err
+			}
+			allowed := make(map[string]bool, len(public))
+			for _, id := range public {
+				allowed[id] = true
+			}
+			filtered := make([]Project, 0, len(cached.Projects))
+			for _, p := range cached.Projects {
+				if allowed[p.ID] {
+					filtered = append(filtered, p)
+				}
+			}
+			cached.Unavailable = cached.Unavailable || len(filtered) != len(cached.Projects)
+			cached.Projects = filtered
 			return cached, nil
 		}
 	}

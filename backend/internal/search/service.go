@@ -12,6 +12,8 @@ import (
 )
 
 type Service struct {
+	budget       EmbeddingBudget
+	searchSlots  chan struct{}
 	store        Store
 	projects     ProjectReader
 	embed        Embedder
@@ -22,14 +24,16 @@ type Service struct {
 }
 
 func NewService(store Store, embed Embedder, cache QueryCache, projectReader ProjectReader) *Service {
-	return &Service{store: store, projects: projectReader, embed: embed, cache: cache, slots: make(chan struct{}, 4)}
+	return &Service{store: store, projects: projectReader, embed: embed, cache: cache, slots: make(chan struct{}, 4), searchSlots: make(chan struct{}, 16)}
 }
+
+func (s *Service) UseEmbeddingBudget(budget EmbeddingBudget) { s.budget = budget }
 
 func (s *Service) queryVector(ctx context.Context, query string) ([]float32, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	key := fmt.Sprintf("gitdaily:search:query:v1:%x", sha256.Sum256([]byte(s.embed.Model()+":"+Pipeline+":"+query)))
+	key := fmt.Sprintf("gitdaily:search:query:v2:%x", sha256.Sum256([]byte(s.embed.Model()+":"+Pipeline+":"+query)))
 	if s.cache != nil {
 		if v, ok := s.cache.Get(ctx, key); ok {
 			return v, nil
@@ -50,6 +54,12 @@ func (s *Service) queryVector(ctx context.Context, query string) ([]float32, err
 			defer func() { <-s.slots }()
 		default:
 			return nil, fmt.Errorf("search embedding capacity reached")
+		}
+		if s.budget != nil {
+			allowed, err := s.budget.AllowEmbedding(sharedCtx)
+			if err != nil || !allowed {
+				return nil, fmt.Errorf("query embedding budget unavailable")
+			}
 		}
 		vectors, err := s.embed.Embed(sharedCtx, []string{"Instruct: Given a request, retrieve open-source projects that satisfy the user's requirements.\nQuery: " + query})
 		if err != nil {
@@ -132,6 +142,12 @@ func (s *Service) Search(ctx context.Context, query string) (SearchResult, error
 }
 
 func (s *Service) searchOnce(ctx context.Context, query string) (SearchResult, error) {
+	select {
+	case s.searchSlots <- struct{}{}:
+		defer func() { <-s.searchSlots }()
+	default:
+		return SearchResult{}, ErrCapacity
+	}
 	result := SearchResult{Query: query, Projects: []Hit{}, Mode: "keyword", Degraded: true}
 	keywords, err := s.store.Keywords(ctx, query)
 	if err != nil {

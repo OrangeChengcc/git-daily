@@ -8,15 +8,44 @@ x-backend: &backend
     args:
       GOPROXY: ${GOPROXY:-https://goproxy.cn,direct}
       ALPINE_REPOSITORY: ${ALPINE_REPOSITORY:-https://mirrors.aliyun.com/alpine}
-  env_file: .env
   environment:
     HTTP_ADDR: 0.0.0.0:8080
-    DATABASE_URL: postgres://gitdaily:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in deploy/.env}@postgres:5432/gitdaily?sslmode=disable
+    DATABASE_URL: postgres://gitdaily_api:${PG_API_PASSWORD:?Set PG_API_PASSWORD}@postgres:5432/gitdaily?sslmode=disable
     REDIS_ADDR: redis:6379
-    REDIS_PASSWORD: ""
+    REDIS_PASSWORD: ${REDIS_PASSWORD:?Set REDIS_PASSWORD}
     APP_BASE_URL: https://${DOMAIN:?Set DOMAIN in deploy/.env}
     GITHUB_OAUTH_CALLBACK_URL: https://${DOMAIN:?Set DOMAIN in deploy/.env}/api/auth/github/callback
     AUTH_TRUSTED_PROXY_CIDRS: ${CADDY_IPV4:-172.30.66.2}/32
+    GIN_MODE: release
+    GOMEMLIMIT: 384MiB
+    VISIT_SIGNING_KEY: ${VISIT_SIGNING_KEY:?Set VISIT_SIGNING_KEY}
+    GITHUB_TOKEN: ${GITHUB_TOKEN:-}
+    GITHUB_OAUTH_CLIENT_ID: ${GITHUB_OAUTH_CLIENT_ID:-}
+    GITHUB_OAUTH_CLIENT_SECRET: ${GITHUB_OAUTH_CLIENT_SECRET:-}
+    GITHUB_TOKEN_ENCRYPTION_KEY: ${GITHUB_TOKEN_ENCRYPTION_KEY:-}
+    AUTH_SESSION_TTL: ${AUTH_SESSION_TTL:-168h}
+    EMBEDDING_API_URL: ${EMBEDDING_API_URL:-https://api.siliconflow.cn/v1}
+    EMBEDDING_API_KEY: ${EMBEDDING_API_KEY:-}
+    EMBEDDING_MODEL: ${EMBEDDING_MODEL:-Qwen/Qwen3-Embedding-4B}
+    DESCRIPTION_API_URL: ${DESCRIPTION_API_URL:-https://api.deepseek.com/chat/completions}
+    DESCRIPTION_API_KEY: ${DESCRIPTION_API_KEY:-}
+    DESCRIPTION_MODEL: ${DESCRIPTION_MODEL:-deepseek-flash}
+    PROJECT_POLL_INTERVAL: ${PROJECT_POLL_INTERVAL:-15m}
+    PROJECT_CHECK_INTERVAL: ${PROJECT_CHECK_INTERVAL:-24h}
+    PROJECT_BATCH_SIZE: ${PROJECT_BATCH_SIZE:-50}
+    README_POLL_INTERVAL: ${README_POLL_INTERVAL:-1h}
+    README_CHECK_INTERVAL: ${README_CHECK_INTERVAL:-168h}
+    README_BATCH_SIZE: ${README_BATCH_SIZE:-50}
+    DESCRIPTION_POLL_INTERVAL: ${DESCRIPTION_POLL_INTERVAL:-5m}
+    DESCRIPTION_BATCH_SIZE: ${DESCRIPTION_BATCH_SIZE:-30}
+    SYNC_INTERVAL: ${SYNC_INTERVAL:-1h}
+    DAILY_COUNT: ${DAILY_COUNT:-10}
+    DAILY_START_DATE: ${DAILY_START_DATE:-2026-11-06}
+  networks: [edge, data]
+  mem_limit: 512m
+  cpus: 1.0
+  pids_limit: 128
+  security_opt: [no-new-privileges:true]
   depends_on:
     postgres:
       condition: service_healthy
@@ -25,6 +54,10 @@ x-backend: &backend
 
 services:
   caddy:
+    mem_limit: 128m
+    cpus: 0.5
+    pids_limit: 64
+    security_opt: [no-new-privileges:true]
     image: caddy:2-alpine
     restart: unless-stopped
     environment:
@@ -38,7 +71,7 @@ services:
       - caddy_data:/data
       - caddy_config:/config
     networks:
-      default:
+      edge:
         ipv4_address: ${CADDY_IPV4:-172.30.66.2}
     depends_on:
       api:
@@ -54,6 +87,11 @@ services:
       args:
         API_BASE_URL: http://api:8080
     restart: unless-stopped
+    networks: [edge]
+    mem_limit: 384m
+    cpus: 1.0
+    pids_limit: 128
+    security_opt: [no-new-privileges:true]
     environment:
       API_BASE_URL: http://api:8080
     healthcheck:
@@ -77,18 +115,29 @@ services:
   migrate:
     <<: *backend
     profiles: ["tools"]
+    environment:
+      DATABASE_URL: postgres://gitdaily_owner:${PG_OWNER_PASSWORD:?Set PG_OWNER_PASSWORD}@postgres:5432/gitdaily?sslmode=disable
+    networks: [data]
     entrypoint: ["/app/db"]
     command: ["-schema", "/database/schema", "-seeds", "/database/seeds", "migrate"]
 
   postgres:
+    networks: [data]
+    mem_limit: 512m
+    cpus: 1.0
+    pids_limit: 128
     image: pgvector/pgvector:pg17
     restart: unless-stopped
     environment:
       POSTGRES_DB: gitdaily
       POSTGRES_USER: gitdaily
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in deploy/.env}
+      PG_API_PASSWORD: ${PG_API_PASSWORD:?Set PG_API_PASSWORD}
+      PG_OWNER_PASSWORD: ${PG_OWNER_PASSWORD:?Set PG_OWNER_PASSWORD}
     volumes:
       - postgres_data:/var/lib/postgresql/data
+      - ./provision-database.sh:/docker-entrypoint-initdb.d/10-gitdaily.sh:ro
+      - ./provision-database.sh:/scripts/provision-database.sh:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U gitdaily -d gitdaily"]
       interval: 5s
@@ -96,19 +145,28 @@ services:
       retries: 20
 
   redis:
+    networks: [data]
+    mem_limit: 256m
+    cpus: 0.5
+    pids_limit: 64
     image: redis:7-alpine
     restart: unless-stopped
-    command: ["redis-server", "--appendonly", "yes", "--appendfsync", "everysec"]
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?Set REDIS_PASSWORD}
+    entrypoint: ["/bin/sh", "/scripts/redis-entrypoint.sh"]
     volumes:
       - redis_data:/data
+      - ./redis-entrypoint.sh:/scripts/redis-entrypoint.sh:ro
     healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
+      test: ["CMD-SHELL", 'REDISCLI_AUTH="$$REDIS_PASSWORD" redis-cli ping']
       interval: 5s
       timeout: 3s
       retries: 20
 
 networks:
-  default:
+  data:
+    internal: true
+  edge:
     ipam:
       config:
         - subnet: ${APP_SUBNET:-172.30.66.0/24}

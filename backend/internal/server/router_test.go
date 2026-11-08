@@ -70,6 +70,7 @@ func TestPublicRouteContract(t *testing.T) {
 		"GET /api/v1/projects/:owner/:repo",
 		"GET /api/v1/projects/:owner/:repo/readme-media",
 		"GET /api/stats",
+		"GET /api/stats/visit-token",
 		"POST /api/stats/visits",
 	}
 	for _, route := range want {

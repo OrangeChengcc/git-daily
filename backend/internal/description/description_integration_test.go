@@ -16,7 +16,7 @@ func TestDescriptionPublicationUsesCurrentInputsAndPreservesManualText(t *testin
 		}
 	}
 	exec := func(q string) { t.Helper(); must(db.WithContext(ctx).Exec(q).Error) }
-	exec(`INSERT INTO projects(id,github_name,synced_at) VALUES('owner/one','one',now()),('owner/waiting','waiting',NULL)`)
+	exec(`INSERT INTO projects(visibility,id,github_name,synced_at) VALUES('public','owner/one','one',now()),('public','owner/waiting','waiting',NULL)`)
 	r := NewRepository(db)
 	claim := func() DescriptionJob {
 		t.Helper()
@@ -83,8 +83,7 @@ func TestDescriptionReconcilesInputHashWeeklyAndFencesChangedInputs(t *testing.T
 		}
 	}
 	exec := func(q string) { t.Helper(); must(db.WithContext(ctx).Exec(q).Error) }
-	exec(`INSERT INTO projects(id,github_name,github_description,topics,synced_at,description)
- VALUES('owner/hash','hash','Original purpose',ARRAY['tool'],now(),'原有简介')`)
+	exec(`INSERT INTO projects(visibility,id,github_name,github_description,topics,synced_at,description) VALUES('public','owner/hash','hash','Original purpose',ARRAY['tool'],now(),'原有简介')`)
 	r := NewRepository(db)
 	// First scan establishes a baseline and preserves the existing description.
 	must(r.ReconcileDescriptionInputs(ctx))
@@ -131,7 +130,7 @@ func TestDescriptionReconcilesInputHashWeeklyAndFencesChangedInputs(t *testing.T
 
 func TestNewProjectQueuesDescriptionWhenMetadataFirstCompletes(t *testing.T) {
 	ctx, db := testutil.Database(t)
-	if err := db.WithContext(ctx).Exec(`INSERT INTO projects(id,github_name) VALUES('owner/new-description','new-description')`).Error; err != nil {
+	if err := db.WithContext(ctx).Exec(`INSERT INTO projects(visibility,id,github_name) VALUES('public','owner/new-description','new-description')`).Error; err != nil {
 		t.Fatal(err)
 	}
 	var status string

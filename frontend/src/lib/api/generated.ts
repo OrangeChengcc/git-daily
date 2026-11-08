@@ -110,6 +110,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/stats/visit-token": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 为文档 UUID 签发 15 分钟有效的访问凭证，绑定 HttpOnly Cookie；与上报共享限流 */
+        get: operations["issueSiteVisitToken"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/stats/visits": {
         parameters: {
             query?: never;
@@ -898,6 +915,58 @@ export interface operations {
             };
         };
     };
+    issueSiteVisitToken: {
+        parameters: {
+            query: {
+                visitId: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 设置访问 Cookie 并返回签名凭证，禁止缓存 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        visitToken: string;
+                    };
+                };
+            };
+            /** @description 无效的访问编号 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 请求来源无效 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 请求过于频繁，Retry-After 为秒数 */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 限流服务暂不可用 */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     recordSiteVisit: {
         parameters: {
             query?: never;
@@ -911,6 +980,8 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": {
+                    /** @description visit-token 接口签发的凭证，重试保持不变 */
+                    visitToken: string;
                     /**
                      * Format: uuid
                      * @description 每个浏览器文档随机生成一次 UUID，站内切页和请求重试保持不变；仅在 Redis 保留 24 小时去重
@@ -936,7 +1007,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description 请求来源不匹配 */
+            /** @description 请求来源或签名凭证无效 */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -945,6 +1016,13 @@ export interface operations {
             };
             /** @description 需要 application/json */
             415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 请求过于频繁，Retry-After 为秒数 */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -1056,7 +1134,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description 请求来源不匹配 */
+            /** @description 请求来源或签名凭证无效 */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -1064,6 +1142,13 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["Error"];
                 };
+            };
+            /** @description 请求过于频繁，Retry-After 为秒数 */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description 会话删除失败，保留 Cookie 供重试 */
             503: {

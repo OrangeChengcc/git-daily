@@ -14,7 +14,7 @@ func (q *queries) WithTx(tx *gorm.DB) *queries { return newQueries(tx) }
 
 const countCurrentSearchDocuments = `SELECT count(*) FROM project_search_documents d JOIN projects p ON p.id = d.project_id
 WHERE d.embedding IS NOT NULL AND d.embedding_model = (@p1) AND d.pipeline_version = (@p2)
-  AND NOT p.disabled AND NOT p.archived
+  AND p.visibility = 'public' AND NOT p.disabled AND NOT p.archived
 `
 
 func (q *queries) CountCurrentSearchDocuments(ctx context.Context, arg countCurrentSearchDocumentsParams) (int64, error) {
@@ -51,7 +51,7 @@ const getSearchSource = `SELECT p.id, COALESCE(p.github_full_name, p.id)::text A
        p.language, p.topics,
        COALESCE(left(r.content, 18000), '')::text AS readme
 FROM projects p LEFT JOIN project_readmes r ON r.project_id = p.id AND NOT EXISTS (SELECT 1 FROM project_tasks t WHERE t.project_id=p.id AND t.task_type='readme' AND t.last_result='missing')
-WHERE NOT p.disabled AND NOT p.archived AND p.id = (@p1)
+WHERE p.visibility = 'public' AND NOT p.disabled AND NOT p.archived AND p.id = (@p1)
 ORDER BY p.stars DESC NULLS LAST, p.id
 `
 
@@ -71,7 +71,7 @@ func (q *queries) ListSearchSourcesByIDs(ctx context.Context, ids []string) ([]g
  COALESCE(left(r.content, 18000), '')::text AS readme
  FROM projects p LEFT JOIN project_readmes r ON r.project_id = p.id
    AND NOT EXISTS (SELECT 1 FROM project_tasks t WHERE t.project_id=p.id AND t.task_type='readme' AND t.last_result='missing')
- WHERE NOT p.disabled AND NOT p.archived AND p.id IN ?`, ids).Scan(&rows).Error
+ WHERE p.visibility = 'public' AND NOT p.disabled AND NOT p.archived AND p.id IN ?`, ids).Scan(&rows).Error
 	return rows, err
 }
 
@@ -90,7 +90,7 @@ const listSearchSources = `SELECT p.id, COALESCE(p.github_full_name, p.id)::text
        p.language, p.topics,
        COALESCE(left(r.content, 18000), '')::text AS readme
 FROM projects p LEFT JOIN project_readmes r ON r.project_id = p.id AND NOT EXISTS (SELECT 1 FROM project_tasks t WHERE t.project_id=p.id AND t.task_type='readme' AND t.last_result='missing')
-WHERE NOT p.disabled AND NOT p.archived
+WHERE p.visibility = 'public' AND NOT p.disabled AND NOT p.archived
 ORDER BY p.stars DESC NULLS LAST, p.id
 `
 
@@ -107,7 +107,7 @@ const searchKeywordCandidates = `WITH fulltext_hits AS MATERIALIZED (
 ), unindexed AS MATERIALIZED (
 	SELECT p.id, p.github_description
 	FROM projects p LEFT JOIN project_search_documents d ON d.project_id = p.id
-	WHERE d.project_id IS NULL AND NOT p.disabled AND NOT p.archived
+	WHERE d.project_id IS NULL AND p.visibility = 'public' AND NOT p.disabled AND NOT p.archived
 ), fallback_hits AS MATERIALIZED (
     SELECT p.id AS project_id,
         ts_rank_cd(to_tsvector('simple', p.id || ' ' || COALESCE(p.github_description, '')), plainto_tsquery('simple', (@p1))) AS rank_score
@@ -117,12 +117,12 @@ const searchKeywordCandidates = `WITH fulltext_hits AS MATERIALIZED (
     SELECT project_id FROM fulltext_hits
     UNION SELECT project_id FROM fallback_hits
     UNION SELECT p.id FROM projects p
-    WHERE NOT p.disabled AND NOT p.archived
+    WHERE p.visibility = 'public' AND NOT p.disabled AND NOT p.archived
 	      AND p.search_match_text LIKE (
 	          '%' || replace(replace(replace(lower((@p1)::text), '\', '\\'), '%', '\%'), '_', '\_') || '%'
 	      ) ESCAPE '\'
 	    UNION SELECT p.id FROM projects p
-	    WHERE NOT p.disabled AND NOT p.archived
+	    WHERE p.visibility = 'public' AND NOT p.disabled AND NOT p.archived
 	      AND EXISTS (SELECT 1 FROM unnest(p.topics) AS topic WHERE strpos(lower(topic), lower((@p1)::text)) > 0)
 )
 SELECT p.id AS project_id,
@@ -135,7 +135,7 @@ SELECT p.id AS project_id,
 FROM candidates c JOIN projects p ON p.id = c.project_id
 LEFT JOIN fulltext_hits f ON f.project_id = p.id
 LEFT JOIN fallback_hits b ON b.project_id = p.id
-WHERE NOT p.disabled AND NOT p.archived
+WHERE p.visibility = 'public' AND NOT p.disabled AND NOT p.archived
 ORDER BY keyword_score DESC, p.stars DESC NULLS LAST, p.id LIMIT 60
 `
 
@@ -148,7 +148,7 @@ func (q *queries) SearchKeywordCandidates(ctx context.Context, query string) ([]
 const searchVectorCandidates = `SELECT d.project_id, (1 - (d.embedding <=> (@p1)::text::public.vector))::float8 AS similarity
 FROM project_search_documents d JOIN projects p ON p.id = d.project_id
 WHERE d.embedding IS NOT NULL AND d.embedding_model = (@p2)
-  AND d.pipeline_version = (@p3) AND NOT p.disabled AND NOT p.archived
+  AND d.pipeline_version = (@p3) AND p.visibility = 'public' AND NOT p.disabled AND NOT p.archived
   AND (d.embedding <=> (@p1)::text::public.vector) <= 0.48
 ORDER BY d.embedding <=> (@p1)::text::public.vector, d.project_id
 LIMIT 60

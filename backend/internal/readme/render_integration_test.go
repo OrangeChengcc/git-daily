@@ -73,7 +73,7 @@ func TestReadmeRenderPostgresIntegration(t *testing.T) {
 	bytes := sha256.Sum256([]byte(content))
 	hash := hex.EncodeToString(bytes[:])
 	// Upgrade existing data without fetching GitHub or creating fake HTML.
-	if _, err := pool.Exec(ctx, `INSERT INTO projects(id) VALUES('owner/repo')`); err != nil {
+	if _, err := pool.Exec(ctx, `INSERT INTO projects(visibility,id) VALUES('public','owner/repo')`); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := pool.Exec(ctx, `INSERT INTO project_readmes(project_id,source_url,content_hash,content,content_bytes,fetched_at)

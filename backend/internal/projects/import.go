@@ -37,6 +37,9 @@ func (r *Repository) importRepository(ctx context.Context, repo github.Repositor
 	existing, err := queries.FindProjectForImport(ctx, findProjectForImportParams{GithubID: repo.ID, RepositoryPath: repo.FullName})
 	inserted := errors.Is(err, sql.ErrNoRows)
 	id := repo.FullName
+	if inserted && repo.Visibility != "public" {
+		return false, false, fmt.Errorf("only public repositories can be imported")
+	}
 	if inserted {
 		err = queries.InsertImportedProject(ctx, insertImportedProjectParams{ID: id, GithubID: number(repo.ID), GithubName: text(&repo.Name)})
 	} else if err == nil {
