@@ -1,6 +1,5 @@
 "use client";
 
-import { SiteHeader } from "@/components/layout/site-header";
 import { useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useRef, useState, type CSSProperties, type FormEvent } from "react";
 import { Icon } from "@/components/ui/icon";
@@ -113,7 +112,6 @@ export function InspirationSearch() {
 
   return <>
     <Suspense fallback={null}><SearchQuerySync onChange={setSubmitted} /></Suspense>
-    <SiteHeader active="search" prefetch={false} />
     <main className={`inspiration-page${submitted ? " has-results" : ""}${gathering ? " is-gathering" : ""}`}>
       <section className="search-stage" aria-label="搜索与灵感">
         <div className="inspiration-center fade-in">

@@ -1,7 +1,6 @@
 "use client";
 
 import Link from "next/link";
-import { SiteHeader } from "@/components/layout/site-header";
 import { useState, type CSSProperties } from "react";
 import { Icon } from "@/components/ui/icon";
 import { SiteFooter } from "@/components/ui/site-footer";
@@ -27,7 +26,6 @@ export function ProjectDetail({ project, returnTo = "/daily" }: { project: Proje
     : returnTo.startsWith("/saved") ? "返回收藏" : "返回每日推荐";
 
   return <>
-    <SiteHeader prefetch={false} />
     <main className="shell repository-page">
       <section className="repository-summary fade-in" aria-labelledby="repository-title">
         <div className="repository-identity">

@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import { headers } from "next/headers";
 import localFont from "next/font/local";
 import type { ReactNode } from "react";
+import { SiteHeader } from "@/components/layout/site-header";
 import { AppProviders } from "./providers";
 import "./site.css";
 
@@ -27,7 +28,7 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
   return (
     <html lang="zh-CN" className={geist.variable} suppressHydrationWarning>
       <head><script nonce={nonce} dangerouslySetInnerHTML={{ __html: themeScript }} /></head>
-      <body><AppProviders>{children}</AppProviders></body>
+      <body><AppProviders><SiteHeader />{children}</AppProviders></body>
     </html>
   );
 }

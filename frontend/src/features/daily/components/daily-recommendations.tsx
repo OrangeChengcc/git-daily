@@ -1,7 +1,6 @@
 "use client";
 
 import Link from "next/link";
-import { SiteHeader } from "@/components/layout/site-header";
 import { useEffect, useRef, useState } from "react";
 import { Icon } from "@/components/ui/icon";
 import { SiteFooter } from "@/components/ui/site-footer";
@@ -73,7 +72,6 @@ export function DailyRecommendations({ projects, date, today, startDate, backend
   }
 
   return <>
-    <SiteHeader active="daily" />
     <main className="shell daily-page">
       <section className="hero daily-hero fade-in">
         <h1>{recommendationTitle}</h1>

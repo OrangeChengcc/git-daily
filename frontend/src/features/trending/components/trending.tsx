@@ -1,7 +1,6 @@
 "use client";
 
 import Link from "next/link";
-import { SiteHeader } from "@/components/layout/site-header";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { Icon } from "@/components/ui/icon";
@@ -74,7 +73,6 @@ export function Trending(props: TrendingProps) {
   }
 
   return <>
-    <SiteHeader active="trending" />
     <main className="shell trending-page">
       <section className="hero trending-hero fade-in">
         <h1>{top100 ? "GitHub Top100" : "Github Trending"}</h1>

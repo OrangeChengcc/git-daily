@@ -3,7 +3,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { SiteHeader } from "@/components/layout/site-header";
 import { Icon } from "@/components/ui/icon";
 import { SiteFooter } from "@/components/ui/site-footer";
 import { useAuth } from "@/features/auth/auth-provider";
@@ -133,7 +132,6 @@ export function SavedProjects({ renderedAt }: {
 
   return (
     <>
-      <SiteHeader active="saved" onResetSaved={resetFilters} />
       <main className="shell">
         <h1 className="sr-only">GitDaily · 我的收藏</h1>
         <section className="hero fade-in" aria-label="搜索收藏项目"><SearchBox query={query} onQueryChange={(value) => updateFilters(value, 1)} /></section>
