@@ -1,9 +1,0 @@
-package __MODULE__
-
-// recordRow is private to persistence. Service uses the business Record.
-type recordRow struct {
-	ID   string `gorm:"column:id;primaryKey"`
-	Name string `gorm:"column:name"`
-}
-
-func (recordRow) TableName() string { return "example_records" }

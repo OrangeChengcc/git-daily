@@ -8,7 +8,7 @@ import (
 	"strconv"
 	"strings"
 
-	"gitdaily/api/internal/github"
+	"gitdaily/api/internal/adapters/outbound/github"
 )
 
 type searchPage func(context.Context, string, int) (github.SearchResult, error)

@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"gitdaily/api/internal/github"
+	"gitdaily/api/internal/adapters/outbound/github"
 )
 
 func TestDiscoveryPartitionsBeyondSearchLimit(t *testing.T) {

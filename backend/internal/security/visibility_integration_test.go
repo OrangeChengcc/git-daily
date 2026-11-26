@@ -2,10 +2,14 @@ package security_test
 
 import (
 	"errors"
-	"gitdaily/api/internal/projects"
-	"gitdaily/api/internal/projecttasks"
-	"gitdaily/api/internal/readme"
-	"gitdaily/api/internal/search"
+	projectsdb "gitdaily/api/internal/contexts/catalog/projects/adapters/postgres"
+	projectsapp "gitdaily/api/internal/contexts/catalog/projects/application"
+	readmedb "gitdaily/api/internal/contexts/content/readme/adapters/postgres"
+	"gitdaily/api/internal/contexts/content/readme/adapters/renderer"
+	readmeapp "gitdaily/api/internal/contexts/content/readme/application"
+	searchdb "gitdaily/api/internal/contexts/search/search/adapters/postgres"
+	projecttasksdb "gitdaily/api/internal/process/projecttasks/adapters/postgres"
+	projecttasksapp "gitdaily/api/internal/process/projecttasks/application"
 	"gitdaily/api/internal/testutil"
 	"strings"
 	"testing"
@@ -23,20 +27,20 @@ func TestVisibilityRevokesContentAndOutstandingClaims(t *testing.T) {
 	exec(`INSERT INTO projects(id,visibility,github_description,synced_at) VALUES
  ('audit/public','public','securityneedle',now()),('audit/private','private','securityneedle',now()),
  ('audit/internal','internal','securityneedle',now()),('audit/unknown',NULL,'securityneedle',now())`)
-	catalog := projects.NewRepository(db)
+	catalog := projectsdb.NewRepository(db)
 	list, err := catalog.ListProjects(ctx)
 	if err != nil || len(list) != 1 || list[0].Project.ID != "audit/public" {
 		t.Fatal("public list boundary", list, err)
 	}
 	for _, id := range []string{"audit/private", "audit/internal", "audit/unknown"} {
-		if _, err := catalog.GetProject(ctx, id); !errors.Is(err, projects.ErrNotFound) {
+		if _, err := catalog.GetProject(ctx, id); !errors.Is(err, projectsapp.ErrNotFound) {
 			t.Fatal("hidden detail", id, err)
 		}
-		if _, err := readme.NewService(readme.NewRepository(db), nil, catalog).Media(ctx, id); !errors.Is(err, readme.ErrProjectNotFound) {
+		if _, err := readmeapp.NewService(readmedb.NewRepository(db), nil, catalog, renderer.RenderHTML).Media(ctx, id); !errors.Is(err, readmeapp.ErrProjectNotFound) {
 			t.Fatal("hidden media", id, err)
 		}
 	}
-	index := search.NewRepository(db)
+	index := searchdb.NewRepository(db)
 	hits, err := index.Keywords(ctx, "securityneedle")
 	if err != nil || len(hits) != 1 {
 		t.Fatal("keyword boundary", hits, err)
@@ -45,12 +49,12 @@ func TestVisibilityRevokesContentAndOutstandingClaims(t *testing.T) {
 	if err != nil || len(sources) != 1 {
 		t.Fatal("external model boundary", sources, err)
 	}
-	reads := readme.NewRepository(db)
+	reads := readmedb.NewRepository(db)
 	if err := reads.Save(ctx, "audit/public", "https://github.com/audit/public/blob/main/README.md", "", strings.Repeat("a", 64), "# secret README", nil); err != nil {
 		t.Fatal(err)
 	}
-	tasks := projecttasks.NewRepository(db)
-	claims, err := tasks.Claim(ctx, projecttasks.Readme, time.Now().Add(time.Hour), 20, false)
+	tasks := projecttasksdb.NewRepository(db)
+	claims, err := tasks.Claim(ctx, projecttasksapp.Readme, time.Now().Add(time.Hour), 20, false)
 	if err != nil || len(claims) != 1 {
 		t.Fatal("only public tasks can be claimed", claims, err)
 	}
@@ -80,7 +84,7 @@ func TestVisibilityRevokesContentAndOutstandingClaims(t *testing.T) {
 		t.Fatal("DB accepted a nonpublic snapshot")
 	}
 	exec("UPDATE projects SET visibility='public' WHERE id='audit/public'")
-	claims, err = tasks.Claim(ctx, projecttasks.Readme, time.Now().Add(time.Hour), 20, false)
+	claims, err = tasks.Claim(ctx, projecttasksapp.Readme, time.Now().Add(time.Hour), 20, false)
 	if err != nil || len(claims) != 1 {
 		t.Fatal("public transition must request a fresh snapshot", claims, err)
 	}

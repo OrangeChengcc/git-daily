@@ -1,52 +1,36 @@
 # 后端阅读入口
 
-后端使用 Gin + GORM，按业务模块组织，每个模块使用相同的职责划分：
-
-```text
-HTTP 请求 → Router → Handler → Service → Repository / Store / Cache / Client
-后台任务 → Scheduler ──────────→ Service
-单次命令 ──────────────────────→ Service
-```
-
-## 先从哪里看
+GitDaily 后端按 DDD 限界上下文组织，使用整洁架构划分应用用例、领域规则与适配器。Gin、GORM 和外部客户端位于适配器或基础设施包。
 
 | 想了解的内容 | 入口 |
 | --- | --- |
-| 对外接口约定 | `../docs/openapi.yaml` |
-| HTTP 路由及超时 | `internal/server/router.go` |
-| 配置、连接、服务和 Handler 如何组装 | `internal/app/app.go` |
-| 哪些后台任务会启动、启动顺序和关闭方式 | `internal/app/jobs.go` |
-| HTTP Server 生命周期 | `internal/app/server.go` |
-| 命令参数和信号 | `cmd/api/main.go` |
-| 分层职责、新增模块步骤、测试规则 | `../docs/backend-architecture.md` |
-| 可复制的模块骨架 | `templates/module/README.md` |
+| 对外接口 | [OpenAPI](../docs/openapi.yaml) |
+| HTTP 路由和超时 | [router.go](internal/adapters/inbound/http/router.go) |
+| 连接、服务、Handler 和端口如何组装 | [app.go](internal/bootstrap/app.go) |
+| 后台任务、启动顺序和关闭方式 | [jobs.go](internal/bootstrap/jobs.go) |
+| API 命令参数、信号与进程生命周期 | [cmd/api](cmd/api)、[server.go](internal/bootstrap/server.go) |
+| 架构与依赖检查 | [后端架构](../docs/backend-architecture.md)、[架构测试](internal/architecture/architecture_test.go) |
+| 新模块骨架 | [模块模板](templates/module/README.md) |
 
-HTTP 模块统一从 `handler.go` 阅读请求、响应和转换；Service 返回 `model.go` 中不带 JSON/GORM 标签的业务实体或用例结果。缓存格式与转换放在对应 `cache.go` / `store.go`，上游协议结构与转换放在对应客户端文件。各模块 README 顶部提供文件职责地图。
+## 业务入口
 
-存储模型在各模块的 `persistence_model.go` / `*_persistence_model.go`，简单 SQL 放在 Repository，复杂查询放在 `queries.go` / `*_queries.go`；`platform` 只负责连接与基础设施。数据库结构继续由 Goose 管理。
+| 上下文 | 模块 |
+| --- | --- |
+| Catalog | [项目资料](internal/contexts/catalog/projects/README.md)、[公开读投影](internal/contexts/catalog/api) |
+| Content | [README](internal/contexts/content/readme/README.md)、[中文简介](internal/contexts/content/description/README.md) |
+| Discovery | [每日推荐](internal/contexts/discovery/daily/README.md)、[Trending](internal/contexts/discovery/trending/README.md)、[Top100](internal/contexts/discovery/top100/README.md) |
+| Identity | [登录](internal/contexts/identity/auth/README.md)、[GitHub Star](internal/contexts/identity/stars/README.md)、[身份契约](internal/contexts/identity/api) |
+| Personal Library | [用户收藏](internal/contexts/personal_library/favorites/README.md) |
+| Search | [项目搜索](internal/contexts/search/search/README.md) |
+| Analytics | [网站统计](internal/contexts/analytics/statistics/README.md) |
+| Community | [GitDaily 站点仓库](internal/contexts/community/site/README.md) |
+| 项目任务 | [领取、退避和调度](internal/process/projecttasks/README.md)、[CLI 操作](../docs/project-tasks.md) |
 
-## 业务模块
-
-| 模块 | HTTP 入口 | 业务入口 | 存储 / 外部依赖 | 调度入口 |
-| --- | --- | --- | --- | --- |
-| 用户认证 `auth` | `handler.go` | `service.go` | `repository.go`、`store.go`、`token_repository.go`、`github.go` | 无 |
-| 项目资料 `projects` | `handler.go` | `service.go`、`sync_service.go` | `repository.go`、`sync_repository.go`、`cache.go` | `projecttasks/scheduler.go`、`app/jobs.go` |
-| 官网 Trending `trending` | `trending/handler.go` | `trending/service.go`、`sync_service.go` | `trending/repository.go`、`cache.go`、项目 Catalog、GitHub 客户端 | `trending/scheduler.go` |
-| Top100 `top100` | `top100/handler.go` | `top100/service.go`、`sync_service.go` | `top100/repository.go`、`cache.go`、项目 Catalog、GitHub 客户端 | `top100/scheduler.go` |
-| 每日推荐 `daily` | `daily/handler.go` | `daily/service.go`、`sync_service.go` | `daily/repository.go`、`persistence_model.go`、`queries.go`、`cache.go` | `daily/scheduler.go` |
-| 中文简介 `description` | 无 HTTP | `description_service.go` | `description_repository.go`、`description_persistence_model.go`、生成客户端 | `app/jobs.go` |
-| 用户收藏 `favorites` | `handler.go` | `service.go`、`sync_service.go` | `repository.go`、项目写入接口、Star 服务 | `scheduler.go` |
-| 项目详情 / README `readme` | `handler.go` | `service.go`、`sync_service.go` | `repository.go`、项目读取接口、GitHub 客户端 | `projecttasks/scheduler.go`、`app/jobs.go` |
-| 搜索 `search` | `handler.go` | `service.go`、`index_service.go` | `repository.go`、`cache.go`、`embedding.go` | `projecttasks/scheduler.go`、`app/jobs.go` |
-| 站点仓库 `site` | `handler.go`、`star_handler.go` | `service.go`、`star_service.go` | `cache.go`、GitHub 仓库接口、Star 服务 | 公开总数按请求检查新鲜度 |
-| 用户 GitHub Star `stars` | 无 | `service.go` | 认证 Token 接口、GitHub Star 客户端 | 由调用方触发 |
-| 网站统计 `statistics` | `handler.go` | `service.go` | `repository.go` | 无 |
-
-项目资料 Catalog 保留在 `projects` 根包；Daily、Trending、Top100 已按独立业务拆成子包，每个子包拥有自己的 Handler、Service、Model、Interfaces、Repository、Cache 和 Scheduler。Description 是纯后台业务，拥有自己的 Service、Repository、持久化模型和 Client。它们通过 Catalog 的业务模型与能力协作，避免跨包引用 HTTP DTO。存储与外部客户端不必同时存在，纯内部业务也不需要 HTTP Handler。
+追踪请求时从模块的 `adapters/http` 进入 `application`，再看用例调用的端口及其适配器。追踪后台任务时先读 `bootstrap/jobs.go`，再跟随任务入口到单次用例。模块 README 记录具体文件。
 
 ## 检查
 
-在 `backend` 目录运行：
+在 `backend/` 内运行：
 
 ```sh
 go test ./...
@@ -54,6 +38,4 @@ go vet ./...
 go test -race ./...
 ```
 
-设置 `TEST_DATABASE_URL`、`TEST_REDIS_ADDR`（以及需要时的 `TEST_REDIS_PASSWORD`）可启用现有隔离集成测试。它们创建独立 schema 和带唯一前缀的 Redis Key；不迁移业务库、不清空 Redis。浏览器 README 测试夹具需额外显式启用，不属于默认测试运行。
-
-项目资料、README、简介与搜索调度统一到 `internal/projecttasks`，四类任务各自独立通道，状态与手动入口见 [项目统一任务](../docs/project-tasks.md)。`cmd/project-tasks` 提供 list / request / run，旧单次命令保留。
+`TEST_DATABASE_URL` 和 `TEST_REDIS_ADDR` 启用真实依赖测试，需要时设置 `TEST_REDIS_PASSWORD`。数据库测试创建隔离 schema，Redis 测试使用隔离 Key。README 浏览器测试夹具需通过 `README_E2E_ADDR` 单独启动。

@@ -74,13 +74,13 @@ Next.js 将 /api/auth/* 同源代理到 Go，浏览器不跨域读取 API。Go �
 
 00006 新增 users，内部 UUID 与 GitHub 数字 ID 分开。昵称、头像允许为空，created_at 保留首次注册时间，每次登录更新资料、updated_at 和 last_login_at。会话通过 Cookie 中的随机令牌识别，Redis 键只包含 SHA-256 哈希，默认 7 天过期。HTTPS 自动使用 Secure 与 __Host- Cookie；SameSite=Lax 允许 GitHub 顶层导航回调。退出通过 POST 校验配置的 Origin，删除当前会话并清除 Cookie。不存在有效会话时 /me 返回 user:null，依赖故障返回 503 并保留 Cookie 供重试。
 
-前端根布局提供 AuthProvider 和 FavoritesProvider，各页面导航复用 AuthMenu，/login 展示登录、取消授权、流程过期和服务异常状态。登录成功返回校验过的站内路径；公开项目浏览不需要登录，但收藏操作会引导登录。收藏列表通过 `/api/v1/me/favorites/sync` 触发一次 GitHub 对齐，新增和删除分别使用幂等 PUT/DELETE，列表按 GitHub starred_at 倒序。README 媒体通过 `/api/v1/projects/{owner}/{repo}/readme-media` 返回原始外链，不经过本站代理。配置、Redis 命名空间与测试方式见 backend/internal/auth/README.md。
+前端根布局提供 AuthProvider 和 FavoritesProvider，各页面导航复用 AuthMenu，/login 展示登录、取消授权、流程过期和服务异常状态。登录成功返回校验过的站内路径；公开项目浏览不需要登录，但收藏操作会引导登录。收藏列表通过 `/api/v1/me/favorites/sync` 触发一次 GitHub 对齐，新增和删除分别使用幂等 PUT/DELETE，列表按 GitHub starred_at 倒序。README 媒体通过 `/api/v1/projects/{owner}/{repo}/readme-media` 返回原始外链，不经过本站代理。配置、Redis 命名空间与测试方式见 backend/internal/contexts/identity/auth/README.md。
 
 ## 站点仓库信息
 
 顶部导航的 GitDaily 仓库 Star 数由独立 `site.Service` 提供，通过 `/api/v1/site/repository` 暴露。后端使用现有 GitHub 仓库客户端及 GITHUB_TOKEN 按需获取固定仓库信息，以本站获取时间判断 10 分钟新鲜度；进程内快照应对 Redis 故障，Redis 不过期快照支持重启后保留旧值。进程内串行刷新防止并发页面触发重复请求；失败一分钟内不重试，明确限流按 GitHub 的 RetryAt 延后。上游不可用且有旧值时返回 unavailable=true，无成功值才返回 503。根布局 RepositoryProvider 共享数量及定时刷新，导航栏不会因为此接口失败阻塞。
 
-站点仓库额外提供 `/api/v1/site/repository/star` 的 GET/PUT，由现有会话识别用户，复用独立 stars.Service 与用户 OAuth Token。GET 通过 GitHub 单仓库接口区分 204 已 Star 与 404 未 Star；PUT 校验 Origin 后幂等 Star，确认成功才返回 204。成功写入推进公开总数缓存的共享版本与本实例原子版本，历史快照保留；前端重新读取真实数量，不本地加一。403 来源拒绝、409 需要授权、429 限流与 503 上游故障有独立错误码，限流按 Retry-After 冷却。入口不直接写 user_favorites，既有全量同步仍可能随后将该 Star 导入收藏。详见 backend/internal/site/README.md。
+站点仓库额外提供 `/api/v1/site/repository/star` 的 GET/PUT，由现有会话识别用户，复用独立 stars.Service 与用户 OAuth Token。GET 通过 GitHub 单仓库接口区分 204 已 Star 与 404 未 Star；PUT 校验 Origin 后幂等 Star，确认成功才返回 204。成功写入推进公开总数缓存的共享版本与本实例原子版本，历史快照保留；前端重新读取真实数量，不本地加一。403 来源拒绝、409 需要授权、429 限流与 503 上游故障有独立错误码，限流按 Retry-After 冷却。入口不直接写 user_favorites，既有全量同步仍可能随后将该 Star 导入收藏。详见 backend/internal/contexts/community/site/README.md。
 
 ## GitHub 全站 Top100
 
@@ -88,7 +88,7 @@ Top100 排名仅存于 Redis 的 `gitdaily:top100:v1:current`，内容为有序�
 
 ## 网站统计
 
-根布局 StatisticsProvider 为每个新浏览器文档生成一个随机 UUID，首次挂载后通过同源 POST /api/stats/visits 上报。站内切页复用根布局，不重复上报；刷新会生成新 ID。Go 使用 Redis SET NX、24 小时 TTL 对 UUID 去重，只有首次接受才增加 PostgreSQL site_daily_statistics 的当日 new_visits。数据库仅保留日期、当日新增访问数与注册数，日期按 Asia/Shanghai 计算，不保留访问 UUID 或逐次访问时间。首次注册在用户创建事务内增加 new_registrations，重复登录不增加。GET /api/stats 通过 Redis 缓存累计结果 3 秒，未命中或缓存故障时对每日汇总求和，继续向 SiteFooter 返回累计数；新访问写入成功后强制回源并刷新缓存，重复访问可命中缓存。注册后的公开读取允许短暂缓存延迟，不影响注册事务与序号。前端复用进行中的上报 Promise，避免 Strict Mode 和重复点击产生并发上报。Redis 故障时不上报未去重的访问，查询汇总仍可用；去重键丢失或到期后相同 UUID 可再次计数。跨 Redis/PostgreSQL 无分布式事务，明确 SQL 失败时释放去重键，结果不明时保留以避免重复增加，极端故障可能漏计。迁移、口径和测试见 backend/internal/statistics/README.md。
+根布局 StatisticsProvider 为每个新浏览器文档生成一个随机 UUID，首次挂载后通过同源 POST /api/stats/visits 上报。站内切页复用根布局，不重复上报；刷新会生成新 ID。Go 使用 Redis SET NX、24 小时 TTL 对 UUID 去重，只有首次接受才增加 PostgreSQL site_daily_statistics 的当日 new_visits。数据库仅保留日期、当日新增访问数与注册数，日期按 Asia/Shanghai 计算，不保留访问 UUID 或逐次访问时间。首次注册在用户创建事务内增加 new_registrations，重复登录不增加。GET /api/stats 通过 Redis 缓存累计结果 3 秒，未命中或缓存故障时对每日汇总求和，继续向 SiteFooter 返回累计数；新访问写入成功后强制回源并刷新缓存，重复访问可命中缓存。注册后的公开读取允许短暂缓存延迟，不影响注册事务与序号。前端复用进行中的上报 Promise，避免 Strict Mode 和重复点击产生并发上报。Redis 故障时不上报未去重的访问，查询汇总仍可用；去重键丢失或到期后相同 UUID 可再次计数。跨 Redis/PostgreSQL 无分布式事务，明确 SQL 失败时释放去重键，结果不明时保留以避免重复增加，极端故障可能漏计。迁移、口径和测试见 backend/internal/contexts/analytics/statistics/README.md。
 
 ## 字段范围变更
 
@@ -98,15 +98,15 @@ Top100 排名仅存于 Redis 的 `gitdaily:top100:v1:current`，内容为有序�
 
 00004 合并项目名称、删除项目预置语言和人工排序，并在事务中复制、替换项目表以调整实际列顺序。保留字段逐项复制并恢复约束、索引；已有 github_name 优先，缺失时承接旧 name。当前 API 仅提供 githubName，Redis 缓存版本升级为 v4。AI 中文总结尚未实现。
 
-项目详情页通过 `GET /api/v1/projects/{owner}/{repo}` 获取 PostgreSQL 中的项目、README 原文和预渲染 HTML，不再使用详情示例文案。Next.js 按请求读取，分别显示未收录、后端故障、等待同步和 HTML 准备状态。README 支持 GFM 与经过清理的 HTML，媒体由浏览器直接加载 HTTPS 外链；相对路径固定到同步时的真实仓库 commit。详情接口及验证方式见 [README 模块说明](../backend/internal/readme/README.md)。
+项目详情页通过 `GET /api/v1/projects/{owner}/{repo}` 获取 PostgreSQL 中的项目、README 原文和预渲染 HTML，不再使用详情示例文案。Next.js 按请求读取，分别显示未收录、后端故障、等待同步和 HTML 准备状态。README 支持 GFM 与经过清理的 HTML，媒体由浏览器直接加载 HTTPS 外链；相对路径固定到同步时的真实仓库 commit。详情接口及验证方式见 [README 模块说明](../backend/internal/contexts/content/readme/README.md)。
 
 00017 起，README 在后台同步时使用 Go 预渲染并清理为 HTML 片段，保存到 `project_readme_renders`，详情页直接展示，不在访问时解析 Markdown。渲染记录按正文哈希、来源 URL（commit/路径）与渲染器版本匹配；缺失或版本过期由后台自动回填，也可执行 `make render-readmes`，无需 GitHub/AI 请求或对象存储。原文保留用于重新渲染，HTML 与媒体链接不会替代原始数据。
 
 
-00020 起 README 使用独立到期调度：`README_POLL_INTERVAL=1h`、`README_CHECK_INTERVAL=168h`、`README_BATCH_SIZE=50`。已有快照错峰，新导入项目由触发器创建立即到期任务。单 worker、数据库互斥锁、失败 1h/6h 退避和共享限流暂停；相同正文哈希、来源及渲染版本只更新检查状态。确认无 README 返回 missing，网络失败保留旧快照。预渲染过滤明确赞助/捐赠/贡献者章节及独立头像墙，媒体清单从过滤后 HTML 生成；技术 Support、Contributing 和项目 Logo 保留。详见 [README 模块说明](../backend/internal/readme/README.md)。
+00020 起 README 使用独立到期调度：`README_POLL_INTERVAL=1h`、`README_CHECK_INTERVAL=168h`、`README_BATCH_SIZE=50`。已有快照错峰，新导入项目由触发器创建立即到期任务。单 worker、数据库互斥锁、失败 1h/6h 退避和共享限流暂停；相同正文哈希、来源及渲染版本只更新检查状态。确认无 README 返回 missing，网络失败保留旧快照。预渲染过滤明确赞助/捐赠/贡献者章节及独立头像墙，媒体清单从过滤后 HTML 生成；技术 Support、Contributing 和项目 Logo 保留。详见 [README 模块说明](../backend/internal/contexts/content/readme/README.md)。
 
 
-00021 / 00023 将项目资料接入 `project_sync_state` 每日错峰计划，资料不变仅更新检查状态，一批最多失效一次项目缓存。Trending 对未到期项目（含失败退避）复用旧资料，收藏只为新项目写一次预览，完整资料获取/导入推进同一计划。00032 起使用后台凭据的资料、README、Trending、Top100 共用进程内 `github.Pause`，两张 control 表删除；暂停不跨重启或实例，用户 OAuth 收藏请求保持独立。详见 [项目模块](../backend/internal/projects/README.md)。
+00021 / 00023 将项目资料接入 `project_sync_state` 每日错峰计划，资料不变仅更新检查状态，一批最多失效一次项目缓存。Trending 对未到期项目（含失败退避）复用旧资料，收藏只为新项目写一次预览，完整资料获取/导入推进同一计划。00032 起使用后台凭据的资料、README、Trending、Top100 共用进程内 `github.Pause`，两张 control 表删除；暂停不跨重启或实例，用户 OAuth 收藏请求保持独立。详见 [项目模块](../backend/internal/contexts/catalog/projects/README.md)。
 
 ## 项目混合搜索
 

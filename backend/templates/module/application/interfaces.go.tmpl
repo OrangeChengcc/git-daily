@@ -1,0 +1,8 @@
+package application
+
+import "context"
+
+// Store describes the capabilities required by the use case.
+type Store interface {
+	Get(context.Context, string) (Record, error)
+}

@@ -2,16 +2,17 @@ package main
 
 import (
 	"context"
+	"gitdaily/api/internal/config"
+	projectsdb "gitdaily/api/internal/contexts/catalog/projects/adapters/postgres"
+	searchdb "gitdaily/api/internal/contexts/search/search/adapters/postgres"
+	searchclient "gitdaily/api/internal/contexts/search/search/adapters/upstream"
+	searchapp "gitdaily/api/internal/contexts/search/search/application"
+	"gitdaily/api/internal/platform/postgres"
 	"log/slog"
 	"os"
 	"os/signal"
 	"syscall"
 	"time"
-
-	"gitdaily/api/internal/config"
-	"gitdaily/api/internal/platform/postgres"
-	"gitdaily/api/internal/projects"
-	"gitdaily/api/internal/search"
 )
 
 func main() {
@@ -35,5 +36,5 @@ func run() error {
 		return err
 	}
 	defer postgres.Close(pool)
-	return search.NewService(search.NewRepository(pool), search.NewClient(cfg.EmbeddingAPIURL, cfg.EmbeddingAPIKey, cfg.EmbeddingModel), nil, projects.NewRepository(pool)).IndexAll(ctx)
+	return searchapp.NewService(searchdb.NewRepository(pool), searchclient.NewClient(cfg.EmbeddingAPIURL, cfg.EmbeddingAPIKey, cfg.EmbeddingModel), nil, projectsdb.NewRepository(pool)).IndexAll(ctx)
 }

@@ -66,7 +66,7 @@ make project-tasks ARGS="--type readme run"
 
 Down 可恢复旧调度结构和简介任务字段，但不重建已经完成的搜索任务历史；旧搜索刷新器会按当前业务源和保留文档补齐工作。完整回退到升级前状态应使用备份和对应后端版本，禁止旧代码连接新版结构。
 
-代码入口为 `backend/internal/projecttasks`、`backend/internal/app/jobs.go` 和 `backend/cmd/project-tasks`。隔离 schema 集成测试覆盖迁移回退重升、事务触发、租约回收、并发领取、过期写入、新请求保留和业务发布，不调用真实模型 API。
+代码入口为 `backend/internal/process/projecttasks`、`backend/internal/bootstrap/jobs.go` 和 `backend/cmd/project-tasks`。隔离 schema 集成测试覆盖迁移回退重升、事务触发、租约回收、并发领取、过期写入、新请求保留和业务发布，不调用真实模型 API。
 
 ## 本机执行记录（2026-11-07）
 

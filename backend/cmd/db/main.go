@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"gitdaily/api/internal/config"
+
 	_ "github.com/jackc/pgx/v5/stdlib"
 	"github.com/pressly/goose/v3"
 )

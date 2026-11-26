@@ -28,9 +28,9 @@
 
 `00021_project_sync_schedule.sql` 新增项目资料每日同步状态、到期索引、新项目触发器及初版项目限流记录；成功项目回填到未来 24 小时，失败/未同步项目立即到期。Down 保留项目、README、用户及收藏。
 
-`00023_shared_github_sync_pause.sql` 将初版项目限流表升级为 `github_api_sync_control`，合并旧 README 暂停值，项目资料、README、Trending、Top100 共用。Down 保留暂停值并恢复旧表名；原调度时间不重置。升级前先备份并停止旧后端，规则见 [项目模块](../../backend/internal/projects/README.md)。
+`00023_shared_github_sync_pause.sql` 将初版项目限流表升级为 `github_api_sync_control`，合并旧 README 暂停值，项目资料、README、Trending、Top100 共用。Down 保留暂停值并恢复旧表名；原调度时间不重置。升级前先备份并停止旧后端，规则见 [项目模块](../../backend/internal/contexts/catalog/projects/README.md)。
 
-`00020_readme_sync_schedule.sql` 为状态表增加 pending/ready/missing/failed 状态，回填已有项目的七天错峰计划，未获取项目立即到期；保留已存在的检查时间。新增项目触发器覆盖所有导入路径，`readme_sync_control` 持久化限流恢复时间。Down 移除状态列、触发器和暂停表，保留原始 README、HTML、媒体及检查时间。升级前先备份并停止旧后端。规则见 [README 模块](../../backend/internal/readme/README.md)。
+`00020_readme_sync_schedule.sql` 为状态表增加 pending/ready/missing/failed 状态，回填已有项目的七天错峰计划，未获取项目立即到期；保留已存在的检查时间。新增项目触发器覆盖所有导入路径，`readme_sync_control` 持久化限流恢复时间。Down 移除状态列、触发器和暂停表，保留原始 README、HTML、媒体及检查时间。升级前先备份并停止旧后端。规则见 [README 模块](../../backend/internal/contexts/content/readme/README.md)。
 
 `00019_project_readme_sync_state.sql` 新增独立 README 同步状态表，不向 `projects` 添加字段。`project_id` 为主键并引用项目，删除项目时级联清理；`next_check_at` 默认为当前时间，通过 `(next_check_at, project_id)` 索引查询到期项目；`last_checked_at` 记录最近成功检查时间（内容未变也算成功），首次成功前为空；`failure_count` 为非负连续失败次数，默认 0。迁移仅创建空表，不回填现有项目，也不接入七天轮换或失败重试调度；Down 仅删除该状态表。
 

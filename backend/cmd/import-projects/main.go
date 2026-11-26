@@ -3,10 +3,14 @@ package main
 import (
 	"context"
 	"crypto/sha256"
-	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
+	"gitdaily/api/internal/adapters/outbound/github"
+	"gitdaily/api/internal/config"
+	projectsdb "gitdaily/api/internal/contexts/catalog/projects/adapters/postgres"
+	projectscache "gitdaily/api/internal/contexts/catalog/projects/adapters/redis"
+	"gitdaily/api/internal/platform/postgres"
 	"log/slog"
 	"os"
 	"os/signal"
@@ -15,11 +19,7 @@ import (
 	"syscall"
 	"time"
 
-	"gitdaily/api/internal/config"
-	"gitdaily/api/internal/github"
-	"gitdaily/api/internal/platform/postgres"
 	redisplatform "gitdaily/api/internal/platform/redis"
-	"gitdaily/api/internal/projects"
 )
 
 func main() {
@@ -83,7 +83,7 @@ func run() error {
 		return err
 	}
 	defer postgres.Close(pool)
-	store := projects.NewRepository(pool)
+	store := projectsdb.NewRepository(pool)
 	store.ConfigureCheckInterval(cfg.ProjectCheckInterval)
 	release, acquired, err := store.TrySyncLock(ctx)
 	if err != nil {
@@ -161,7 +161,7 @@ func run() error {
 
 	redis := redisplatform.NewClient(cfg.RedisAddr, cfg.RedisPassword)
 	defer redis.Close()
-	cache := projects.NewCache(redis, cfg.CacheTTL)
+	cache := projectscache.NewCache(redis, cfg.CacheTTL)
 	// Always invalidate after partial progress, including cancellation.
 	defer func() {
 		cacheCtx, done := context.WithTimeout(context.Background(), 2*time.Second)
@@ -289,11 +289,11 @@ func readJSON(path string, target any) error {
 	if err != nil {
 		return err
 	}
-	return json.Unmarshal(data, target)
+	return github.DecodeCheckpoint(data, target)
 }
 
 func writeJSON(path string, value any) error {
-	data, err := json.MarshalIndent(value, "", "  ")
+	data, err := github.EncodeCheckpoint(value)
 	if err != nil {
 		return err
 	}

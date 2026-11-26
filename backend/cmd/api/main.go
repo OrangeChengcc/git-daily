@@ -9,7 +9,7 @@ import (
 	"os/signal"
 	"syscall"
 
-	"gitdaily/api/internal/app"
+	app "gitdaily/api/internal/bootstrap"
 	"gitdaily/api/internal/config"
 )
 

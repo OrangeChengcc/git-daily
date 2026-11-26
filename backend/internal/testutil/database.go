@@ -62,8 +62,7 @@ func Database(t *testing.T) (context.Context, *gorm.DB) {
 	if err := database.Raw("SELECT current_schema()").Scan(&currentSchema).Error; err != nil || currentSchema != schema {
 		t.Fatal("test connection must use its isolated schema", currentSchema, err)
 	}
-	_, currentFile, _, _ := runtime.Caller(0)
-	migrationPath := filepath.Join(filepath.Dir(currentFile), "../../../database/schema")
+	migrationPath := DatabaseFiles("schema")
 	provider, err := goose.NewProvider(goose.DialectPostgres, pool, os.DirFS(migrationPath))
 	if err != nil {
 		t.Fatal(err)
@@ -72,4 +71,10 @@ func Database(t *testing.T) (context.Context, *gorm.DB) {
 		t.Fatal(err)
 	}
 	return ctx, database
+}
+
+// DatabaseFiles locates migrations and fixtures independently of the calling package.
+func DatabaseFiles(parts ...string) string {
+	_, file, _, _ := runtime.Caller(0)
+	return filepath.Join(append([]string{filepath.Dir(file), "../../../database"}, parts...)...)
 }

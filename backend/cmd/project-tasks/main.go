@@ -6,6 +6,8 @@ import (
 	"context"
 	"flag"
 	"fmt"
+	projecttasksdb "gitdaily/api/internal/process/projecttasks/adapters/postgres"
+	projecttasksapp "gitdaily/api/internal/process/projecttasks/application"
 	"log/slog"
 	"os"
 	"os/signal"
@@ -13,10 +15,9 @@ import (
 	"text/tabwriter"
 	"time"
 
-	"gitdaily/api/internal/app"
+	app "gitdaily/api/internal/bootstrap"
 	"gitdaily/api/internal/config"
 	"gitdaily/api/internal/platform/postgres"
-	"gitdaily/api/internal/projecttasks"
 )
 
 func main() {
@@ -39,8 +40,8 @@ func run() error {
 	if command != "list" && command != "request" && command != "run" {
 		return fmt.Errorf("use [--type TYPE] [--project ID] list|request|run")
 	}
-	kind := projecttasks.Kind(*kindArg)
-	if (command != "list" || kind != "") && !projecttasks.ValidKind(kind) {
+	kind := projecttasksapp.Kind(*kindArg)
+	if (command != "list" || kind != "") && !projecttasksapp.ValidKind(kind) {
 		return fmt.Errorf("--type must be metadata, readme, description or search")
 	}
 	if command == "request" && *project == "" {
@@ -58,13 +59,13 @@ func run() error {
 	if command == "run" {
 		mode := app.Mode{}
 		switch kind {
-		case projecttasks.Metadata:
+		case projecttasksapp.Metadata:
 			mode.SyncProjects = true
-		case projecttasks.Readme:
+		case projecttasksapp.Readme:
 			mode.SyncReadmes = true
-		case projecttasks.Description:
+		case projecttasksapp.Description:
 			mode.GenerateDescriptions = true
-		case projecttasks.Search:
+		case projecttasksapp.Search:
 			mode.IndexSearch = true
 		}
 		return app.Run(ctx, cfg, mode)
@@ -76,7 +77,7 @@ func run() error {
 		return err
 	}
 	defer postgres.Close(db)
-	repo := projecttasks.NewRepository(db)
+	repo := projecttasksdb.NewRepository(db)
 	if command == "request" {
 		if err := repo.Request(ctx, *project, kind); err != nil {
 			return err

@@ -1,0 +1,215 @@
+package application
+
+import (
+	"context"
+	"crypto/sha256"
+	"fmt"
+	catalogapi "gitdaily/api/internal/contexts/catalog/api"
+	"sort"
+	"time"
+
+	"golang.org/x/sync/singleflight"
+)
+
+type Service struct {
+	budget       EmbeddingBudget
+	searchSlots  chan struct{}
+	store        Store
+	projects     ProjectReader
+	embed        Embedder
+	cache        QueryCache
+	slots        chan struct{}
+	queryVectors singleflight.Group
+	searches     singleflight.Group
+}
+
+func NewService(store Store, embed Embedder, cache QueryCache, projectReader ProjectReader) *Service {
+	return &Service{store: store, projects: projectReader, embed: embed, cache: cache, slots: make(chan struct{}, 4), searchSlots: make(chan struct{}, 16)}
+}
+
+func (s *Service) UseEmbeddingBudget(budget EmbeddingBudget) { s.budget = budget }
+
+func (s *Service) queryVector(ctx context.Context, query string) ([]float32, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	key := fmt.Sprintf("gitdaily:search:query:v2:%x", sha256.Sum256([]byte(s.embed.Model()+":"+Pipeline+":"+query)))
+	if s.cache != nil {
+		if v, ok := s.cache.Get(ctx, key); ok {
+			return v, nil
+		}
+	}
+	call := s.queryVectors.DoChan(key, func() (any, error) {
+		// One cancelled client must not cancel the other callers sharing this work.
+		sharedCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 6*time.Second)
+		defer cancel()
+		// Another completed request may have filled Redis after the first lookup.
+		if s.cache != nil {
+			if v, ok := s.cache.Get(sharedCtx, key); ok {
+				return v, nil
+			}
+		}
+		select {
+		case s.slots <- struct{}{}:
+			defer func() { <-s.slots }()
+		default:
+			return nil, fmt.Errorf("search embedding capacity reached")
+		}
+		if s.budget != nil {
+			allowed, err := s.budget.AllowEmbedding(sharedCtx)
+			if err != nil || !allowed {
+				return nil, fmt.Errorf("query embedding budget unavailable")
+			}
+		}
+		vectors, err := s.embed.Embed(sharedCtx, []string{"Instruct: Given a request, retrieve open-source projects that satisfy the user's requirements.\nQuery: " + query})
+		if err != nil {
+			return nil, err
+		}
+		if len(vectors) != 1 || !ValidVector(vectors[0]) {
+			return nil, fmt.Errorf("invalid query embedding")
+		}
+		if s.cache != nil {
+			s.cache.Set(sharedCtx, key, vectors[0])
+		}
+		return vectors[0], nil
+	})
+	select {
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	case result := <-call:
+		if result.Err != nil {
+			return nil, result.Err
+		}
+		return result.Val.([]float32), nil
+	}
+}
+
+type ranked struct {
+	id                string
+	score             float64
+	keyword, semantic bool
+}
+
+func fuse(keywords []KeywordCandidate, vectors []VectorCandidate) []ranked {
+	merged := map[string]*ranked{}
+	get := func(id string) *ranked {
+		if merged[id] == nil {
+			merged[id] = &ranked{id: id}
+		}
+		return merged[id]
+	}
+	for i, k := range keywords {
+		r := get(k.ProjectID)
+		r.keyword = true
+		r.score += 0.6 / float64(60+i+1)
+		if k.KeywordScore >= 100 {
+			r.score += 1
+		}
+	}
+	for i, v := range vectors {
+		r := get(v.ProjectID)
+		r.semantic = true
+		r.score += 1 / float64(60+i+1)
+	}
+	out := make([]ranked, 0, len(merged))
+	for _, r := range merged {
+		out = append(out, *r)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].score != out[j].score {
+			return out[i].score > out[j].score
+		}
+		return out[i].id < out[j].id
+	})
+	return out
+}
+
+func (s *Service) Search(ctx context.Context, query string) (SearchResult, error) {
+	call := s.searches.DoChan(query, func() (any, error) {
+		sharedCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+		defer cancel()
+		return s.searchOnce(sharedCtx, query)
+	})
+	select {
+	case <-ctx.Done():
+		return SearchResult{}, ctx.Err()
+	case result := <-call:
+		if result.Err != nil {
+			return SearchResult{}, result.Err
+		}
+		return result.Val.(SearchResult), nil
+	}
+}
+
+func (s *Service) searchOnce(ctx context.Context, query string) (SearchResult, error) {
+	select {
+	case s.searchSlots <- struct{}{}:
+		defer func() { <-s.searchSlots }()
+	default:
+		return SearchResult{}, ErrCapacity
+	}
+	result := SearchResult{Query: query, Projects: []Hit{}, Mode: "keyword", Degraded: true}
+	keywords, err := s.store.Keywords(ctx, query)
+	if err != nil {
+		return result, err
+	}
+	count, err := s.store.CountDocuments(ctx, s.embed.Model(), Pipeline)
+	if err != nil {
+		return result, err
+	}
+	result.IndexedProjects = count
+	var vectors []VectorCandidate
+	if count > 0 {
+		embedCtx, cancel := context.WithTimeout(ctx, 6*time.Second)
+		v, embedErr := s.queryVector(embedCtx, query)
+		cancel()
+		if embedErr == nil {
+			vectors, err = s.store.Vectors(ctx, v, s.embed.Model(), Pipeline)
+			if err != nil {
+				return result, err
+			}
+			result.Mode = "hybrid"
+			result.Degraded = false
+		}
+	}
+	ranked := fuse(keywords, vectors)
+	if len(ranked) > 20 {
+		ranked = ranked[:20]
+	}
+	if len(ranked) == 0 {
+		return result, nil
+	}
+	ids := make([]string, len(ranked))
+	for i, r := range ranked {
+		ids[i] = r.id
+	}
+	rows, err := s.projects.ProjectsByIDs(ctx, ids)
+	if err != nil {
+		return result, err
+	}
+	byID := map[string]catalogapi.Project{}
+	for _, p := range rows {
+		byID[p.ID] = p
+	}
+	for _, r := range ranked {
+		row, ok := byID[r.id]
+		if !ok {
+			continue
+		}
+		p := row
+		kind := "semantic"
+		if r.keyword {
+			kind = "keyword"
+		}
+		if r.keyword && r.semantic {
+			kind = "hybrid"
+		}
+		result.Projects = append(result.Projects, Hit{p, r.score, kind})
+	}
+	return result, nil
+}
+
+func (s *Service) Inspirations(ctx context.Context) (InspirationsResult, error) {
+	items, err := s.store.Inspirations(ctx)
+	return InspirationsResult{Items: items}, err
+}
