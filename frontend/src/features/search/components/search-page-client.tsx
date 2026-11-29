@@ -74,10 +74,10 @@ export function SearchPageClient() {
 
   return <>
     <Suspense fallback={null}><SearchQuerySync onChange={setSubmitted} /></Suspense>
-    <main className={`search-page${submitted ? " has-results" : ""}`}>
+    <main className={`inspiration-page${submitted ? " has-results" : ""}`}>
       <section className="search-stage" aria-label="搜索">
-        <div className="search-center fade-in">
-          <h1>搜索开源项目</h1>
+        <div className="inspiration-center fade-in">
+          <h1>从一个想法开始</h1>
           <form className="inspiration-form" role="search" onSubmit={submit}>
             <Icon name="search" />
             <input ref={inputRef} type="search" name="q" aria-label="搜索开源项目" placeholder="项目名称、关键词，或一个想法" autoComplete="off" maxLength={120} value={query} onChange={event => setQuery(event.target.value)} />
