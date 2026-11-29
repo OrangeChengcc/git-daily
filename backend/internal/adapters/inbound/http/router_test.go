@@ -5,7 +5,6 @@ import (
 	"errors"
 	statisticshttp "gitdaily/api/internal/contexts/analytics/statistics/adapters/http"
 	projectshttp "gitdaily/api/internal/contexts/catalog/projects/adapters/http"
-	sitehttp "gitdaily/api/internal/contexts/community/site/adapters/http"
 	readmehttp "gitdaily/api/internal/contexts/content/readme/adapters/http"
 	dailyhttp "gitdaily/api/internal/contexts/discovery/daily/adapters/http"
 	top100http "gitdaily/api/internal/contexts/discovery/top100/adapters/http"
@@ -26,8 +25,6 @@ func handlerFixtures() Handlers {
 		Trending:       trendinghttp.NewTrendingHandler(nil),
 		Top100:         top100http.NewTop100Handler(nil),
 		Daily:          dailyhttp.NewDailyHandler(nil),
-		Repository:     sitehttp.NewHandler(nil),
-		RepositoryStar: sitehttp.NewStarHandler(nil, nil, ""),
 		Auth:           authhttp.NewHandler(nil, authhttp.Options{}),
 		Favorites:      favoriteshttp.NewHandler(nil, nil, ""),
 		Readme:         readmehttp.NewHandler(nil),
@@ -49,9 +46,6 @@ func TestPublicRouteContract(t *testing.T) {
 		"GET /api/v1/trending",
 		"GET /api/v1/top100",
 		"GET /api/v1/daily",
-		"GET /api/v1/site/repository",
-		"GET /api/v1/site/repository/star",
-		"PUT /api/v1/site/repository/star",
 		"GET /api/v1/search",
 		"GET /api/v1/search/inspirations",
 		"GET /api/auth/github",
@@ -67,7 +61,6 @@ func TestPublicRouteContract(t *testing.T) {
 		"POST /api/v1/me/favorites/sync",
 		"GET /api/v1/me/favorites/projects",
 		"GET /api/v1/projects/:owner/:repo",
-		"GET /api/v1/projects/:owner/:repo/readme-media",
 		"GET /api/stats",
 		"GET /api/stats/visit-token",
 		"POST /api/stats/visits",

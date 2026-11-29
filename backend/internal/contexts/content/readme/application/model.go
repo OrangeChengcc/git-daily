@@ -16,15 +16,6 @@ type ReadmeDetail struct {
 	FetchedAt   time.Time
 }
 
-type MediaItem struct {
-	Position    int32
-	Kind        string
-	URL         string
-	AltText     string
-	Title       string
-	Recommended bool
-}
-
 type SyncCandidate struct {
 	Claim        projecttasksapp.Claim
 	ID           string
@@ -50,6 +41,3 @@ type DetailOptions struct {
 	HTMLOnly bool
 }
 
-type MediaResult struct {
-	Media []MediaItem
-}

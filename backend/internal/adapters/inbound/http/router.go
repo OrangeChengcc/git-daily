@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	statisticshttp "gitdaily/api/internal/contexts/analytics/statistics/adapters/http"
 	projectshttp "gitdaily/api/internal/contexts/catalog/projects/adapters/http"
-	sitehttp "gitdaily/api/internal/contexts/community/site/adapters/http"
 	readmehttp "gitdaily/api/internal/contexts/content/readme/adapters/http"
 	dailyhttp "gitdaily/api/internal/contexts/discovery/daily/adapters/http"
 	top100http "gitdaily/api/internal/contexts/discovery/top100/adapters/http"
@@ -25,12 +24,10 @@ type Handlers struct {
 	Trending       *trendinghttp.TrendingHandler
 	Top100         *top100http.Top100Handler
 	Daily          *dailyhttp.DailyHandler
-	Repository     *sitehttp.Handler
 	Auth           *authhttp.Handler
 	Favorites      *favoriteshttp.Handler
 	Readme         *readmehttp.Handler
 	Statistics     *statisticshttp.Handler
-	RepositoryStar *sitehttp.StarHandler
 	Search         *searchhttp.Handler
 }
 
@@ -60,15 +57,11 @@ func NewRouter(h Handlers, ready func(context.Context) error, protection ...gin.
 	router.GET("/api/v1/trending", httpx.Timeout(5*time.Second), h.Trending.List)
 	router.GET("/api/v1/top100", httpx.Timeout(5*time.Second), h.Top100.List)
 	router.GET("/api/v1/daily", httpx.Timeout(5*time.Second), h.Daily.List)
-	router.GET("/api/v1/site/repository", httpx.Timeout(5*time.Second), h.Repository.Get)
-	router.GET("/api/v1/site/repository/star", httpx.Timeout(6*time.Second), h.RepositoryStar.Get)
-	router.PUT("/api/v1/site/repository/star", httpx.Timeout(6*time.Second), h.RepositoryStar.Put)
 	router.GET("/api/v1/search", httpx.Timeout(10*time.Second), h.Search.Search)
 	router.GET("/api/v1/search/inspirations", httpx.Timeout(5*time.Second), h.Search.Inspirations)
 	h.Auth.RegisterRoutes(router.Group("/api/auth"))
 	h.Favorites.RegisterRoutes(router.Group("/api/v1/me/favorites", httpx.Timeout(5*time.Second)))
 	router.GET("/api/v1/projects/:owner/:repo", httpx.Timeout(5*time.Second), h.Readme.Detail)
-	router.GET("/api/v1/projects/:owner/:repo/readme-media", httpx.Timeout(5*time.Second), h.Readme.Media)
 	router.GET("/api/stats", httpx.Timeout(5*time.Second), h.Statistics.Get)
 	router.GET("/api/stats/visit-token", httpx.Timeout(5*time.Second), h.Statistics.VisitToken)
 	router.POST("/api/stats/visits", httpx.Timeout(5*time.Second), h.Statistics.RecordVisit)

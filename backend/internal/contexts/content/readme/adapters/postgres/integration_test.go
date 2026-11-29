@@ -122,7 +122,7 @@ func TestProjectDetailPostgresIntegration(t *testing.T) {
 	bytes := sha256.Sum256([]byte(content))
 	hash := hex.EncodeToString(bytes[:])
 	source := "https://github.com/new/renamed/blob/" + strings.Repeat("a", 40) + "/README.md"
-	if err := store.Save(ctx, "old/repo", source, strings.Repeat("a", 40), hash, content, renderer.ExtractMedia(content, "new/renamed", strings.Repeat("a", 40), "README.md")); err != nil {
+	if err := store.Save(ctx, "old/repo", source, strings.Repeat("a", 40), hash, content); err != nil {
 		t.Fatal(err)
 	}
 	saved := request("/projects/old/repo", 200)
@@ -152,11 +152,7 @@ func TestProjectDetailPostgresIntegration(t *testing.T) {
 	if got.Project.Description != saved.Project.Description || got.Readme == nil || got.Readme.Content == nil || *got.Readme.Content != *saved.Readme.Content || got.Readme.HTML == nil || *got.Readme.HTML != *saved.Readme.HTML {
 		t.Fatal("retiring summaries must preserve introductions, Markdown and HTML", got)
 	}
-	var media int
-	if err := pool.QueryRow(ctx, "SELECT count(*) FROM project_readme_media WHERE project_id='old/repo'").Scan(&media); err != nil || media != 1 {
-		t.Fatal("retiring summaries must preserve media", media, err)
-	}
-	if err := store.Save(ctx, "old/repo", source, strings.Repeat("a", 40), hash, content, nil); err != nil {
+	if err := store.Save(ctx, "old/repo", source, strings.Repeat("a", 40), hash, content); err != nil {
 		t.Fatal("README must save without retired tables", err)
 	}
 	if _, err := provider.DownTo(ctx, 17); err != nil {

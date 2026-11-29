@@ -29,8 +29,6 @@ type projectReadmeMediumRow struct {
 	Recommended bool        `gorm:"column:recommended"`
 }
 
-func (projectReadmeMediumRow) TableName() string { return "project_readme_media" }
-
 type projectReadmeRenderRow struct {
 	ProjectID       string             `gorm:"column:project_id;primaryKey"`
 	ReadmeHash      string             `gorm:"column:readme_hash"`
@@ -72,26 +70,6 @@ type getProjectReadmeDetailRow struct {
 	FetchedAt   pgtype.Timestamptz `gorm:"column:fetched_at;type:timestamptz"`
 	Html        pgtype.Text        `gorm:"column:html;type:text"`
 	RenderedAt  pgtype.Timestamptz `gorm:"column:rendered_at;type:timestamptz"`
-}
-
-type insertProjectReadmeMediaParams struct {
-	ProjectID   string
-	ReadmeHash  string
-	Position    int32
-	Kind        string
-	Url         string
-	AltText     pgtype.Text
-	Title       pgtype.Text
-	Recommended bool
-}
-
-type listCurrentProjectReadmeMediaRow struct {
-	Position    int32       `gorm:"column:position"`
-	Kind        string      `gorm:"column:kind"`
-	Url         string      `gorm:"column:url"`
-	AltText     pgtype.Text `gorm:"column:alt_text;type:text"`
-	Title       pgtype.Text `gorm:"column:title;type:text"`
-	Recommended bool        `gorm:"column:recommended"`
 }
 
 type listReadmeRenderCandidatesRow struct {

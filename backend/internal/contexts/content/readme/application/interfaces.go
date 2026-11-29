@@ -19,7 +19,6 @@ type ProjectReader interface {
 
 type Store interface {
 	ReadDetail(context.Context, string, DetailOptions) (*ReadmeDetail, string, error)
-	ReadMedia(context.Context, string) ([]MediaItem, error)
 	TryLock(context.Context, int32) (func(), bool, error)
 	RenderCandidates(context.Context) ([]RenderCandidate, error)
 	SaveRender(context.Context, RenderCandidate, string) error

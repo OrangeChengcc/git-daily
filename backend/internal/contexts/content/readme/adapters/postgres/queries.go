@@ -20,10 +20,6 @@ func rowError(err error) error {
 	return err
 }
 
-func (q *queries) DeleteProjectReadmeMedia(ctx context.Context, projectID string) error {
-	return q.db.WithContext(ctx).Where("project_id = ?", projectID).Delete(&projectReadmeMediumRow{}).Error
-}
-
 func (q *queries) GetProjectReadme(ctx context.Context, projectID string) (projectReadmeRow, error) {
 	var row projectReadmeRow
 	err := q.db.WithContext(ctx).Where("project_id = ?", projectID).Take(&row).Error
@@ -59,25 +55,6 @@ func (q *queries) GetReadmeSyncState(ctx context.Context, projectID string) (pro
 		return row, sql.ErrNoRows
 	}
 	return row, result.Error
-}
-
-func (q *queries) InsertProjectReadmeMedia(ctx context.Context, arg insertProjectReadmeMediaParams) error {
-	row := projectReadmeMediumRow{ProjectID: arg.ProjectID, ReadmeHash: arg.ReadmeHash, Position: arg.Position, Kind: arg.Kind, Url: arg.Url, AltText: arg.AltText, Title: arg.Title, Recommended: arg.Recommended}
-	return q.db.WithContext(ctx).Create(&row).Error
-}
-
-const listCurrentProjectReadmeMedia = `SELECT m.position, m.kind, m.url, m.alt_text, m.title, m.recommended
-FROM project_readme_media m
-JOIN project_readmes r ON r.project_id = m.project_id AND r.content_hash = m.readme_hash
-WHERE m.project_id = (@p1) AND EXISTS (SELECT 1 FROM projects p WHERE p.id=m.project_id AND p.visibility='public')
-AND NOT EXISTS (SELECT 1 FROM project_tasks s WHERE s.project_id = m.project_id AND s.task_type='readme' AND s.last_result = 'missing')
-ORDER BY m.position
-`
-
-func (q *queries) ListCurrentProjectReadmeMedia(ctx context.Context, projectID string) ([]listCurrentProjectReadmeMediaRow, error) {
-	var items []listCurrentProjectReadmeMediaRow
-	result := q.db.WithContext(ctx).Raw(listCurrentProjectReadmeMedia, sql.Named("p1", projectID)).Scan(&items)
-	return items, result.Error
 }
 
 const listReadmeRenderCandidates = `SELECT r.project_id, r.source_url, r.content_hash, r.content

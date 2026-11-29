@@ -197,10 +197,6 @@ func TestReadmeSyncHTTPIntegration(t *testing.T) {
 	if err != nil || !row.Html.Valid || strings.Contains(row.Html.String, "sponsor.png") || row.Content != content {
 		t.Fatal("raw content and filtered HTML", row, err)
 	}
-	media, err := store.listMediaRows(ctx, "a/good")
-	if err != nil || len(media) != 1 || !strings.Contains(media[0].Url, "diagram.png") {
-		t.Fatal(media, err)
-	}
 	if err := service.SyncReadmes(ctx); err == nil {
 		t.Fatal("network failure must be reported")
 	}
@@ -212,11 +208,11 @@ func TestReadmeSyncHTTPIntegration(t *testing.T) {
 	if err := service.SyncReadmes(ctx); err != nil || calls.Load() != beforeCalls {
 		t.Fatal("future tasks must not be fetched", err)
 	}
-	// Identical results update only state; content, HTML and media row versions stay intact.
+	// Identical results update only state; content and HTML row versions stay intact.
 	versions := func() string {
 		t.Helper()
 		var value string
-		if err := pool.QueryRow(ctx, `SELECT r.xmin::text||'/'||h.xmin::text||'/'||m.xmin::text FROM project_readmes r JOIN project_readme_renders h USING(project_id) JOIN project_readme_media m USING(project_id) WHERE r.project_id='a/good'`).Scan(&value); err != nil {
+		if err := pool.QueryRow(ctx, `SELECT r.xmin::text||'/'||h.xmin::text FROM project_readmes r JOIN project_readme_renders h USING(project_id) WHERE r.project_id='a/good'`).Scan(&value); err != nil {
 			t.Fatal(err)
 		}
 		return value
@@ -237,7 +233,7 @@ func TestReadmeSyncHTTPIntegration(t *testing.T) {
 	}
 	changed, _ := store.queries.GetProjectReadmeDetail(ctx, getProjectReadmeDetailParams{ProjectID: "a/good", RendererVersion: renderer.RendererVersion})
 	if !strings.Contains(changed.Html.String, strings.Repeat("b", 40)+"/docs/diagram.png") {
-		t.Fatal("commit changes must refresh media links", changed)
+		t.Fatal("commit changes must refresh commit-pinned links", changed)
 	}
 	// Absent README hides an old snapshot; a later network error must not resurrect it.
 	goodStatus.Store(404)
@@ -250,9 +246,6 @@ func TestReadmeSyncHTTPIntegration(t *testing.T) {
 	}
 	if _, err := store.queries.GetProjectReadmeDetail(ctx, getProjectReadmeDetailParams{ProjectID: "a/good", RendererVersion: renderer.RendererVersion}); err != sql.ErrNoRows {
 		t.Fatal("old snapshot must be hidden", err)
-	}
-	if media, err := store.listMediaRows(ctx, "a/good"); err != nil || len(media) != 0 {
-		t.Fatal("absent README must hide old media", media, err)
 	}
 	goodStatus.Store(500)
 	due("a/good")

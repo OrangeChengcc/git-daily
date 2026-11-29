@@ -28,6 +28,4 @@ func TestReadmeResponseContract(t *testing.T) {
 	}
 	result.Readme, result.ReadmeStatus = nil, "missing"
 	testutil.AssertJSON(t, newDetailResponse(result), map[string]any{"project": projectJSON, "readme": nil, "readmeStatus": "missing"})
-	testutil.AssertJSON(t, newMediaResponse(application.MediaResult{Media: []application.MediaItem{}}), json.RawMessage(`{"media":[]}`))
-	testutil.AssertJSON(t, newMediaResponse(application.MediaResult{Media: []application.MediaItem{{Position: 1, Kind: "image", URL: "https://example.com/a.png", Recommended: true}}}), json.RawMessage(`{"media":[{"position":1,"kind":"image","url":"https://example.com/a.png","recommended":true}]}`))
 }

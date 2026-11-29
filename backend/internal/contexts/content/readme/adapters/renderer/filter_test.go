@@ -61,10 +61,6 @@ keep-chinese-guide
 			t.Errorf("promotional content %q survived:\n%s", remove, output)
 		}
 	}
-	media := MediaFromHTML(output)
-	if len(media) != 1 || !strings.Contains(media[0].URL, "/docs/logo.png") {
-		t.Fatal("media API must match filtered HTML", media)
-	}
 }
 
 func TestReadmeFiltersWallsAndPreservesIndividualAvatar(t *testing.T) {

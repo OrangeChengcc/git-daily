@@ -99,7 +99,6 @@ Install the package and start the server.
 	handler := modulehttp.NewHandler(application.NewService(store, nil, projectsdb.NewRepository(testutil.GORM(t, pool)), renderer.RenderHTML))
 	router := gin.New()
 	router.GET("/api/v1/projects/:owner/:repo", handler.Detail)
-	router.GET("/api/v1/projects/:owner/:repo/readme-media", handler.Media)
 	done := make(chan struct{}, 1)
 	router.POST("/__e2e/stop", func(c *gin.Context) {
 		c.Status(204)

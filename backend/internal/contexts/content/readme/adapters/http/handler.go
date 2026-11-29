@@ -39,22 +39,6 @@ func (h *Handler) Detail(c *gin.Context) {
 	}
 }
 
-func (h *Handler) Media(c *gin.Context) {
-	w, r := c.Writer, c.Request
-	request := parseProjectRequest(c)
-	media, err := h.service.Media(r.Context(), request.projectID())
-	switch {
-	case errors.Is(err, application.ErrInvalidProjectID):
-		respond(w, http.StatusBadRequest, ErrorResponse{Error: "无效的项目编号"})
-	case errors.Is(err, application.ErrProjectNotFound):
-		respond(w, http.StatusNotFound, ErrorResponse{Error: "项目不存在"})
-	case err != nil:
-		respond(w, http.StatusServiceUnavailable, ErrorResponse{Error: "README 媒体暂时不可用"})
-	default:
-		respond(w, http.StatusOK, newMediaResponse(media))
-	}
-}
-
 func respond(w http.ResponseWriter, status int, body any) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Content-Type", "application/json")
@@ -63,7 +47,7 @@ func respond(w http.ResponseWriter, status int, body any) {
 	_ = json.NewEncoder(w).Encode(body)
 }
 
-// ProjectRequest is shared by the detail and README media routes.
+// ProjectRequest identifies a repository path in HTTP detail requests.
 type ProjectRequest struct {
 	Owner      string
 	Repository string
@@ -83,23 +67,10 @@ type ReadmeResponse struct {
 	FetchedAt   time.Time `json:"fetchedAt"`
 }
 
-type MediaItemResponse struct {
-	Position    int32  `json:"position"`
-	Kind        string `json:"kind"`
-	URL         string `json:"url"`
-	AltText     string `json:"altText,omitempty"`
-	Title       string `json:"title,omitempty"`
-	Recommended bool   `json:"recommended"`
-}
-
 type DetailResponse struct {
 	Project      projectview.ProjectResponse `json:"project"`
 	Readme       *ReadmeResponse             `json:"readme"`
 	ReadmeStatus string                      `json:"readmeStatus"`
-}
-
-type MediaResponse struct {
-	Media []MediaItemResponse `json:"media"`
 }
 
 func newDetailResponse(result application.DetailResult) DetailResponse {
@@ -113,17 +84,6 @@ func newDetailResponse(result application.DetailResult) DetailResponse {
 		response.Readme = &readme
 	}
 	return response
-}
-
-func newMediaResponse(result application.MediaResult) MediaResponse {
-	var items []MediaItemResponse
-	if result.Media != nil {
-		items = make([]MediaItemResponse, len(result.Media))
-		for i, item := range result.Media {
-			items[i] = MediaItemResponse(item)
-		}
-	}
-	return MediaResponse{Media: items}
 }
 
 // ErrorResponse is the public error body.

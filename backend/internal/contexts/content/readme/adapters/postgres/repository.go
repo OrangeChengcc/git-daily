@@ -29,18 +29,7 @@ func (r *Repository) snapshot(ctx context.Context, projectID string) (projectRea
 	return r.queries.GetProjectReadme(ctx, projectID)
 }
 
-func (r *Repository) listMediaRows(ctx context.Context, projectID string) ([]listCurrentProjectReadmeMediaRow, error) {
-	items, err := r.queries.ListCurrentProjectReadmeMedia(ctx, projectID)
-	if err != nil {
-		return nil, err
-	}
-	if items == nil {
-		items = []listCurrentProjectReadmeMediaRow{}
-	}
-	return items, nil
-}
-
-func (r *Repository) Save(ctx context.Context, projectID, sourceURL, commitSHA, hash, content string, media []renderer.Media) error {
+func (r *Repository) Save(ctx context.Context, projectID, sourceURL, commitSHA, hash, content string) error {
 	rendered, err := renderer.RenderHTML(content, sourceURL)
 	if err != nil {
 		return err
@@ -59,13 +48,13 @@ func (r *Repository) Save(ctx context.Context, projectID, sourceURL, commitSHA, 
 		return nil
 	}
 	queries := r.queries.WithTx(tx)
-	if err := saveSnapshot(ctx, queries, projectID, sourceURL, commitSHA, hash, content, rendered, media); err != nil {
+	if err := saveSnapshot(ctx, queries, projectID, sourceURL, commitSHA, hash, content, rendered); err != nil {
 		return err
 	}
 	return tx.Commit().Error
 }
 
-func saveSnapshot(ctx context.Context, queries *queries, projectID, sourceURL, commitSHA, hash, content, rendered string, media []renderer.Media) error {
+func saveSnapshot(ctx context.Context, queries *queries, projectID, sourceURL, commitSHA, hash, content, rendered string) error {
 	if err := queries.UpsertProjectReadme(ctx, upsertProjectReadmeParams{
 		ProjectID: projectID, SourceUrl: sourceURL, CommitSha: text(commitSHA), ContentHash: hash,
 		Content: content, ContentBytes: int32(len([]byte(content))), Etag: pgtype.Text{}, FetchedAt: pgtype.Timestamptz{Time: time.Now().UTC(), Valid: true},
@@ -76,17 +65,6 @@ func saveSnapshot(ctx context.Context, queries *queries, projectID, sourceURL, c
 		ProjectID: projectID, ReadmeHash: hash, SourceUrl: sourceURL, RendererVersion: renderer.RendererVersion, Html: rendered,
 	}); err != nil {
 		return err
-	}
-	if err := queries.DeleteProjectReadmeMedia(ctx, projectID); err != nil {
-		return err
-	}
-	for index, item := range media {
-		if err := queries.InsertProjectReadmeMedia(ctx, insertProjectReadmeMediaParams{
-			ProjectID: projectID, ReadmeHash: hash, Position: int32(index), Kind: item.Kind, Url: item.URL,
-			AltText: text(item.AltText), Title: text(item.Title), Recommended: item.Recommended,
-		}); err != nil {
-			return err
-		}
 	}
 	return nil
 }
@@ -130,7 +108,7 @@ func (r *Repository) saveChecked(ctx context.Context, projectID, sourceURL, comm
 		if err != nil {
 			return err
 		}
-		if err := saveSnapshot(ctx, queries, projectID, sourceURL, commitSHA, hash, content, rendered, renderer.MediaFromHTML(rendered)); err != nil {
+		if err := saveSnapshot(ctx, queries, projectID, sourceURL, commitSHA, hash, content, rendered); err != nil {
 			return err
 		}
 	}
@@ -188,18 +166,6 @@ func (r *Repository) SaveRender(ctx context.Context, candidate application.Rende
 	}); err != nil {
 		return err
 	}
-	// Media API follows the filtered HTML too, including version-only rebuilds.
-	if err := queries.DeleteProjectReadmeMedia(ctx, candidate.ProjectID); err != nil {
-		return err
-	}
-	for position, item := range renderer.MediaFromHTML(rendered) {
-		if err := queries.InsertProjectReadmeMedia(ctx, insertProjectReadmeMediaParams{
-			ProjectID: candidate.ProjectID, ReadmeHash: candidate.ContentHash, Position: int32(position),
-			Kind: item.Kind, Url: item.URL, AltText: text(item.AltText), Title: text(item.Title), Recommended: item.Recommended,
-		}); err != nil {
-			return err
-		}
-	}
 	return tx.Commit().Error
 }
 
@@ -234,18 +200,6 @@ func (r *Repository) ReadDetail(ctx context.Context, id string, options applicat
 		detail.HTML = &snapshot.Html.String
 	}
 	return detail, status, nil
-}
-
-func (r *Repository) ReadMedia(ctx context.Context, id string) ([]application.MediaItem, error) {
-	items, err := r.listMediaRows(ctx, id)
-	if err != nil {
-		return nil, err
-	}
-	media := make([]application.MediaItem, 0, len(items))
-	for _, item := range items {
-		media = append(media, application.MediaItem{Position: item.Position, Kind: item.Kind, URL: item.Url, AltText: optional(item.AltText), Title: optional(item.Title), Recommended: item.Recommended})
-	}
-	return media, nil
 }
 
 func optional(value pgtype.Text) string {

@@ -54,21 +54,6 @@ func (s *Service) Detail(ctx context.Context, id string, options DetailOptions) 
 	return DetailResult{Project: project, Readme: readme, ReadmeStatus: status, HTMLOnly: options.HTMLOnly}, nil
 }
 
-func (s *Service) Media(ctx context.Context, id string) (MediaResult, error) {
-	if !projectIDPattern.MatchString(id) {
-		return MediaResult{}, ErrInvalidProjectID
-	}
-	project, err := s.projects.GetProject(ctx, id)
-	if errors.Is(err, catalogapi.ErrNotFound) {
-		return MediaResult{}, ErrProjectNotFound
-	}
-	if err != nil {
-		return MediaResult{}, err
-	}
-	items, err := s.store.ReadMedia(ctx, project.ID)
-	return MediaResult{Media: items}, err
-}
-
 var projectIDPattern = regexp.MustCompile(`^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$`)
 
 // UsePause configures the shared pause before starting background workers.

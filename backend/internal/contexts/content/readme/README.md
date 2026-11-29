@@ -6,7 +6,7 @@
 
 | 文件 | 职责 |
 | --- | --- |
-| `adapters/http/handler.go` | 项目详情与媒体的 HTTP 输入输出、解析与响应转换 |
+| `adapters/http/handler.go` | 项目详情的 HTTP 输入输出、解析与响应转换 |
 | `application/service.go` | 业务用例、规则和依赖协调 |
 | `application/model.go` | 业务实体、输入和用例结果，不带 JSON/GORM 标签 |
 | `application/interfaces.go` | 业务依赖契约；只使用业务类型 |
@@ -32,7 +32,7 @@
 
 每次先获取默认分支真实 commit，再获取对应 README，通常两个 GitHub 请求，保证相对资源固定在同一版本。只有 commit 获取成功且 README 接口返回 404 才判定没有 README；仓库不存在、无权限、网络错误及限流不会误判为空。
 
-比较正文 SHA-256、来源 URL（commit 与路径）、渲染器版本。全部相同只更新检查状态，不重写原文、HTML 或媒体；变化时在事务中一起发布。原文不变但 commit 变化仍会更新资源链接。失败和缺失都不会删除原始快照；缺失状态会隐藏旧内容与媒体，直到重新获取成功。
+比较正文 SHA-256、来源 URL（commit 与路径）、渲染器版本。全部相同只更新检查状态，不重写原文或 HTML；变化时在事务中一起发布。原文不变但 commit 变化仍会更新资源链接。失败和缺失都不会删除原始快照；缺失状态会隐藏旧内容，直到重新获取成功。
 
 ## 预渲染与过滤
 
@@ -45,9 +45,9 @@ Go 使用 Goldmark GFM 生成 HTML，通过 Bluemonday 清理脚本、事件、i
 - 移除没有说明文字且至少三个 GitHub/Gravatar 头像组成的独立头像墙。
 - 保留技术 Support、Contributing、Acknowledgements、项目 Logo、单个作者头像及正文中的普通链接。非标准赞助标题可能保留，需要以样例扩展规则，避免误删正文。
 
-媒体记录从最终安全 HTML 提取，已过滤头像不会继续出现在媒体接口中。图片、动图和视频由浏览器直接加载 HTTPS 外链，本站不下载或代理。相对链接按 README 路径解析并固定到 commit；图片懒加载，视频保留控件且不预加载，锚点加 `user-content-` 前缀。
+图片、动图和视频由浏览器直接加载 HTTPS 外链，本站不下载或代理。相对链接按 README 路径解析并固定到 commit；图片懒加载，视频保留控件且不预加载，锚点加 `user-content-` 前缀。
 
-`make render-readmes` 从已有原文重新生成当前渲染器版本的 HTML 与媒体，不请求 GitHub。启动及周期任务也先补齐缺失/过期 HTML。修改过滤或渲染规则时递增 `rendererVersion`；发布回填结果时锁定并校验当前快照，避免覆盖并发同步后的内容。
+`make render-readmes` 从已有原文重新生成当前渲染器版本的 HTML，不请求 GitHub。启动及周期任务也先补齐缺失/过期 HTML。修改过滤或渲染规则时递增 `rendererVersion`；发布回填结果时锁定并校验当前快照，避免覆盖并发同步后的内容。
 
 ## API 与运维
 
@@ -70,7 +70,7 @@ cd backend
 TEST_DATABASE_URL=postgres://... go test -race ./internal/contexts/content/readme ./internal/adapters/outbound/github ./cmd/db
 ```
 
-集成测试覆盖 3000 项目错峰、迁移回滚重升、导入任务、批次上限、七天周期、内容幂等、失败退避、共享锁、进程内共享限流、缺失后恢复、原文保留及 HTTP 详情和媒体返回。过滤测试覆盖标题层级/HTML 包装、技术文档保留与媒体一致性。
+集成测试覆盖 3000 项目错峰、迁移回滚重升、导入任务、批次上限、七天周期、内容幂等、失败退避、共享锁、进程内共享限流、缺失后恢复、原文保留及 HTTP 详情返回。过滤测试覆盖标题层级/HTML 包装与技术文档保留。
 
 浏览器回归可启动隔离数据夹具：
 
@@ -89,12 +89,12 @@ API_BASE_URL=http://127.0.0.1:18080 ../node_modules/.bin/next start --hostname 1
 
 ## 分层阅读入口
 
-`adapters/http/handler.go` 适配详情与媒体 HTTP；`application/service.go` 组织查询，`application/sync_service.go` 处理同步、初始化和重渲染用例，`../../../process/projecttasks/adapters/jobs/scheduler.go` 统一决定启动及周期执行时机。`application/interfaces.go` 定义存储、项目读取与 GitHub 能力，`application/model.go` 与 `application/errors.go` 定义业务结果和错误。`adapters/postgres/repository.go` 负责 GORM、事务、存储锁和行转换，Service 不接触 GORM 或连接池。
+`adapters/http/handler.go` 适配详情 HTTP；`application/service.go` 组织查询，`application/sync_service.go` 处理同步、初始化和重渲染用例，`../../../process/projecttasks/adapters/jobs/scheduler.go` 统一决定启动及周期执行时机。`application/interfaces.go` 定义存储、项目读取与 GitHub 能力，`application/model.go` 与 `application/errors.go` 定义业务结果和错误。`adapters/postgres/repository.go` 负责 GORM、事务、存储锁和行转换，Service 不接触 GORM 或连接池。
 
 统一格式见 [后端架构规范](../../../../../docs/backend-architecture.md)。
 
 ## 模块内的模型与查询
 
-README、媒体、渲染和同步状态的私有行类型位于 `adapters/postgres/persistence_model.go`，SQL/GORM 查询位于 `adapters/postgres/queries.go`，业务实体、用例结果位于 `application/model.go`，HTTP 输入输出和转换位于 `adapters/http/handler.go`。
+README、渲染和同步状态的私有行类型位于 `adapters/postgres/persistence_model.go`，SQL/GORM 查询位于 `adapters/postgres/queries.go`，业务实体、用例结果位于 `application/model.go`，HTTP 输入输出和转换位于 `adapters/http/handler.go`。
 
-公开读取只返回 visibility=public 的项目；缓存命中也查询当前可见性，数据库故障时不会返回未经验证的旧快照。README/媒体与模型输入同样受此边界约束，迁移 00041 在可见性变更时清理衍生内容并撤销任务租约。
+公开读取只返回 visibility=public 的项目；缓存命中也查询当前可见性，数据库故障时不会返回未经验证的旧快照。README 与模型输入同样受此边界约束，迁移 00041 在可见性变更时清理衍生内容并撤销任务租约。迁移 00042 删除未使用的 README 媒体外链表。

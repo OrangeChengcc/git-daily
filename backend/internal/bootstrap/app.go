@@ -11,9 +11,6 @@ import (
 	projectsdb "gitdaily/api/internal/contexts/catalog/projects/adapters/postgres"
 	projectscache "gitdaily/api/internal/contexts/catalog/projects/adapters/redis"
 	projectsapp "gitdaily/api/internal/contexts/catalog/projects/application"
-	sitehttp "gitdaily/api/internal/contexts/community/site/adapters/http"
-	sitecache "gitdaily/api/internal/contexts/community/site/adapters/redis"
-	siteapp "gitdaily/api/internal/contexts/community/site/application"
 	descriptiondb "gitdaily/api/internal/contexts/content/description/adapters/postgres"
 	descriptionclient "gitdaily/api/internal/contexts/content/description/adapters/upstream"
 	descriptionapp "gitdaily/api/internal/contexts/content/description/application"
@@ -81,7 +78,7 @@ func Run(ctx context.Context, cfg config.Config, mode Mode) error {
 	}
 	defer postgres.Close(pool)
 	schemaCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
-	err = pool.WithContext(schemaCtx).Exec("SELECT 1 FROM projects p LEFT JOIN user_favorites f ON f.project_id = p.id LEFT JOIN project_readmes r ON r.project_id = p.id LEFT JOIN project_readme_media rm ON rm.project_id = p.id LEFT JOIN project_search_documents sd ON sd.project_id = p.id LEFT JOIN project_tasks t ON t.project_id = p.id LIMIT 0").Error
+	err = pool.WithContext(schemaCtx).Exec("SELECT 1 FROM projects p LEFT JOIN user_favorites f ON f.project_id = p.id LEFT JOIN project_readmes r ON r.project_id = p.id LEFT JOIN project_search_documents sd ON sd.project_id = p.id LEFT JOIN project_tasks t ON t.project_id = p.id LIMIT 0").Error
 	cancel()
 	if err != nil {
 		return fmt.Errorf("database schema unavailable; run make db-init")
@@ -93,7 +90,7 @@ func Run(ctx context.Context, cfg config.Config, mode Mode) error {
 		return fmt.Errorf("README rendering schema unavailable; run make db-migrate")
 	}
 	var visibilityTriggers int64
-	if err := pool.WithContext(ctx).Raw("SELECT count(*) FROM pg_trigger WHERE NOT tgisinternal AND ((tgrelid=to_regclass('projects') AND tgname='projects_visibility_boundary') OR (tgrelid IN (to_regclass('project_readmes'),to_regclass('project_readme_renders'),to_regclass('project_readme_media'),to_regclass('project_search_documents')) AND tgname IN ('public_readmes','public_renders','public_media','public_search')))").Scan(&visibilityTriggers).Error; err != nil || visibilityTriggers != 5 {
+	if err := pool.WithContext(ctx).Raw("SELECT count(*) FROM pg_trigger WHERE NOT tgisinternal AND ((tgrelid=to_regclass('projects') AND tgname='projects_visibility_boundary') OR (tgrelid IN (to_regclass('project_readmes'),to_regclass('project_readme_renders'),to_regclass('project_search_documents')) AND tgname IN ('public_readmes','public_renders','public_search')))").Scan(&visibilityTriggers).Error; err != nil || visibilityTriggers != 4 {
 		return fmt.Errorf("public visibility boundary unavailable; run make db-migrate")
 	}
 	redis := redisplatform.NewClient(cfg.RedisAddr, cfg.RedisPassword)
@@ -144,7 +141,6 @@ func Run(ctx context.Context, cfg config.Config, mode Mode) error {
 		_, err := descriptionService.ProcessBatch(ctx)
 		return err
 	}
-	siteRepository := siteapp.NewService(client, sitecache.NewCache(redis))
 	webClient, err := github.NewTrendingClient("https://github.com", cfg.GitHubWebProxy)
 	if err != nil {
 		return err
@@ -218,7 +214,6 @@ func Run(ctx context.Context, cfg config.Config, mode Mode) error {
 		return err
 	}
 	starService := starsapp.NewService(tokenRepository, oauth, starClient)
-	repositoryStar := sitehttp.NewStarHandler(login, siteapp.NewStarService(starService, siteRepository), cfg.AppBaseURL)
 	favoriteSync := favoritesapp.NewSyncService(favoriteRepository, starService, repository, projectCache)
 	favoriteHandler := favoriteshttp.NewHandler(favoritesapp.NewService(favoriteRepository, favoriteSync, repository), login, cfg.AppBaseURL)
 	// Keep scheduler traffic out of the HTTP pool. Background jobs can hold a
@@ -281,8 +276,6 @@ func Run(ctx context.Context, cfg config.Config, mode Mode) error {
 		Trending:       trendinghttp.NewTrendingHandler(official),
 		Top100:         top100http.NewTop100Handler(top100),
 		Daily:          dailyhttp.NewDailyHandler(daily),
-		Repository:     sitehttp.NewHandler(siteRepository),
-		RepositoryStar: repositoryStar,
 		Auth:           login,
 		Favorites:      favoriteHandler,
 		Readme:         readmeHandler,

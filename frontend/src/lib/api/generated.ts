@@ -58,41 +58,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/site/repository": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** 获取 GitDaily 仓库公开 Star 数，10 分钟刷新，失败保留上次成功快照 */
-        get: operations["getSiteRepository"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/site/repository/star": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** 查询当前用户是否 Star GitDaily，使用会话和用户 GitHub Token，不缓存响应 */
-        get: operations["getMySiteRepositoryStar"];
-        /** 幂等 Star 固定 GitDaily 仓库，成功后使公开总数缓存失效，不直接写入站内收藏 */
-        put: operations["starSiteRepository"];
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/stats": {
         parameters: {
             query?: never;
@@ -283,23 +248,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/projects/{owner}/{repo}/readme-media": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** 获取当前 README 中解析出的外部媒体链接，不下载媒体文件 */
-        get: operations["listProjectReadmeMedia"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/me/favorites/projects": {
         parameters: {
             query?: never;
@@ -394,29 +342,6 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
-        SiteRepositoryStar: {
-            starred: boolean;
-        };
-        SiteRepositoryStarError: {
-            /** @enum {string} */
-            code: "login_required" | "auth_unavailable" | "origin_rejected" | "github_reauthorization_required" | "github_permission_required" | "github_rate_limited" | "github_unavailable";
-            error: string;
-        };
-        SiteRepository: {
-            /** @enum {string} */
-            repository: "OrangeChengcc/git-daily";
-            /** @enum {string} */
-            htmlUrl: "https://github.com/OrangeChengcc/git-daily";
-            /** Format: int64 */
-            stars: number;
-            /**
-             * Format: date-time
-             * @description 本站成功从 GitHub 读取数量的时间
-             */
-            updatedAt: string;
-            /** @description 最新刷新失败时为 true，保留上次成功数量及时间 */
-            unavailable: boolean;
-        };
         SiteStatistics: {
             /**
              * Format: int64
@@ -463,19 +388,6 @@ export interface components {
         FavoriteMutation: {
             /** @description owner/repository 项目编号 */
             projectId: string;
-        };
-        ReadmeMediaResponse: {
-            media: components["schemas"]["ReadmeMedia"][];
-        };
-        ReadmeMedia: {
-            position: number;
-            /** @enum {string} */
-            kind: "image" | "animation" | "video";
-            /** Format: uri */
-            url: string;
-            altText?: string;
-            title?: string;
-            recommended: boolean;
         };
         Health: {
             /** @enum {string} */
@@ -646,26 +558,6 @@ export interface components {
         };
     };
     responses: {
-        /** @description 401 为站内会话失效；403 为 origin_rejected；409 为 GitHub 需要重新授权；503 为认证依赖或 GitHub 暂不可用。code 区分原因，不返回上游响应或 Token */
-        SiteRepositoryStarFailure: {
-            headers: {
-                [name: string]: unknown;
-            };
-            content: {
-                "application/json": components["schemas"]["SiteRepositoryStarError"];
-            };
-        };
-        /** @description GitHub 请求限流；不作为授权不足处理，不撤销 Token */
-        SiteRepositoryStarRateLimited: {
-            headers: {
-                /** @description 距离可重试的秒数，向上取整 */
-                "Retry-After"?: number;
-                [name: string]: unknown;
-            };
-            content: {
-                "application/json": components["schemas"]["SiteRepositoryStarError"];
-            };
-        };
         /** @description 发起登录每来源 10 次/分钟、全站 100 次/分钟；回调独立为每来源 30 次/分钟、全站 300 次/分钟。超限不消费授权流程或修改 Cookie */
         LoginRateLimited: {
             headers: {
@@ -805,85 +697,6 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-        };
-    };
-    getSiteRepository: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description 仓库 Star 快照；updatedAt 为本站获取时间，unavailable 表示正在返回旧值 */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SiteRepository"];
-                };
-            };
-            /** @description 尚无成功快照且 GitHub 暂不可用 */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Error"];
-                };
-            };
-        };
-    };
-    getMySiteRepositoryStar: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description GitHub 204 表示已 Star，404 表示未 Star；不读取全量收藏 */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SiteRepositoryStar"];
-                };
-            };
-            401: components["responses"]["SiteRepositoryStarFailure"];
-            409: components["responses"]["SiteRepositoryStarFailure"];
-            429: components["responses"]["SiteRepositoryStarRateLimited"];
-            503: components["responses"]["SiteRepositoryStarFailure"];
-        };
-    };
-    starSiteRepository: {
-        parameters: {
-            query?: never;
-            header: {
-                /** @description 必须与 APP_BASE_URL 完全一致；拒绝 Sec-Fetch-Site 为 cross-site */
-                Origin: string;
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description GitHub 已确认 Star；重复操作安全，缓存失效失败不影响成功结果 */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            401: components["responses"]["SiteRepositoryStarFailure"];
-            403: components["responses"]["SiteRepositoryStarFailure"];
-            409: components["responses"]["SiteRepositoryStarFailure"];
-            429: components["responses"]["SiteRepositoryStarRateLimited"];
-            503: components["responses"]["SiteRepositoryStarFailure"];
         };
     };
     getSiteStatistics: {
@@ -1282,47 +1095,6 @@ export interface operations {
                 };
             };
             /** @description 项目详情暂时不可用 */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Error"];
-                };
-            };
-        };
-    };
-    listProjectReadmeMedia: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                owner: string;
-                repo: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description 当前 README 的图片、动图和视频外链 */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ReadmeMediaResponse"];
-                };
-            };
-            /** @description 项目编号无效 */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Error"];
-                };
-            };
-            /** @description README 媒体暂时不可用 */
             503: {
                 headers: {
                     [name: string]: unknown;

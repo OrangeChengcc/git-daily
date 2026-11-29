@@ -30,13 +30,13 @@
 
 `00023_shared_github_sync_pause.sql` 将初版项目限流表升级为 `github_api_sync_control`，合并旧 README 暂停值，项目资料、README、Trending、Top100 共用。Down 保留暂停值并恢复旧表名；原调度时间不重置。升级前先备份并停止旧后端，规则见 [项目模块](../../backend/internal/contexts/catalog/projects/README.md)。
 
-`00020_readme_sync_schedule.sql` 为状态表增加 pending/ready/missing/failed 状态，回填已有项目的七天错峰计划，未获取项目立即到期；保留已存在的检查时间。新增项目触发器覆盖所有导入路径，`readme_sync_control` 持久化限流恢复时间。Down 移除状态列、触发器和暂停表，保留原始 README、HTML、媒体及检查时间。升级前先备份并停止旧后端。规则见 [README 模块](../../backend/internal/contexts/content/readme/README.md)。
+`00020_readme_sync_schedule.sql` 为状态表增加 pending/ready/missing/failed 状态，回填已有项目的七天错峰计划，未获取项目立即到期；保留已存在的检查时间。新增项目触发器覆盖所有导入路径，`readme_sync_control` 持久化限流恢复时间。Down 移除状态列、触发器和暂停表，保留原始 README、HTML 及检查时间。升级前先备份并停止旧后端。规则见 [README 模块](../../backend/internal/contexts/content/readme/README.md)。
 
 `00019_project_readme_sync_state.sql` 新增独立 README 同步状态表，不向 `projects` 添加字段。`project_id` 为主键并引用项目，删除项目时级联清理；`next_check_at` 默认为当前时间，通过 `(next_check_at, project_id)` 索引查询到期项目；`last_checked_at` 记录最近成功检查时间（内容未变也算成功），首次成功前为空；`failure_count` 为非负连续失败次数，默认 0。迁移仅创建空表，不回填现有项目，也不接入七天轮换或失败重试调度；Down 仅删除该状态表。
 
-`00018_drop_readme_summaries.sql` 删除已停用的 `project_readme_summaries` 和 `project_readme_summary_jobs`，不修改项目简介、README 原文、HTML 和媒体。删除前应备份数据库；Down 仅重建空表与索引，历史摘要和任务需从备份恢复。00012 / 00015 等历史迁移保留，确保新建数据库按原顺序升级。
+`00018_drop_readme_summaries.sql` 删除已停用的 `project_readme_summaries` 和 `project_readme_summary_jobs`，不修改项目简介、README 原文和 HTML。删除前应备份数据库；Down 仅重建空表与索引，历史摘要和任务需从备份恢复。00012 / 00015 等历史迁移保留，确保新建数据库按原顺序升级。
 
-`00017_project_readme_renders.sql` 新增 `project_readme_renders`，保存安全 HTML 片段、来源正文哈希、来源 URL、渲染器版本及生成时间。原文和 AI 数据不变；升级后运行 `make render-readmes` 从已有原文回填，服务启动和周期任务也会自动补齐。Down 仅删除可再生成的 HTML，保留 README 原文、媒体及摘要。
+`00017_project_readme_renders.sql` 新增 `project_readme_renders`，保存安全 HTML 片段、来源正文哈希、来源 URL、渲染器版本及生成时间。原文和 AI 数据不变；升级后运行 `make render-readmes` 从已有原文回填，服务启动和周期任务也会自动补齐。Down 仅删除可再生成的 HTML，保留 README 原文及摘要。
 
 `00016_top100_snapshots.sql` 新增榜单版本表 `top100_snapshots` 和排名关联表 `top100_entries`。仅保存来源、时间、数量和项目排名，所有展示资料继续关联现有项目。包含名次范围、唯一约束、外键及最新已发布快照索引；迁移创建空表；后续由 00027 简化，00028 删除专用表并改存 Redis。字段和回退见 [迁移 SQL](00016_top100_snapshots.sql)。
 
@@ -48,7 +48,7 @@
 
 `00009_user_favorites.sql` 新增 user_favorites 关系表。每个登录用户对同一项目最多有一条收藏记录，项目编号引用 projects.id；新增时保存 created_at，收藏接口按该时间倒序返回。重复收藏和重复取消保持幂等，用户或项目删除时级联清理关系。
 
-`00012_project_readmes_and_summaries.sql` 新增 README 当前快照、摘要、媒体外链和可重试摘要任务表。README 原文限制为 1 MiB，媒体只保存从 Markdown/HTML 中解析出的 HTTPS 外链，不下载图片、动图或视频。摘要任务按 README SHA-256 去重，AI 生成成功后写入项目简介（00015 起存放于 project_enrichments）；AI 未配置时保留待处理任务。这是历史结构，00018 会删除两张摘要表。
+`00012_project_readmes_and_summaries.sql` 新增 README 当前快照、摘要、媒体外链和可重试摘要任务表。README 原文限制为 1 MiB，媒体只保存从 Markdown/HTML 中解析出的 HTTPS 外链，不下载图片、动图或视频。摘要任务按 README SHA-256 去重，AI 生成成功后写入项目简介（00015 起存放于 project_enrichments）；AI 未配置时保留待处理任务。这是历史结构，00018 会删除两张摘要表，00042 会删除媒体外链表。
 
 `00013_project_search.sql` 新增项目搜索文档和可重试的语义索引任务。搜索文档把项目简介、Topics 和 README 摘要整理为 `search_text`，并按内容哈希、Embedding 模型和流水线版本生成任务。当前开发环境未安装 pgvector，`embedding` 暂存为 JSON 数组；安装 pgvector 后可转换为 `vector(D)` 并建立向量索引。项目元数据和 README 仍从原表关联读取，不在搜索表重复保存。
 
@@ -82,7 +82,7 @@ PostgreSQL 无法直接调整实际列顺序，因此 00004 在事务中锁表�
 
 18 张其余业务表迁移前后行数一致，其中 15 张内容摘要一致；projects、project_readmes 和 project_readme_renders 因后台同步继续刷新而变化。进一步从备份还原到临时审计 schema 对照，未丢失原有记录，字段差异已记录，审计 schema 已删除。项目简介、标签、收藏等保持完整，健康及项目详情接口返回 200。
 
-Go 测试、vet 和隔离 schema 的 race 集成测试通过，覆盖已有摘要数据删除、简介/README/HTML/媒体保留、重复升级、回滚空表及重新升级。历史迁移未修改。
+Go 测试、vet 和隔离 schema 的 race 集成测试通过，覆盖已有摘要数据删除、简介/README/HTML 保留、重复升级、回滚空表及重新升级。历史迁移未修改。
 
 `00022_hybrid_search.sql` 启用 public.vector 扩展，将搜索文档的 JSON 向量转换为固定 1024 维 pgvector，新增关键词全文索引、索引任务输入快照及超时任务查询索引。Down 恢复 JSON 数组，保留共享扩展。部署前需要安装 pgvector，生产镜像配置见 [Docker 部署说明](../../deploy/docker-production.md)。
 
