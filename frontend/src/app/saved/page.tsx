@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { SavedProjects } from "@/features/projects/components/saved-projects";
+import { SavedProjects } from "@/features/favorites/components/saved-projects";
 
 export const dynamic = "force-dynamic";
 

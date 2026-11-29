@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"gitdaily/api/internal/config"
+	riverjobs "gitdaily/api/internal/process/projecttasks/adapters/river"
 
 	_ "github.com/jackc/pgx/v5/stdlib"
 	"github.com/pressly/goose/v3"
@@ -52,6 +53,9 @@ func run() error {
 		}
 		if _, err := provider.Up(ctx); err != nil {
 			return err
+		}
+		if err := riverjobs.Migrate(ctx, database); err != nil {
+			return fmt.Errorf("migrate River: %w", err)
 		}
 		slog.Info("schema migrations applied")
 	}

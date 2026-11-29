@@ -3,12 +3,12 @@
 import { useCallback, useEffect, useRef } from "react";
 import { Icon } from "@/components/ui/icon";
 
-interface SearchBoxProps {
+interface SavedProjectSearchProps {
   query: string;
   onQueryChange: (query: string) => void;
 }
 
-export function SearchBox({ query, onQueryChange }: SearchBoxProps) {
+export function SavedProjectSearch({ query, onQueryChange }: SavedProjectSearchProps) {
   const inputRef = useRef<HTMLInputElement>(null);
 
   const focusSearch = useCallback(() => {

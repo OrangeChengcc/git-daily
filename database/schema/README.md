@@ -14,9 +14,9 @@
 
 `00031_merge_project_description.sql` 将 enrichment 的 description 逐字迁入 projects.description（NOT NULL DEFAULT ''），移除独立简介表及时间戳，重建项目生成/搜索触发器并保留全部任务状态。project_catalog 成为项目表的兼容视图。Down 保留当前简介并恢复独立表，原时间戳不能恢复；升级前完整备份。
 
-`00030_unify_project_tasks.sql` 将 metadata/readme/description/search 四类调度迁至 `project_tasks`，业务内容保持独立。迁移旧到期计划、失败与待执行请求后移除三张旧任务状态表及 enrichment 任务字段。数据库触发器在源内容事务中请求下游任务，支持租约令牌、请求合并和失败重试。升级前备份并停止旧后端；完整字段和回退限制见 [项目统一任务](../../docs/project-tasks.md)。
+`00030_unify_project_tasks.sql` 将 metadata/readme/description/search 四类调度迁至 `project_tasks`，业务内容保持独立。迁移旧到期计划、失败与待执行请求后移除三张旧任务状态表及 enrichment 任务字段。数据库触发器在源内容事务中请求下游任务，支持租约令牌、请求合并和失败重试。升级前备份并停止旧后端；完整字段和回退限制见 [迁移 SQL](00030_unify_project_tasks.sql)。
 
-`00025_daily_recommendations.sql` 保存每日发布的固定项目名单与顺序，使用北京时间日期、连续位置和稳定 `projects.id`。主键及唯一约束防止当期位置或项目重复，项目删除受限，项目/日期索引用于 30 天冷却。生成锁与事务发布由推荐 Repository 维护。Down 只删除推荐历史，不修改项目及收藏。完整规则见 [每日推荐](../../docs/daily-recommendations.md)。
+`00025_daily_recommendations.sql` 保存每日发布的固定项目名单与顺序，使用北京时间日期、连续位置和稳定 `projects.id`。主键及唯一约束防止当期位置或项目重复，项目删除受限，项目/日期索引用于 30 天冷却。生成锁与事务发布由推荐 Repository 维护。Down 只删除推荐历史，不修改项目及收藏。完整规则见 [每日推荐模块](../../backend/internal/contexts/discovery/daily/README.md)。
 
 `00026_project_description_jobs.sql` 将项目简介与单项目生成任务合并到 `project_enrichments`。删除历史生成版本字段，新增 pending/processing/ready/failed/skipped 状态、重试次数、可领取时间、锁定时间和错误信息。任务只填充空简介，项目名称、GitHub 原始简介和 Topics 由 Go worker 批量提交给配置的 DeepSeek API；不保存 README、原始模型响应或生成历史。
 
@@ -38,7 +38,7 @@
 
 `00017_project_readme_renders.sql` 新增 `project_readme_renders`，保存安全 HTML 片段、来源正文哈希、来源 URL、渲染器版本及生成时间。原文和 AI 数据不变；升级后运行 `make render-readmes` 从已有原文回填，服务启动和周期任务也会自动补齐。Down 仅删除可再生成的 HTML，保留 README 原文、媒体及摘要。
 
-`00016_top100_snapshots.sql` 新增榜单版本表 `top100_snapshots` 和排名关联表 `top100_entries`。仅保存来源、时间、数量和项目排名，所有展示资料继续关联现有项目。包含名次范围、唯一约束、外键及最新已发布快照索引；迁移创建空表；后续由 00027 简化，00028 删除专用表并改存 Redis。字段、发布规则和回退说明见 [Top100 榜单存储](../../docs/top100.md)。
+`00016_top100_snapshots.sql` 新增榜单版本表 `top100_snapshots` 和排名关联表 `top100_entries`。仅保存来源、时间、数量和项目排名，所有展示资料继续关联现有项目。包含名次范围、唯一约束、外键及最新已发布快照索引；迁移创建空表；后续由 00027 简化，00028 删除专用表并改存 Redis。字段和回退见 [迁移 SQL](00016_top100_snapshots.sql)。
 
 `00006_users.sql` 新增 GitHub 登录用户表，内部 UUID 主键，github_id 唯一；保存用户名、可空昵称/头像、注册/更新/最近登录时间，不保存密码或 OAuth Token。会话与一次性 OAuth 流程存 Redis。迁移不修改项目表；Down 删除用户表及账号资料。
 
@@ -52,11 +52,11 @@
 
 `00013_project_search.sql` 新增项目搜索文档和可重试的语义索引任务。搜索文档把项目简介、Topics 和 README 摘要整理为 `search_text`，并按内容哈希、Embedding 模型和流水线版本生成任务。当前开发环境未安装 pgvector，`embedding` 暂存为 JSON 数组；安装 pgvector 后可转换为 `vector(D)` 并建立向量索引。项目元数据和 README 仍从原表关联读取，不在搜索表重复保存。
 
-`00014_search_inspirations.sql` 新增 `search_inspirations`，保存搜索页弹幕的展示文案、实际搜索词、所在行、顺序、高亮、上下架状态和可选展示时段。默认内容在独立 seed 中初始化；重复 seed 不覆盖运营编辑。字段及查询规则见 [搜索弹幕设计](../../docs/search-inspirations.md)。
+`00014_search_inspirations.sql` 新增 `search_inspirations`，保存搜索页弹幕的展示文案、实际搜索词、所在行、顺序、高亮、上下架状态和可选展示时段。默认内容在独立 seed 中初始化；重复 seed 不覆盖运营编辑。字段见 [迁移 SQL](00014_search_inspirations.sql)，初始化规则见 [种子说明](../seeds/README.md)。
 
 `00010_github_app_tokens.sql` 新增 user_github_tokens，保存 GitHub App 用户授权后的加密 Access Token、Refresh Token、过期时间和撤销状态。`00011_github_favorite_sync.sql` 为收藏记录增加 GitHub starred_at 和最近同步时间，并按 starred_at 优先排序。明文 Token 只在 Go 进程内短暂存在，密钥由 GITHUB_TOKEN_ENCRYPTION_KEY 提供。
 
-`00002_selected_github_fields.sql` 按确认范围新增 10 个顶层字段列，删除旧 owner/license 列。GitHub 字段总共保留 23 个，映射见 docs/database-fields.md。新增字段由同步任务填充，未同步前可为空。
+`00002_selected_github_fields.sql` 按确认范围新增 10 个顶层字段列，删除旧 owner/license 列。该版本共保留 23 个 GitHub 顶层字段，当前列映射见 [Catalog 持久化模型](../../backend/internal/contexts/catalog/projects/adapters/postgres/persistence_model.go)。新增字段由同步任务填充，未同步前可为空。
 
 迁移前先备份。00002 的 Down 只恢复旧列结构，无法找回删除的值；完整回退需使用备份并回退应用版本。
 
@@ -66,11 +66,11 @@
 
 PostgreSQL 无法直接调整实际列顺序，因此 00004 在事务中锁表、复制数据、替换表并恢复约束和索引。当前已核对项目表没有入站外键、视图、触发器、自定义授权；其他环境如增加了这些对象，需要先处理其迁移。DROP 不使用 CASCADE，依赖冲突会导致事务回滚。
 
-执行前备份并停止旧后端；迁移后更新 Go 与前端版本。Down 重建旧必填字段，但原展示名称、预置语言、人工排序和物理列顺序需从迁移前备份恢复。完整列顺序见 docs/database-fields.md。
+执行前备份并停止旧后端；迁移后更新 Go 与前端版本。Down 重建旧必填字段，但原展示名称、预置语言、人工排序和物理列顺序需从迁移前备份恢复。该版本列顺序见 [迁移 SQL](00004_simplify_and_reorder_projects.sql)。
 
 `00005_project_star_history_and_trending_stats.sql` 曾新增项目 Star 周历史表与增长统计表；这些表已由 `00029_drop_star_history.sql` 删除。历史迁移保留以保证 goose 按顺序执行。
 
-`00015_project_enrichments_and_tags.sql` 将非空中文简介及可确认的生成来源迁到 `project_enrichments`，有效分类迁到 `tags` / `project_tags`，原“未分类”转换为空标签集合。删除 projects.description、projects.category 和 categories，保留项目主键、GitHub 元数据与全部既有关联。`project_catalog` 视图提供可选简介和多值标签的统一读取。已有多标签项目时 Down 主动失败，避免静默丢失标签；完整恢复使用升级前备份。详见 [项目补充内容](../../docs/project-enrichments.md)。
+`00015_project_enrichments_and_tags.sql` 将非空中文简介及可确认的生成来源迁到 `project_enrichments`，有效分类迁到 `tags` / `project_tags`，原“未分类”转换为空标签集合。删除 projects.description、projects.category 和 categories，保留项目主键、GitHub 元数据与全部既有关联。`project_catalog` 视图提供可选简介和多值标签的统一读取。已有多标签项目时 Down 主动失败，避免静默丢失标签；完整恢复使用升级前备份。详见 [迁移 SQL](00015_project_enrichments_and_tags.sql)。
 
 ## 00019 本机执行记录（2026-11-03）
 
@@ -84,13 +84,13 @@ PostgreSQL 无法直接调整实际列顺序，因此 00004 在事务中锁表�
 
 Go 测试、vet 和隔离 schema 的 race 集成测试通过，覆盖已有摘要数据删除、简介/README/HTML/媒体保留、重复升级、回滚空表及重新升级。历史迁移未修改。
 
-`00022_hybrid_search.sql` 启用 public.vector 扩展，将搜索文档的 JSON 向量转换为固定 1024 维 pgvector，新增关键词全文索引、索引任务输入快照及超时任务查询索引。Down 恢复 JSON 数组，保留共享扩展。部署前需要安装 pgvector，详见 [混合搜索](../../docs/hybrid-search.md)。
+`00022_hybrid_search.sql` 启用 public.vector 扩展，将搜索文档的 JSON 向量转换为固定 1024 维 pgvector，新增关键词全文索引、索引任务输入快照及超时任务查询索引。Down 恢复 JSON 数组，保留共享扩展。部署前需要安装 pgvector，生产镜像配置见 [Docker 部署说明](../../deploy/docker-production.md)。
 
 `00024_drop_project_tags.sql` 删除 `tags`、`project_tags`，重建只关联项目与简介的 `project_catalog`。清理含旧标签的搜索文档、向量和任务，应用使用 v2 流水线重建。项目元数据、简介、GitHub Topics、收藏、README 和榜单保留。Down 仅恢复空标签表及旧视图，删除的数据需要升级前备份。
 
 `00027_simplify_top100.sql` 保留最新已发布 Top100 的排名和原获取时间，删除历史榜单及快照表，`top100_entries` 仅保留 `rank`、`project_id`、`fetched_at`。排名为主键、项目唯一；Down 只恢复当前榜单的快照结构，历史需从备份恢复。
 
-`00028_top100_redis.sql` 删除 `top100_entries`，Top100 当前排名改存 Redis。若需保留榜单，请先导出有序项目 ID 与原获取时间至 Redis 并验证，再升级数据库。Down 只恢复空表，详情见 [Top100](../../docs/top100.md)。
+`00028_top100_redis.sql` 删除 `top100_entries`，Top100 当前排名改存 Redis。若需保留榜单，请先导出有序项目 ID 与原获取时间至 Redis 并验证，再升级数据库。Down 只恢复空表，当前榜单行为见 [Top100 模块](../../backend/internal/contexts/discovery/top100/README.md)。
 
 `00039_project_path_indexes.sql` 新增 `lower(id)`、`lower(github_full_name)` 和 `lower(COALESCE(NULLIF(github_full_name, ''), id))` 三个非唯一表达式索引，分别匹配详情的稳定 ID/当前路径查询及可复用项目路径查询。不改变大小写匹配、稳定 ID 优先级或现有数据；Down 只删除新增索引。迁移在事务内建立索引，锁等待最多 5 秒，执行 `make db-migrate` 后生效。
 

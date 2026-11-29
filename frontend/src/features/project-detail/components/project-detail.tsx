@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useState, type CSSProperties } from "react";
 import { Icon } from "@/components/ui/icon";
-import { SiteFooter } from "@/components/ui/site-footer";
+import { SiteFooter } from "@/components/layout/site-footer";
 import { FavoriteFeedback, useFavoriteFeedback } from "@/features/favorites/favorite-feedback";
 import type { ProjectDetailData } from "../data";
 

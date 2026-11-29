@@ -15,6 +15,17 @@ type Repository struct{ db *gorm.DB }
 func NewRepository(db *gorm.DB) *Repository { return &Repository{db: db} }
 
 func (r *Repository) Claim(ctx context.Context, kind application.Kind, at time.Time, limit int32, initialOnly bool) ([]application.Claim, error) {
+	return r.claim(ctx, kind, at, limit, initialOnly, "")
+}
+
+func (r *Repository) ClaimProject(ctx context.Context, kind application.Kind, at time.Time, projectID string) ([]application.Claim, error) {
+	if projectID == "" {
+		return nil, fmt.Errorf("project ID required")
+	}
+	return r.claim(ctx, kind, at, 1, false, projectID)
+}
+
+func (r *Repository) claim(ctx context.Context, kind application.Kind, at time.Time, limit int32, initialOnly bool, projectID string) ([]application.Claim, error) {
 	if !application.ValidKind(kind) || limit < 1 {
 		return nil, fmt.Errorf("invalid project task claim")
 	}
@@ -24,6 +35,7 @@ func (r *Repository) Claim(ctx context.Context, kind application.Kind, at time.T
  SELECT t.project_id FROM project_tasks t JOIN projects p ON p.id=t.project_id
  WHERE t.task_type=? AND ((t.status <> 'processing' AND t.next_run_at <= ?)
  OR (t.status='processing' AND t.lease_until <= now()))
+ AND (? = '' OR t.project_id = ?)
  AND (NOT ? OR (t.last_succeeded_at IS NULL AND t.failure_count=0))
  AND (t.task_type = 'metadata' OR p.visibility = 'public')
  AND (t.task_type <> 'description' OR p.synced_at IS NOT NULL)
@@ -36,7 +48,7 @@ func (r *Repository) Claim(ctx context.Context, kind application.Kind, at time.T
  FROM due WHERE t.project_id=due.project_id AND t.task_type=?
  RETURNING t.project_id,t.task_type,t.claim_token,t.claimed_seq,t.failure_count`
 	var rows []claimRow
-	if err := r.db.WithContext(ctx).Raw(q, kind, at, initialOnly, limit, kind).Scan(&rows).Error; err != nil {
+	if err := r.db.WithContext(ctx).Raw(q, kind, at, projectID, projectID, initialOnly, limit, kind).Scan(&rows).Error; err != nil {
 		return nil, err
 	}
 	out := make([]application.Claim, len(rows))

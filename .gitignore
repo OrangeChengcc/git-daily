@@ -9,4 +9,4 @@ backend/bin/
 backend/.local/
 coverage/
 *.dump
-/.vscode/settings.json
+.vscode/

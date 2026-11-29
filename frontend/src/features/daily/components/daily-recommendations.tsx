@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { Icon } from "@/components/ui/icon";
-import { SiteFooter } from "@/components/ui/site-footer";
+import { SiteFooter } from "@/components/layout/site-footer";
 import { useFavorites } from "@/features/favorites/favorites-provider";
 import { usePersistentValue } from "@/hooks/use-persistent-value";
 import type { Project } from "@/features/projects/types";

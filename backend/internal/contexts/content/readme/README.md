@@ -28,7 +28,7 @@
 - 连续前两次失败一小时后重试，第三次起六小时后重试；成功后清零。网络失败保留上次成功内容。
 - 00032 起 GitHub 限流由进程内共享 `github.Pause` 记录，资料、README、Trending、Top100 共用；两张 control 表删除。重启清空暂停，不同进程互不共享；到时间后在下一轮调度恢复。
 
-00030 起状态来自 `project_tasks` 的 readme 记录。`last_succeeded_at` 包括正文未变和确认无 README；`last_result=missing` 独立于执行状态，失败时仍保留最近的业务结果。对外 `readmeStatus` 继续使用 `pending / ready / missing / failed`，`failure_count` 记录连续失败次数。详见 [项目统一任务](../../../../../docs/project-tasks.md)。
+00030 起状态来自 `project_tasks` 的 readme 记录。`last_succeeded_at` 包括正文未变和确认无 README；`last_result=missing` 独立于执行状态，失败时仍保留最近的业务结果。对外 `readmeStatus` 继续使用 `pending / ready / missing / failed`，`failure_count` 记录连续失败次数。详见 [项目统一任务](../../../process/projecttasks/README.md)。
 
 每次先获取默认分支真实 commit，再获取对应 README，通常两个 GitHub 请求，保证相对资源固定在同一版本。只有 commit 获取成功且 README 接口返回 404 才判定没有 README；仓库不存在、无权限、网络错误及限流不会误判为空。
 

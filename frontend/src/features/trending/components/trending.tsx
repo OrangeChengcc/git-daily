@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { Icon } from "@/components/ui/icon";
-import { SiteFooter } from "@/components/ui/site-footer";
+import { SiteFooter } from "@/components/layout/site-footer";
 import { useFavorites } from "@/features/favorites/favorites-provider";
 import { ProjectCard } from "@/features/projects/components/project-card";
 import type { Top100Data, TrendingData } from "../api";

@@ -23,6 +23,18 @@ func (r *Repository) ListSyncCandidates(ctx context.Context, due time.Time, size
 	if err != nil {
 		return nil, err
 	}
+	return r.loadSyncCandidates(ctx, claims)
+}
+
+func (r *Repository) ClaimSyncProject(ctx context.Context, id string, due time.Time) ([]application.SyncCandidate, error) {
+	claims, err := projecttasksdb.NewRepository(r.database).ClaimProject(ctx, projecttasksapp.Metadata, due, id)
+	if err != nil || len(claims) == 0 {
+		return nil, err
+	}
+	return r.loadSyncCandidates(ctx, claims)
+}
+
+func (r *Repository) loadSyncCandidates(ctx context.Context, claims []projecttasksapp.Claim) ([]application.SyncCandidate, error) {
 	items := make([]application.SyncCandidate, 0, len(claims))
 	var rows []syncProjectRow
 	if err := r.database.WithContext(ctx).Table("projects").Select("id", "github_id", "github_full_name").Where("id IN ?", claimIDs(claims)).Find(&rows).Error; err != nil {

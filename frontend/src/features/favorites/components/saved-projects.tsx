@@ -3,16 +3,15 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
+import { SiteFooter } from "@/components/layout/site-footer";
 import { Icon } from "@/components/ui/icon";
-import { SiteFooter } from "@/components/ui/site-footer";
 import { useAuth } from "@/features/auth/auth-provider";
-import { useFavorites } from "@/features/favorites/favorites-provider";
-import { getFavoriteProjects } from "@/features/favorites/api";
 import { ProjectCard } from "@/features/projects/components/project-card";
-import { SearchBox } from "@/features/projects/components/search-box";
-import { type Project } from "@/features/projects/types";
-import { projectPresentation } from "@/features/projects/presentation";
-import { searchProjects } from "@/features/search/data";
+import type { Project } from "@/features/projects/types";
+import { getFavoriteProjects } from "../api";
+import { favoriteProjectFallback } from "../favorite-project-fallback";
+import { useFavorites } from "../favorites-provider";
+import { SavedProjectSearch } from "./saved-project-search";
 
 const PAGE_SIZE = 15;
 
@@ -57,19 +56,8 @@ export function SavedProjects({ renderedAt }: {
 
   const savedProjects = useMemo(() => {
     const byId = new Map((projects ?? []).map(project => [project.id, project]));
-    return favoriteIDs.map((id): Project => {
-      const existing = byId.get(id);
-      if (existing) return existing;
-      // Keep saved items visible even when they are missing from the current feed.
-      const example = searchProjects.find(project => project.id === id);
-      return {
-        id, fullName: id, ...projectPresentation(id),
-        description: example?.description ?? "已收藏的 GitHub 项目",
-        language: example?.language ?? "未指定语言", stars: null,
-        topics: example && "topics" in example ? example.topics : [],
-        disabled: false, fork: false, isTemplate: false, archived: false, dataAvailable: false,
-      };
-    });
+    // Keep saved items visible while project details are unavailable.
+    return favoriteIDs.map((id) => byId.get(id) ?? favoriteProjectFallback(id));
   }, [projects, favoriteIDs]);
   const visible = useMemo(() => {
     const term = query.trim().toLocaleLowerCase();
@@ -134,7 +122,7 @@ export function SavedProjects({ renderedAt }: {
     <>
       <main className="shell">
         <h1 className="sr-only">GitDaily · 我的收藏</h1>
-        <section className="hero fade-in" aria-label="搜索收藏项目"><SearchBox query={query} onQueryChange={(value) => updateFilters(value, 1)} /></section>
+        <section className="hero fade-in" aria-label="搜索收藏项目"><SavedProjectSearch query={query} onQueryChange={(value) => updateFilters(value, 1)} /></section>
         <section className="feed" aria-label="收藏项目">
           {backendUnavailable && <p className="data-notice" role="status">收藏项目暂时无法连接，请稍后刷新。</p>}
           {favoritesError && <p className="data-notice" role="alert">{favoritesError}</p>}

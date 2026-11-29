@@ -46,7 +46,7 @@ Service 只依赖 Store、ProjectReader、QueryCache 和 Embedder。模型不可
 
 索引任务、向量文档、灵感及查询投影由 `adapters/postgres/persistence_model.go`、`adapters/postgres/inspiration_persistence_model.go` 私有定义，查询在 `adapters/postgres/queries.go` 和 `adapters/postgres/inspiration_queries.go`。项目详情通过 `ProjectReader` 业务接口注入，Service 保留检索排序，不导入项目存储模型。
 
-00030 将索引任务迁至 `project_tasks`（search）。00035 起统一在启动及每 24 小时全量核对当前文本哈希，缺少文档或哈希、模型、流水线版本不一致才入队；项目和 README 内容变化不再立即请求搜索任务。每分钟消费队列和重试，成功批次间隔一秒；发布前校验租约令牌与源内容，领取时跳过已有相同向量。任务不再保存输入快照或历史，成功文档继续保留。详见 [项目统一任务](../../../../../docs/project-tasks.md)。
+00030 将索引任务迁至 `project_tasks`（search）。00035 起统一在启动及每 24 小时全量核对当前文本哈希，缺少文档或哈希、模型、流水线版本不一致才入队；项目和 README 内容变化不再立即请求搜索任务。每分钟消费队列和重试，成功批次间隔一秒；发布前校验租约令牌与源内容，领取时跳过已有相同向量。任务不再保存输入快照或历史，成功文档继续保留。详见 [项目统一任务](../../../process/projecttasks/README.md)。
 
 00034 起采用 `qwen3-search-v3`：向量来源不读取站内中文简介；更新 `projects.description` 不再触发搜索索引。简介仍用于展示和直接关键词匹配。启动校准或 `index-search` 重建当前 v3 文档，迁移保留已有文档、任务和租约。
 

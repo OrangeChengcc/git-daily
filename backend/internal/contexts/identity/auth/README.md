@@ -21,7 +21,7 @@ Token 表和查询参数在 `adapters/postgres/token_persistence_model.go`；Coo
 
 Go 负责 GitHub OAuth App 用户授权、Token 交换与用户资料读取，PostgreSQL 保存 users 和加密后的 GitHub 用户 Token，Redis 保存一次性授权流程与登录会话。浏览器通过 Next.js 的 /api/auth/* 同源代理访问 Go；授权回调必须指向前端公开地址。
 
-GitHub OAuth App 请求 `public_repo offline_access`，实现公开仓库 Star 的直接写入和双向同步。`public_repo` 同时包含公开仓库代码及其他操作权限，登录页会明确提示；`offline_access` 使访问令牌 8 小时过期并支持刷新。独立 Star 服务负责令牌读取、刷新、撤销和 Star API 调用，收藏模块不接触明文令牌。详见 [验证记录](../../../../../docs/github-star-permission-validation.md)。只有 GitHub 明确返回 401 时才撤销本地 Token；上游故障不会隐藏已有收藏。
+GitHub OAuth App 请求 `public_repo offline_access`，实现公开仓库 Star 的直接写入和双向同步。`public_repo` 同时包含公开仓库代码及其他操作权限，登录页会明确提示；`offline_access` 使访问令牌 8 小时过期并支持刷新。独立 Star 服务负责令牌读取、刷新、撤销和 Star API 调用，收藏模块不接触明文令牌。详见 [GitHub Star 模块](../stars/README.md)。只有 GitHub 明确返回 401 时才撤销本地 Token；上游故障不会隐藏已有收藏。
 
 - GET /api/auth/github：创建随机 state、浏览器绑定 Cookie、PKCE verifier，跳转 GitHub OAuth App 用户授权页，固定申请 `public_repo offline_access`。
 - GET /api/auth/github/callback：通过 state 与浏览器 Cookie 原子消费流程，用 code/verifier 换用户 Token，读取 /user 并按 github_id 更新用户，Token 加密写入 PostgreSQL，通过 Redis Lua 原子保存新会话并撤销旧会话，成功后设置新会话 Cookie。新会话写入失败时不删除旧会话，也不覆盖浏览器原有会话 Cookie。
@@ -30,7 +30,7 @@ GitHub OAuth App 请求 `public_repo offline_access`，实现公开仓库 Star �
 
 用户表通过 GORM 查询，只保存 ID、GitHub ID/用户名、昵称、头像和本地时间。OAuth App Access Token 和 Refresh Token 使用 AES-GCM 加密后保存，明文只在后端调用 GitHub 时短暂存在；不保存密码、邮箱或原始 GitHub 响应，也不使用同步项目的 GITHUB_TOKEN 作为用户凭据。
 
-00007 新增 registration_number，作为固定注册序号通过 /me 返回，在账号菜单展示。00008 将计数改为每日汇总；首次注册使用独立的事务 advisory lock，复查账号后以每日注册数之和加一分配序号，在同一事务内创建用户并增加当日注册数；已有用户只更新资料，不占号。注册失败回滚，删除账号不减少汇总，不重用序号。数据迁移及计数口径见 ../statistics/README.md。
+00007 新增 registration_number，作为固定注册序号通过 /me 返回，在账号菜单展示。00008 将计数改为每日汇总；首次注册使用独立的事务 advisory lock，复查账号后以每日注册数之和加一分配序号，在同一事务内创建用户并增加当日注册数；已有用户只更新资料，不占号。注册失败回滚，删除账号不减少汇总，不重用序号。数据迁移及计数口径见 [网站每日统计](../../analytics/statistics/README.md)。
 
 Redis 键前缀为 gitdaily:auth:v1:。flow:<SHA256(state:browserSecret)> 保存 verifier 与站内返回路径，10 分钟过期，GETDEL 防重放；session:<SHA256(token)> 保存用户 ID、创建与过期时间，默认 7 天，固定有效期且不自动续期。GitHub OAuth Token 不放入 Redis，浏览器只持有随机会话 Token。Redis 必须支持 GETDEL（6.2+）。Redis 重启或丢失会话后需要重新登录。
 

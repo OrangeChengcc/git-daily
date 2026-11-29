@@ -47,6 +47,7 @@ import (
 	searchcache "gitdaily/api/internal/contexts/search/search/adapters/redis"
 	searchclient "gitdaily/api/internal/contexts/search/search/adapters/upstream"
 	searchapp "gitdaily/api/internal/contexts/search/search/application"
+	riverjobs "gitdaily/api/internal/process/projecttasks/adapters/river"
 	"log/slog"
 	"time"
 
@@ -254,7 +255,26 @@ func Run(ctx context.Context, cfg config.Config, mode Mode) error {
 	if err := pool.WithContext(ctx).Exec("SELECT 1 FROM daily_recommendations LIMIT 0").Error; err != nil {
 		return fmt.Errorf("daily recommendation schema unavailable; run make db-migrate")
 	}
-	stopJobs := startJobs(ctx, cfg, workerMetadata, workerOfficial, workerFavorites, workerReadmes, workerTop100, workerSearch, workerDaily, workerDescription)
+	workerSQL, err := workerPool.DB()
+	if err != nil {
+		return err
+	}
+	initialTrendingDone := make(chan struct{})
+	metadataQueue, err := riverjobs.NewMetadataQueue(workerSQL, initialTrendingDone, func(ctx context.Context, projectID string) error {
+		return workerMetadata.SyncProject(ctx, projectID, workerCatalog.ClaimSyncProject)
+	})
+	if err != nil {
+		return fmt.Errorf("configure River metadata queue: %w", err)
+	}
+	if err := metadataQueue.Start(ctx); err != nil {
+		return fmt.Errorf("start River metadata queue: %w", err)
+	}
+	defer func() {
+		if err := metadataQueue.Stop(context.Background()); err != nil {
+			slog.Warn("stop River metadata queue failed", "error", err)
+		}
+	}()
+	stopJobs := startJobs(ctx, cfg, initialTrendingDone, metadataQueue.EnqueueDue, workerOfficial, workerFavorites, workerReadmes, workerTop100, workerSearch, workerDaily, workerDescription)
 	defer stopJobs()
 	handlers := server.Handlers{
 		Projects:       projectshttp.NewHandler(service),

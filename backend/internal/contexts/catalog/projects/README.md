@@ -22,9 +22,9 @@ Catalog 管理项目读取、资料同步与导入。公共项目资料由 `../a
 | PROJECT_CHECK_INTERVAL | 24h | 一次完整成功检查后的间隔 |
 | PROJECT_BATCH_SIZE | 50 | 每批上限（1–500） |
 
-00021 迁移回填旧同步状态，00030 将其保留迁至 `project_tasks`（metadata），已有成功项目均匀散列到未来 24 小时；未同步或失败项目立即到期。新增项目由触发器创建首次任务。数据库按 `(task_type, next_run_at, project_id)` 索引筛选，首次未尝试项目优先，再按到期时间处理，Go 不再全量读取并排序用于同步。单 worker 顺序处理，相邻项目间隔 300ms，每批超时 10 分钟，并使用现有跨实例数据库互斥锁。
+00021 迁移回填旧同步状态，00030 将其保留迁至 `project_tasks`（metadata），已有成功项目均匀散列到未来 24 小时。新增项目由触发器记录首次检查。后台每轮按首次未尝试优先、再按到期时间选择项目，将每个项目投递为一条 River 任务。River 每个实例最多同时运行一条资料任务，仍使用现有跨实例数据库互斥锁和领取校验。手动命令按批执行。
 
-完整获取成功后，从完成时刻起 24 小时再查；只有选定资料或失败标记变化才写 projects，其余仅更新同步状态。`project_tasks.last_succeeded_at` 记录最近成功检查，`last_attempted_at` 包括失败，`failure_count` 连续失败后重置；`projects.synced_at` 保留最近一次资料发布的时间，正文不变时不更新。每批有公开资料/失败状态变化才统一失效一次列表缓存，重复失败不反复清缓存。
+完整获取成功后，从完成时刻起 24 小时再查。只有选定资料或失败标记变化才写 projects，其余仅更新同步状态。`project_tasks.last_succeeded_at` 记录最近成功检查，`last_attempted_at` 包括失败，`failure_count` 在成功后重置。`projects.synced_at` 保留最近一次资料发布的时间，正文不变时不更新。公开资料或失败状态变化时失效列表缓存。
 
 连续前两次失败一小时后重试，第三次起六小时后重试，保留最后成功数据；404 和无权限也不自动删除项目。限流不计入单项目失败。00032 起使用进程内共享 `github.Pause` 保存后台 GitHub 暂停时间，资料、README、Trending、Top100 共用；两张 control 表删除。重启清空暂停，不同实例或 CLI 进程互不共享，不与用户 OAuth 收藏请求混用。
 
@@ -76,8 +76,8 @@ go run ./cmd/import-projects -limit 3000 -query 'is:public fork:true' \
 
 项目资料 Catalog 的私有 GORM 类型由根包 `adapters/postgres/persistence_model.go` 维护，项目同步查询位于 `adapters/postgres/queries.go`。每日推荐的表模型和查询位于 `internal/contexts/discovery/daily`；中文简介任务模型位于 `internal/contexts/content/description`；Trending 和 Top100 没有自己的业务表，Repository 通过 Catalog 读取项目资料，Top100 排名存于 `top100/cache.go` 的 Redis JSON。业务用例、业务结果和缓存格式都归属各自直属包。`ProjectsByIDs` 只返回业务 `Project`，供搜索通过接口读取。
 
-项目资料、README、简介和搜索使用 [统一任务框架](../../../../../docs/project-tasks.md)，调度入口为 `internal/process/projecttasks/adapters/jobs/scheduler.go`，业务依旧通过各模块单批 Service 执行。
+项目资料、README、简介和搜索使用 [统一任务框架](../../../process/projecttasks/README.md)，调度入口为 `internal/process/projecttasks/adapters/jobs/scheduler.go`，业务依旧通过各模块单批 Service 执行。
 
-00031 合并简介存储后，项目列表/详情、搜索、榜单和每日推荐均直接读取 projects。GitHub 写入字段清单不包含 description，简介生成只更新空值。项目表不保存简介的独立时间戳，完整迁移与恢复步骤见 [简介存储](../../../../../docs/project-enrichments.md)。
+00031 合并简介存储后，项目列表/详情、搜索、榜单和每日推荐均直接读取 projects。GitHub 写入字段清单不包含 description，简介生成只更新空值。项目表不保存简介的独立时间戳，迁移与回退见 [00031](../../../../../database/schema/00031_merge_project_description.sql)。
 
 公开读取只返回 visibility=public 的项目；缓存命中也查询当前可见性，数据库故障时不会返回未经验证的旧快照。README/媒体与模型输入同样受此边界约束，迁移 00041 在可见性变更时清理衍生内容并撤销任务租约。

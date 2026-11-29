@@ -3,7 +3,7 @@
 import { useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useRef, useState, type CSSProperties, type FormEvent } from "react";
 import { Icon } from "@/components/ui/icon";
-import { SiteFooter } from "@/components/ui/site-footer";
+import { SiteFooter } from "@/components/layout/site-footer";
 import { FavoriteFeedback, useFavoriteFeedback } from "@/features/favorites/favorite-feedback";
 import { ProjectCard } from "@/features/projects/components/project-card";
 import { projectPresentation } from "@/features/projects/presentation";

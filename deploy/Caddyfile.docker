@@ -1,3 +1,7 @@
+gitdaily.cn {
+	redir https://www.gitdaily.cn{uri} permanent
+}
+
 {$DOMAIN} {
 	encode zstd gzip
  header {

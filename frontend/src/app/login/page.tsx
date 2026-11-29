@@ -1,6 +1,6 @@
 import { Suspense } from "react";
 import { Login } from "@/features/auth/components/login";
-import { SiteFooter } from "@/components/ui/site-footer";
+import { SiteFooter } from "@/components/layout/site-footer";
 
 export default function LoginPage() {
   return <>
