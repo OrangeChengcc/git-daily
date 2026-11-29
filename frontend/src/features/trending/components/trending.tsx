@@ -99,9 +99,7 @@ export function Trending(props: TrendingProps) {
           <span className="pagination-summary">第 {pageStart + 1}–{pageStart + pageProjects.length} 项，共 {totalProjects} 个项目</span>
           <div className="pagination-controls">
             <button type="button" className="pagination-button previous" aria-controls="trending-list" disabled={currentPage === 1} onClick={() => router.push(`/trending?board=top100&page=${currentPage - 1}`, { scroll: false })}><Icon name="chevron" />上一页</button>
-            <div className="pagination-pages">
-              {Array.from({ length: totalPages }, (_, index) => index + 1).map((page) => <Link key={page} className="pagination-page" href={`/trending?board=top100&page=${page}`} aria-label={`第 ${page} 页，共 ${totalPages} 页`} aria-current={page === currentPage ? "page" : undefined} scroll={false}>{page}</Link>)}
-            </div>
+            <span className="pagination-position" role="status" aria-label={`第 ${currentPage} 页，共 ${totalPages} 页`}>{currentPage} / {totalPages}</span>
             <button type="button" className="pagination-button next" aria-controls="trending-list" disabled={currentPage === totalPages} onClick={() => router.push(`/trending?board=top100&page=${currentPage + 1}`, { scroll: false })}>下一页<Icon name="chevron" /></button>
           </div>
         </nav>}

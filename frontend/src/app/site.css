@@ -384,11 +384,6 @@ a.daily-calendar-day:hover { color: var(--accent); background: var(--blue-soft);
 .trending-tab-divider { width: 1px; height: 16px; margin: 0 8px; flex-shrink: 0; background: var(--line); }
 .top100-rank { min-width: 28px; flex-shrink: 0; color: var(--quiet); font-size: 12px; font-variant-numeric: tabular-nums; text-align: center; }
 .top100-rank.leading { color: var(--accent); font-weight: 600; }
-.pagination-pages { display: flex; align-items: center; gap: 4px; }
-.pagination-page { display: grid; place-items: center; width: 32px; height: 36px; border-radius: 999px; font-size: 12px; font-variant-numeric: tabular-nums; }
-.pagination-page:hover { color: var(--ink); background: var(--soft); }
-.pagination-page[aria-current='page'] { color: #fff; background: var(--accent); }
-[data-theme='dark'] .pagination-page[aria-current='page'] { color: #000; }
 @media (max-width: 620px) {
   .trending-tab-divider { margin: 0 4px; }
   .top100-rank { min-width: 18px; font-size: 11px; }
@@ -396,7 +391,6 @@ a.daily-calendar-day:hover { color: var(--accent); background: var(--blue-soft);
   .top100-pagination .previous { justify-self: start; }
   .top100-pagination .next { justify-self: end; }
   .top100-pagination .pagination-button { gap: 4px; padding: 8px 10px; }
-  .top100-pagination .pagination-page { width: 28px; height: 40px; }
   .trending-hero h1 { font-size: 22px; }
   .trending-page .project-name { overflow-wrap: anywhere; }
   .trending-page .project-stats { gap: 8px; }
@@ -405,8 +399,6 @@ a.daily-calendar-day:hover { color: var(--accent); background: var(--blue-soft);
 }
 @media (max-width: 380px) {
   .top100-pagination .pagination-controls { column-gap: 4px; }
-  .top100-pagination .pagination-pages { gap: 2px; }
-  .top100-pagination .pagination-page { width: 22px; }
   .top100-pagination .pagination-button { padding-left: 8px; padding-right: 8px; }
 }
 
