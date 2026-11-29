@@ -1,6 +1,6 @@
 import { browserJson, browserRequest } from "@/lib/api/browser";
 import type { components } from "@/lib/api/generated";
-import { ApiError } from "@/lib/api/request";
+import { ApiError, invalidResponseError } from "@/lib/api/request";
 
 export type AuthResponse = components["schemas"]["AuthResponse"];
 
@@ -9,7 +9,7 @@ export async function getAuth(signal?: AbortSignal): Promise<AuthResponse> {
   if (!data || typeof data.loginEnabled !== "boolean" || (data.user !== null &&
       (!data.user || typeof data.user.id !== "string" || typeof data.user.githubLogin !== "string" ||
         !Number.isSafeInteger(data.user.registrationNumber) || data.user.registrationNumber < 1))) {
-    throw new ApiError(200, undefined, 0, "invalid_response");
+    throw invalidResponseError();
   }
   return data;
 }

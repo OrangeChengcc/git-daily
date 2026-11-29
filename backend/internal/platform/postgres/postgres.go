@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"database/sql/driver"
 	"fmt"
+	"strings"
 	"sync"
 	"time"
 
@@ -14,6 +15,66 @@ import (
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
 )
+
+// StringArray is a text[] column value for GORM models backed by pgx.
+type StringArray []string
+
+func (a StringArray) Value() (driver.Value, error) {
+	if a == nil {
+		return nil, nil
+	}
+	return "{" + joinQuoted(a) + "}", nil
+}
+
+func (a *StringArray) Scan(value any) error {
+	text, ok := value.(string)
+	if !ok {
+		if value == nil {
+			*a = nil
+			return nil
+		}
+		return fmt.Errorf("unsupported array value %T", value)
+	}
+	*a = parseQuoted(strings.Trim(text, "{}"))
+	return nil
+}
+
+func joinQuoted(items []string) string {
+	quoted := make([]string, len(items))
+	for i, item := range items {
+		escaped := strings.ReplaceAll(item, `\`, `\\`)
+		escaped = strings.ReplaceAll(escaped, `"`, `\"`)
+		quoted[i] = `"` + escaped + `"`
+	}
+	return strings.Join(quoted, ",")
+}
+
+func parseQuoted(text string) []string {
+	if text == "" {
+		return []string{}
+	}
+	var items []string
+	var current strings.Builder
+	inQuotes, escaped := false, false
+	for _, char := range text {
+		switch {
+		case escaped:
+			current.WriteRune(char)
+			escaped = false
+		case char == '\\' && inQuotes:
+			escaped = true
+		case char == '"':
+			inQuotes = !inQuotes
+		case char == ',' && !inQuotes:
+			items = append(items, current.String())
+			current.Reset()
+		default:
+			current.WriteRune(char)
+		}
+	}
+	items = append(items, current.String())
+	return items
+}
 
 // FromSQLDB shares an existing database/sql pool without taking ownership of it.
 // Goose remains responsible for schema changes; GORM never runs AutoMigrate.

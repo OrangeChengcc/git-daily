@@ -1,6 +1,6 @@
 import { browserJson } from "@/lib/api/browser";
 import type { components } from "@/lib/api/generated";
-import { ApiError } from "@/lib/api/request";
+import { ApiError, invalidResponseError } from "@/lib/api/request";
 
 export type SiteStatistics = components["schemas"]["SiteStatistics"];
 
@@ -9,7 +9,7 @@ let proof: { id: string; token: string } | undefined;
 export async function recordVisit(visitId: string, signal?: AbortSignal): Promise<SiteStatistics> {
   if (proof?.id !== visitId) {
     const issued = await browserJson<{ visitToken: string }>(`/api/stats/visit-token?visitId=${encodeURIComponent(visitId)}`, { signal });
-    if (!issued || typeof issued.visitToken !== "string" || !issued.visitToken) throw new ApiError(200, undefined, 0, "invalid_response");
+    if (!issued || typeof issued.visitToken !== "string" || !issued.visitToken) throw invalidResponseError();
     proof = { id: visitId, token: issued.visitToken };
   }
   let data: SiteStatistics;
@@ -26,7 +26,7 @@ export async function recordVisit(visitId: string, signal?: AbortSignal): Promis
   }
   if (!data || !Number.isSafeInteger(data.totalVisits) || data.totalVisits < 0 ||
       !Number.isSafeInteger(data.totalRegisteredUsers) || data.totalRegisteredUsers < 0) {
-    throw new ApiError(200, undefined, 0, "invalid_response");
+    throw invalidResponseError();
   }
   return data;
 }

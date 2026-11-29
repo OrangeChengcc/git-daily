@@ -70,3 +70,6 @@ export async function readJson<T = unknown>(response: Response): Promise<T> {
 export async function requestJson<T = unknown>(input: string | URL, options?: ApiRequestOptions): Promise<T> {
   return readJson<T>(await request(input, options));
 }
+export function invalidResponseError(): ApiError {
+  return new ApiError(200, undefined, 0, "invalid_response");
+}

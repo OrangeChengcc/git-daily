@@ -2,7 +2,8 @@ package postgres
 
 import (
 	"github.com/jackc/pgx/v5/pgtype"
-	"github.com/lib/pq"
+
+	platformpostgres "gitdaily/api/internal/platform/postgres"
 )
 
 type projectSearchDocumentRow struct {
@@ -33,7 +34,7 @@ type getSearchSourceRow struct {
 	FullName          string         `gorm:"column:full_name"`
 	GithubDescription string         `gorm:"column:github_description"`
 	Language          pgtype.Text    `gorm:"column:language;type:text"`
-	Topics            pq.StringArray `gorm:"column:topics;type:text[]"`
+	Topics            platformpostgres.StringArray `gorm:"column:topics;type:text[]"`
 	Readme            string         `gorm:"column:readme"`
 }
 
@@ -49,7 +50,7 @@ type listSearchSourcesRow struct {
 	FullName          string         `gorm:"column:full_name"`
 	GithubDescription string         `gorm:"column:github_description"`
 	Language          pgtype.Text    `gorm:"column:language;type:text"`
-	Topics            pq.StringArray `gorm:"column:topics;type:text[]"`
+	Topics            platformpostgres.StringArray `gorm:"column:topics;type:text[]"`
 	Readme            string         `gorm:"column:readme"`
 }
 

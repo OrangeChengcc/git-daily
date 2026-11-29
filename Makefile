@@ -1,4 +1,4 @@
-.PHONY: dev dev-frontend dev-backend dev-web dev-api build build-frontend build-backend build-web build-api check deps-up deps-down deps-status docker-deps-up docker-deps-down db-init db-migrate db-seed sync sync-trending sync-top100 generate-daily generate-descriptions render-readmes sync-readmes initialize-readmes import-projects generate generate-api project-tasks
+.PHONY: dev dev-frontend dev-backend build build-frontend build-backend check deps-up deps-down deps-status docker-deps-up docker-deps-down db-init db-migrate db-seed sync sync-trending sync-top100 generate-daily import-projects generate generate-api project-tasks
 
 dev: dev-frontend
 
@@ -8,10 +8,6 @@ dev-frontend:
 dev-backend:
 	cd backend && go run ./cmd/api
 
-dev-web: dev-frontend
-
-dev-api: dev-backend
-
 build: build-frontend build-backend
 
 build-frontend:
@@ -19,10 +15,6 @@ build-frontend:
 
 build-backend:
 	cd backend && go build -o bin/api ./cmd/api
-
-build-web: build-frontend
-
-build-api: build-backend
 
 check:
 	npm run typecheck
@@ -65,18 +57,6 @@ sync-top100:
 
 generate-daily:
 	cd backend && go run ./cmd/api --generate-daily-once
-
-generate-descriptions:
-	cd backend && go run ./cmd/api --generate-descriptions-once
-
-render-readmes:
-	cd backend && go run ./cmd/api --render-readmes-once
-
-sync-readmes:
-	cd backend && go run ./cmd/api --sync-readmes-once
-
-initialize-readmes:
-	cd backend && go run ./cmd/api --initialize-readmes
 
 import-projects:
 	cd backend && go run ./cmd/import-projects -limit 1000

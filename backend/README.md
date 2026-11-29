@@ -23,7 +23,6 @@ GitDaily 后端按 DDD 限界上下文组织，使用整洁架构划分应用用
 | Personal Library | [用户收藏](internal/contexts/personal_library/favorites/README.md) |
 | Search | [项目搜索](internal/contexts/search/search/README.md) |
 | Analytics | [网站统计](internal/contexts/analytics/statistics/README.md) |
-| Community | [GitDaily 站点仓库](internal/contexts/community/site/README.md) |
 | 项目任务 | [领取、退避、调度和 CLI](internal/process/projecttasks/README.md) |
 
 追踪请求时从模块的 `adapters/http` 进入 `application`，再看用例调用的端口及其适配器。追踪后台任务时先读 `bootstrap/jobs.go`，再跟随任务入口到单次用例。模块 README 记录具体文件。

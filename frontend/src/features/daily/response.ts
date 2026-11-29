@@ -1,6 +1,6 @@
 import type { components } from "@/lib/api/generated";
+import { isValidProject, withProjectPresentation } from "@/features/projects/response";
 import type { Project } from "@/features/projects/types";
-import { projectPresentation } from "@/features/projects/presentation";
 
 export type DailyPageData = {
   date: string;
@@ -23,11 +23,9 @@ export function parseDailyResponse(value: unknown): DailyPageData {
   if (!validDate(data.date) || !validDate(data.today) || !validDate(data.startDate) ||
       data.date < data.startDate || data.date > data.today || typeof data.unavailable !== "boolean" ||
       !Array.isArray(data.projects) || !data.projects.every(project =>
-        project && typeof project.id === "string" && project.id.length > 0 &&
-        typeof project.description === "string" && typeof project.language === "string" &&
+        isValidProject(project) && project.id.length > 0 &&
         typeof project.dataAvailable === "boolean" && typeof project.archived === "boolean" &&
-        typeof project.disabled === "boolean" &&
-        (project.stars === null || Number.isSafeInteger(project.stars) && project.stars >= 0)) ||
+        typeof project.disabled === "boolean") ||
       new Set(data.projects.map(project => project.id)).size !== data.projects.length) {
     throw new Error("Invalid daily response");
   }
@@ -37,7 +35,7 @@ export function parseDailyResponse(value: unknown): DailyPageData {
     startDate: data.startDate,
     // The backend publishes the membership and order, including historical
     // projects whose metadata is now archived or temporarily unavailable.
-    projects: data.projects.map(project => ({ ...project, ...projectPresentation(project.id, project.githubName, project.fullName) })),
+    projects: withProjectPresentation(data.projects),
     unavailable: data.unavailable,
     backendUnavailable: false,
   };

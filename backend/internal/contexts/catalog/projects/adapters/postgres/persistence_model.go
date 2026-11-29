@@ -2,7 +2,8 @@ package postgres
 
 import (
 	"github.com/jackc/pgx/v5/pgtype"
-	"github.com/lib/pq"
+
+	platformpostgres "gitdaily/api/internal/platform/postgres"
 )
 
 type projectRow struct {
@@ -21,7 +22,7 @@ type projectRow struct {
 	// Original GitHub repository description
 	GithubDescription pgtype.Text    `gorm:"column:github_description;type:text"`
 	Language          pgtype.Text    `gorm:"column:language;type:text"`
-	Topics            pq.StringArray `gorm:"column:topics;type:text[]"`
+	Topics            platformpostgres.StringArray `gorm:"column:topics;type:text[]"`
 	// GitHub license SPDX identifier, falling back to license name
 	License          pgtype.Text        `gorm:"column:license;type:text"`
 	Stars            pgtype.Int8        `gorm:"column:stars;type:bigint"`
@@ -57,7 +58,7 @@ type projectCatalogRow struct {
 	OwnerAvatarUrl    pgtype.Text        `gorm:"column:owner_avatar_url;type:text"`
 	GithubDescription pgtype.Text        `gorm:"column:github_description;type:text"`
 	Language          pgtype.Text        `gorm:"column:language;type:text"`
-	Topics            pq.StringArray     `gorm:"column:topics;type:text[]"`
+	Topics            platformpostgres.StringArray `gorm:"column:topics;type:text[]"`
 	License           pgtype.Text        `gorm:"column:license;type:text"`
 	Stars             pgtype.Int8        `gorm:"column:stars;type:bigint"`
 	Forks             pgtype.Int8        `gorm:"column:forks;type:bigint"`
@@ -128,7 +129,7 @@ type saveGitHubMetadataParams struct {
 	PushedAt          pgtype.Timestamptz
 	OpenIssues        pgtype.Int8
 	DefaultBranch     pgtype.Text
-	Topics            pq.StringArray
+	Topics            platformpostgres.StringArray
 	Homepage          pgtype.Text
 	Archived          bool
 	GithubName        pgtype.Text

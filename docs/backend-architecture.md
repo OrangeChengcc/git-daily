@@ -19,8 +19,7 @@ backend/
 │   │   ├── identity/                 # api、auth、stars
 │   │   ├── personal_library/         # favorites
 │   │   ├── search/                   # search
-│   │   ├── analytics/                # statistics
-│   │   └── community/                # site
+│   │   └── analytics/                # statistics
 │   ├── process/projecttasks/        # 任务租约、退避、领取与定时入口
 │   ├── contracts/github/             # 上游能力使用的 Go 数据和错误
 │   ├── config/                       # 配置加载与校验
@@ -64,7 +63,7 @@ flowchart LR
 - 模块通过消费方持有的端口协作。Catalog `api` 暴露公开项目投影，Discovery 适配器分别声明所需的 Catalog 操作，由组合根提供实现。Identity `api` 提供当前用户与账号连接错误。Auth 和 Stars 在 Identity 内共享令牌更新契约。
 - 多个端点使用相同的 OpenAPI 项目结构，统一由 `adapters/inbound/http/projectview` 转换。Redis 快照和 GitHub JSON 由各自协议的私有类型处理。
 - 项目元数据、README、简介、搜索任务通过 `process/projecttasks` 协作。涉及任务推进与业务发布的写入使用同一 PostgreSQL 事务，由业务存储适配器在事务内调用任务存储适配器。暂时保留现有 SQL 的跨表读取和事务触发器，查询规则留在对应业务的 PostgreSQL 适配器。
-- README 的渲染、清洗与媒体提取共用同一渲染适配器。应用层通过函数调用渲染，PostgreSQL 适配器使用相同的渲染器版本和 HTML 媒体提取逻辑持久化快照。
+- README 的渲染与清洗共用同一渲染适配器。应用层通过函数调用渲染，PostgreSQL 适配器使用相同的渲染器版本持久化快照。
 
 ## 阅读路径
 

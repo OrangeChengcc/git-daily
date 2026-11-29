@@ -1,7 +1,7 @@
 import { browserJson, browserRequest } from "@/lib/api/browser";
 import type { components } from "@/lib/api/generated";
-import { ApiError } from "@/lib/api/request";
-import { projectPresentation } from "@/features/projects/presentation";
+import { ApiError, invalidResponseError } from "@/lib/api/request";
+import { parseProjects } from "@/features/projects/response";
 import type { Project } from "@/features/projects/types";
 
 type FavoritesResponse = components["schemas"]["FavoritesResponse"];
@@ -44,14 +44,7 @@ export function syncFavorites(signal?: AbortSignal): Promise<string[]> {
 
 export async function getFavoriteProjects(signal?: AbortSignal): Promise<Project[]> {
   const data = await browserJson<FavoriteProjectsResponse>("/api/v1/me/favorites/projects", { signal });
-  if (!data || !Array.isArray(data.projects) || !data.projects.every((project) =>
-    project && typeof project.id === "string" && typeof project.description === "string" &&
-    typeof project.language === "string" && (project.stars === null || typeof project.stars === "number"))) {
-    throw new ApiError(200, undefined, 0, "invalid_response");
-  }
-  return data.projects.map((project) => ({
-    ...project, ...projectPresentation(project.id, project.githubName, project.fullName),
-  }));
+  return parseProjects(data?.projects);
 }
 
 async function mutateFavorite(projectId: string, method: "PUT" | "DELETE", signal?: AbortSignal): Promise<void> {

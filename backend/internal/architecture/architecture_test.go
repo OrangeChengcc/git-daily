@@ -133,7 +133,7 @@ func under(pkg, parent string) bool {
 
 func storage(pkg string) bool {
 	return under(pkg, "database/sql") || under(pkg, "gorm.io") || under(pkg, "github.com/jackc/pgx") ||
-		under(pkg, "github.com/redis") || under(pkg, "github.com/lib/pq")
+		under(pkg, "github.com/redis")
 }
 
 func transportOrStorage(pkg string) bool {

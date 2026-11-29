@@ -10,3 +10,4 @@ backend/.local/
 coverage/
 *.dump
 .vscode/
+resource/
