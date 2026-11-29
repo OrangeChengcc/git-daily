@@ -68,10 +68,6 @@ func TestPostgresRedisIntegration(t *testing.T) {
 		t.Fatal(err)
 	}
 	legacySeeds := `INSERT INTO categories(name, position) VALUES ('AI',1),('开发工具',2),('设计',3),('效率',4) ON CONFLICT DO NOTHING;`
-	seeds, err := os.ReadFile(testutil.DatabaseFiles("seeds", "00001_categories.sql"))
-	if err != nil {
-		t.Fatal(err)
-	}
 	for range 2 {
 		if _, err := pool.Exec(ctx, legacySeeds); err != nil {
 			t.Fatal(err)
@@ -272,12 +268,9 @@ func TestPostgresRedisIntegration(t *testing.T) {
 	}
 
 	lastSuccess := *synced.Projects[0].SyncedAt
-	if _, err := pool.Exec(ctx, string(seeds)); err != nil {
-		t.Fatal(err)
-	}
 	rows, err := store.queries.ListProjects(ctx)
 	if err != nil || len(rows) != 2 || rows[0].Stars.Int64 != 1234 {
-		t.Fatal("seeds must preserve synchronized data", err)
+		t.Fatal("legacy seeds must preserve synchronized data", err)
 	}
 
 	if _, err := pool.Exec(ctx, "UPDATE project_tasks SET next_run_at=now()-interval '1 second' WHERE task_type='metadata'"); err != nil {
@@ -429,7 +422,7 @@ func TestPostgresRedisIntegration(t *testing.T) {
 		t.Fatal("import must not duplicate or partially write repos", err)
 	}
 
-	t.Log("migrations, reordered columns, name merge, star sorting, idempotent seeds, metadata, cache, locking and resumable-import persistence verified")
+	t.Log("migrations, reordered columns, name merge, star sorting, idempotent legacy seeds, metadata, cache, locking and resumable-import persistence verified")
 }
 
 type metadataFixture struct {

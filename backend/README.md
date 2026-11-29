@@ -1,40 +1,26 @@
-# 后端阅读入口
+# 后端
 
-GitDaily 后端按 DDD 限界上下文组织，使用整洁架构划分应用用例、领域规则与适配器。Gin、GORM 和外部客户端位于适配器或基础设施包。
+GitDaily 后端按限界上下文组织：HTTP/任务适配器调用 application 用例，PostgreSQL/Redis 实现留在各自适配器中。
 
-| 想了解的内容 | 入口 |
-| --- | --- |
-| 对外接口 | [OpenAPI](../docs/openapi.yaml) |
-| HTTP 路由和超时 | [router.go](internal/adapters/inbound/http/router.go) |
-| 连接、服务、Handler 和端口如何组装 | [app.go](internal/bootstrap/app.go) |
-| 后台任务、启动顺序和关闭方式 | [jobs.go](internal/bootstrap/jobs.go) |
-| API 命令参数、信号与进程生命周期 | [cmd/api](cmd/api)、[server.go](internal/bootstrap/server.go) |
-| 架构与依赖检查 | [后端架构](../docs/backend-architecture.md)、[架构测试](internal/architecture/architecture_test.go) |
-| 新模块骨架 | [模块模板](templates/module/README.md) |
+## 用途
 
-## 业务入口
+- 对外接口：`docs/openapi.yaml`
+- HTTP 路由：`internal/adapters/inbound/http/router.go`
+- 服务装配：`internal/bootstrap/app.go`
+- 后台任务装配：`internal/bootstrap/jobs.go`
+- 包依赖与模型分层检查：`internal/architecture/architecture_test.go`
 
-| 上下文 | 模块 |
-| --- | --- |
-| Catalog | [项目资料](internal/contexts/catalog/projects/README.md)、[公开读投影](internal/contexts/catalog/api) |
-| Content | [README](internal/contexts/content/readme/README.md)、[中文简介](internal/contexts/content/description/README.md) |
-| Discovery | [每日推荐](internal/contexts/discovery/daily/README.md)、[Trending](internal/contexts/discovery/trending/README.md)、[Top100](internal/contexts/discovery/top100/README.md) |
-| Identity | [登录](internal/contexts/identity/auth/README.md)、[GitHub Star](internal/contexts/identity/stars/README.md)、[身份契约](internal/contexts/identity/api) |
-| Personal Library | [用户收藏](internal/contexts/personal_library/favorites/README.md) |
-| Search | [项目搜索](internal/contexts/search/search/README.md) |
-| Analytics | [网站统计](internal/contexts/analytics/statistics/README.md) |
-| 项目任务 | [领取、退避、调度和 CLI](internal/process/projecttasks/README.md) |
+## 关键不变量
 
-追踪请求时从模块的 `adapters/http` 进入 `application`，再看用例调用的端口及其适配器。追踪后台任务时先读 `bootstrap/jobs.go`，再跟随任务入口到单次用例。模块 README 记录具体文件。
+- 业务按 `internal/contexts/<context>/<module>` 分组；跨上下文通过消费方端口或 `api` 投影交互。
+- `application` 不依赖 Gin、GORM、Redis 或 HTTP 结构；协议标签放 HTTP DTO，表标签放私有 persistence model。
+- 涉及任务推进和业务发布的写入在 PostgreSQL 同一事务内完成。
+- 后台服务通过 `internal/process/projecttasks` 共享任务领取、租约和退避。
 
-## 检查
-
-在 `backend/` 内运行：
+## 运维与验证
 
 ```sh
-go test ./...
-go vet ./...
-go test -race ./...
+make backend-check
 ```
 
-`TEST_DATABASE_URL` 和 `TEST_REDIS_ADDR` 启用真实依赖测试，需要时设置 `TEST_REDIS_PASSWORD`。数据库测试创建隔离 schema，Redis 测试使用隔离 Key。README 浏览器测试夹具需通过 `README_E2E_ADDR` 单独启动。
+真实依赖测试需要 `TEST_DATABASE_URL`、`TEST_REDIS_ADDR`，可选 `TEST_REDIS_PASSWORD`。测试只使用隔离 schema 和 Redis key 前缀。

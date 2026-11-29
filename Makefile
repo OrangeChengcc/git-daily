@@ -1,4 +1,4 @@
-.PHONY: dev dev-frontend dev-backend build build-frontend build-backend check deps-up deps-down deps-status docker-deps-up docker-deps-down db-init db-migrate db-seed sync sync-trending sync-top100 generate-daily import-projects generate generate-api project-tasks
+.PHONY: dev dev-frontend dev-backend build build-frontend build-backend check backend-check deps-up deps-down deps-status docker-deps-up docker-deps-down db-init db-migrate db-seed sync sync-trending sync-top100 generate-daily import-projects generate generate-api project-tasks
 
 dev: dev-frontend
 
@@ -19,8 +19,10 @@ build-backend:
 check:
 	npm run typecheck
 	npm test
-	cd backend && go test ./...
-	cd backend && go vet ./...
+	$(MAKE) backend-check
+
+backend-check:
+	cd backend && go test ./... && go vet ./...
 
 deps-up:
 	bash deploy/local-services.sh up
