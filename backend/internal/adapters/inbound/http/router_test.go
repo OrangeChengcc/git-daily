@@ -47,7 +47,6 @@ func TestPublicRouteContract(t *testing.T) {
 		"GET /api/v1/top100",
 		"GET /api/v1/daily",
 		"GET /api/v1/search",
-		"GET /api/v1/search/inspirations",
 		"GET /api/auth/github",
 		"GET /api/auth/github/callback",
 		"GET /api/auth/me",

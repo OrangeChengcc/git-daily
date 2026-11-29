@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { getSearchInspirations, searchProjects, type SearchInspiration, type SearchResponse } from "./api";
+import { searchProjects, type SearchResponse } from "./api";
 
 type SearchState = { query: string; loading: boolean; data?: SearchResponse; error?: string };
 
@@ -27,16 +27,4 @@ export function useProjectSearch(query: string) {
     data: current && !loading ? state.data : undefined,
     error: current ? state.error : undefined,
   };
-}
-
-export function useSearchInspirations() {
-  const [items, setItems] = useState<SearchInspiration[]>([]);
-  useEffect(() => {
-    const controller = new AbortController();
-    getSearchInspirations(controller.signal)
-      .then(data => { if (!controller.signal.aborted) setItems(data); })
-      .catch(() => { /* Suggestions may fail independently of project search. */ });
-    return () => controller.abort();
-  }, []);
-  return items;
 }

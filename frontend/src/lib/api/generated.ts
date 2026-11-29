@@ -41,23 +41,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/search/inspirations": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** 获取已上架且处于展示时段内的搜索灵感 */
-        get: operations["getSearchInspirations"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/stats": {
         parameters: {
             query?: never;
@@ -438,15 +421,6 @@ export interface components {
             /** @enum {string} */
             matchType: "hybrid" | "semantic" | "keyword";
         };
-        SearchInspiration: {
-            /** Format: int64 */
-            id: number;
-            label: string;
-            query: string;
-            lane: number;
-            position: number;
-            highlighted: boolean;
-        };
         Project: {
             /** @description owner/repository，作为稳定的项目收藏标识 */
             id: string;
@@ -658,37 +632,6 @@ export interface operations {
                 };
             };
             /** @description 数据库或检索服务暂不可用 */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Error"];
-                };
-            };
-        };
-    };
-    getSearchInspirations: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description 按行、位置和 id 升序 */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        items: components["schemas"]["SearchInspiration"][];
-                    };
-                };
-            };
-            /** @description 数据库暂不可用 */
             503: {
                 headers: {
                     [name: string]: unknown;

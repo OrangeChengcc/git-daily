@@ -227,7 +227,7 @@ func TestHybridSearchPostgres(t *testing.T) {
 	if len(result.Projects) != 0 {
 		t.Fatal("archived project leaked", result)
 	}
-	// Validate public request boundaries and empty inspiration JSON arrays.
+	// Validate public request boundaries.
 	for _, query := range []string{"", strings.Repeat("搜", 121)} {
 		rec := httptest.NewRecorder()
 		req := httptest.NewRequest("GET", "/api/v1/search", nil)
@@ -238,11 +238,6 @@ func TestHybridSearchPostgres(t *testing.T) {
 		if rec.Code != 400 {
 			t.Fatal("invalid query accepted", rec.Code)
 		}
-	}
-	rec := httptest.NewRecorder()
-	testutil.HTTP(http.NewHandler(s).Inspirations)(rec, httptest.NewRequest("GET", "/api/v1/search/inspirations", nil))
-	if rec.Code != 200 || !strings.Contains(rec.Body.String(), `"items":[]`) {
-		t.Fatal("invalid empty inspirations", rec.Body.String())
 	}
 }
 

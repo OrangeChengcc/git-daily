@@ -48,23 +48,10 @@ type IndexJob struct {
 	Attempts        int32
 }
 
-type Inspiration struct {
-	ID          int64
-	Label       string
-	Query       string
-	Lane        int16
-	Position    int32
-	Highlighted bool
-}
-
 type SearchResult struct {
 	Query           string
 	Projects        []Hit
 	Mode            string
 	Degraded        bool
 	IndexedProjects int64
-}
-
-type InspirationsResult struct {
-	Items []Inspiration
 }

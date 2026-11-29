@@ -6,7 +6,7 @@
 
 | 文件 | 职责 |
 | --- | --- |
-| `adapters/http/handler.go` | 搜索与灵感的 HTTP 输入输出、参数解析与响应转换 |
+| `adapters/http/handler.go` | 搜索的 HTTP 输入输出、参数解析与响应转换 |
 | `application/service.go` | 业务用例、规则和依赖协调 |
 | `application/model.go` | 业务实体、输入和用例结果，不带 JSON/GORM 标签 |
 | `application/interfaces.go` | 业务依赖契约；只使用业务类型 |
@@ -16,13 +16,11 @@
 | `adapters/redis/cache.go` | 缓存读写、私有 JSON 格式及业务类型转换 |
 | `../../../process/projecttasks/adapters/jobs/scheduler.go` | 共享后台调度、取消和连续批处理 |
 
-灵感的表与查询投影在 `adapters/postgres/inspiration_persistence_model.go`，查询实现仍在 `adapters/postgres/inspiration_queries.go`。
-
 统一分层规则见 [后端架构规范](../../../../../docs/backend-architecture.md)。
 
 | 职责 | 文件 |
 | --- | --- |
-| `/api/v1/search`、`/api/v1/search/inspirations` | `adapters/http/handler.go` |
+| `/api/v1/search` | `adapters/http/handler.go` |
 | 查询向量、关键词与语义融合、降级 | `application/service.go` |
 | 增量索引与任务处理 | `application/index_service.go` |
 | 启动及每 24 小时扫描、每分钟消费到期任务 | `../../../process/projecttasks/adapters/jobs/scheduler.go`、`../../../bootstrap/jobs.go` |
@@ -44,7 +42,7 @@ Service 只依赖 Store、ProjectReader、QueryCache 和 Embedder。模型不可
 
 ## 模块内的模型与查询
 
-索引任务、向量文档、灵感及查询投影由 `adapters/postgres/persistence_model.go`、`adapters/postgres/inspiration_persistence_model.go` 私有定义，查询在 `adapters/postgres/queries.go` 和 `adapters/postgres/inspiration_queries.go`。项目详情通过 `ProjectReader` 业务接口注入，Service 保留检索排序，不导入项目存储模型。
+索引任务、向量文档及查询投影由 `adapters/postgres/persistence_model.go` 私有定义，查询在 `adapters/postgres/queries.go`。项目详情通过 `ProjectReader` 业务接口注入，Service 保留检索排序，不导入项目存储模型。
 
 00030 将索引任务迁至 `project_tasks`（search）。00035 起统一在启动及每 24 小时全量核对当前文本哈希，缺少文档或哈希、模型、流水线版本不一致才入队；项目和 README 内容变化不再立即请求搜索任务。每分钟消费队列和重试，成功批次间隔一秒；发布前校验租约令牌与源内容，领取时跳过已有相同向量。任务不再保存输入快照或历史，成功文档继续保留。详见 [项目统一任务](../../../process/projecttasks/README.md)。
 

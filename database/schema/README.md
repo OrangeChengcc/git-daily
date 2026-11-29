@@ -52,7 +52,6 @@
 
 `00013_project_search.sql` 新增项目搜索文档和可重试的语义索引任务。搜索文档把项目简介、Topics 和 README 摘要整理为 `search_text`，并按内容哈希、Embedding 模型和流水线版本生成任务。当前开发环境未安装 pgvector，`embedding` 暂存为 JSON 数组；安装 pgvector 后可转换为 `vector(D)` 并建立向量索引。项目元数据和 README 仍从原表关联读取，不在搜索表重复保存。
 
-`00014_search_inspirations.sql` 新增 `search_inspirations`，保存搜索页弹幕的展示文案、实际搜索词、所在行、顺序、高亮、上下架状态和可选展示时段。默认内容在独立 seed 中初始化；重复 seed 不覆盖运营编辑。字段见 [迁移 SQL](00014_search_inspirations.sql)，初始化规则见 [种子说明](../seeds/README.md)。
 
 `00010_github_app_tokens.sql` 新增 user_github_tokens，保存 GitHub App 用户授权后的加密 Access Token、Refresh Token、过期时间和撤销状态。`00011_github_favorite_sync.sql` 为收藏记录增加 GitHub starred_at 和最近同步时间，并按 starred_at 优先排序。明文 Token 只在 Go 进程内短暂存在，密钥由 GITHUB_TOKEN_ENCRYPTION_KEY 提供。
 

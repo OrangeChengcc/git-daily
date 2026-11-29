@@ -68,7 +68,7 @@ func TestPostgresRedisIntegration(t *testing.T) {
 		t.Fatal(err)
 	}
 	legacySeeds := `INSERT INTO categories(name, position) VALUES ('AI',1),('开发工具',2),('设计',3),('效率',4) ON CONFLICT DO NOTHING;`
-	seeds, err := os.ReadFile(testutil.DatabaseFiles("seeds", "00002_search_inspirations.sql"))
+	seeds, err := os.ReadFile(testutil.DatabaseFiles("seeds", "00001_categories.sql"))
 	if err != nil {
 		t.Fatal(err)
 	}

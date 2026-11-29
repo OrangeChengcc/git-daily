@@ -68,29 +68,6 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
-  /api/v1/search/inspirations:
-    get:
-      operationId: getSearchInspirations
-      summary: 获取已上架且处于展示时段内的搜索灵感
-      responses:
-        '200':
-          description: 按行、位置和 id 升序
-          content:
-            application/json:
-              schema:
-                type: object
-                required: [items]
-                properties:
-                  items:
-                    type: array
-                    items:
-                      $ref: '#/components/schemas/SearchInspiration'
-        '503':
-          description: 数据库暂不可用
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
   /api/stats:
     get:
       operationId: getSiteStatistics
@@ -805,23 +782,6 @@ components:
             matchType:
               type: string
               enum: [hybrid, semantic, keyword]
-    SearchInspiration:
-      type: object
-      required: [id, label, query, lane, position, highlighted]
-      properties:
-        id:
-          type: integer
-          format: int64
-        label:
-          type: string
-        query:
-          type: string
-        lane:
-          type: integer
-        position:
-          type: integer
-        highlighted:
-          type: boolean
     Project:
       type: object
       required: [id, description, language, stars, topics, archived, disabled, fork, isTemplate, dataAvailable]

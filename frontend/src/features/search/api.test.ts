@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
 import { ApiError } from "@/lib/api/request";
-import { getSearchInspirations, searchProjects } from "./api";
+import { searchProjects } from "./api";
 
 const originalFetch = globalThis.fetch;
 afterEach(() => { globalThis.fetch = originalFetch; });
@@ -17,28 +17,6 @@ test("search encodes user input and preserves real empty and degraded results", 
   const data = await searchProjects(query, new AbortController().signal);
   assert.deepEqual(data.projects, []);
   assert.equal(data.degraded, true);
-});
-
-test("search and suggestions retain their separate deadlines", async (t) => {
-  const deadlines: number[] = [];
-  t.mock.method(AbortSignal, "timeout", (milliseconds: number) => {
-    deadlines.push(milliseconds);
-    return new AbortController().signal;
-  });
-  globalThis.fetch = async (input) => String(input).includes("inspirations")
-    ? Response.json({ items: [] }) : Response.json({ query: "AI", projects: [], mode: "hybrid", degraded: false });
-  const signal = new AbortController().signal;
-  await searchProjects("AI", signal);
-  await getSearchInspirations(signal);
-  assert.deepEqual(deadlines, [12000, 5000]);
-});
-
-test("malformed search results fail validation while invalid suggestions are filtered", async () => {
-  const signal = new AbortController().signal;
-  globalThis.fetch = async () => Response.json({ query: "AI", projects: [null], mode: "hybrid", degraded: false });
-  await assert.rejects(searchProjects("AI", signal), (error: unknown) => error instanceof ApiError && error.kind === "invalid_response");
-  globalThis.fetch = async () => Response.json({ items: [null, { id: 1, label: "AI", query: "AI", highlighted: false }] });
-  assert.deepEqual(await getSearchInspirations(signal), [{ id: 1, label: "AI", query: "AI", highlighted: false }]);
 });
 
 test("a superseded search is cancellable without issuing a second request", async () => {

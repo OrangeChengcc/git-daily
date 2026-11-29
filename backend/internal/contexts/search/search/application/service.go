@@ -209,7 +209,3 @@ func (s *Service) searchOnce(ctx context.Context, query string) (SearchResult, e
 	return result, nil
 }
 
-func (s *Service) Inspirations(ctx context.Context) (InspirationsResult, error) {
-	items, err := s.store.Inspirations(ctx)
-	return InspirationsResult{Items: items}, err
-}

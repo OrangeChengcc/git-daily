@@ -58,7 +58,6 @@ func NewRouter(h Handlers, ready func(context.Context) error, protection ...gin.
 	router.GET("/api/v1/top100", httpx.Timeout(5*time.Second), h.Top100.List)
 	router.GET("/api/v1/daily", httpx.Timeout(5*time.Second), h.Daily.List)
 	router.GET("/api/v1/search", httpx.Timeout(10*time.Second), h.Search.Search)
-	router.GET("/api/v1/search/inspirations", httpx.Timeout(5*time.Second), h.Search.Inspirations)
 	h.Auth.RegisterRoutes(router.Group("/api/auth"))
 	h.Favorites.RegisterRoutes(router.Group("/api/v1/me/favorites", httpx.Timeout(5*time.Second)))
 	router.GET("/api/v1/projects/:owner/:repo", httpx.Timeout(5*time.Second), h.Readme.Detail)

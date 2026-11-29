@@ -13,7 +13,6 @@ type Store interface {
 	Keywords(context.Context, string) ([]KeywordCandidate, error)
 	CountDocuments(context.Context, string, string) (int64, error)
 	Vectors(context.Context, []float32, string, string) ([]VectorCandidate, error)
-	Inspirations(context.Context) ([]Inspiration, error)
 	Sources(context.Context) ([]Source, error)
 	Versions(context.Context) ([]DocumentVersion, error)
 	Enqueue(context.Context, IndexJob) error

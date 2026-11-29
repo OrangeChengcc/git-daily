@@ -46,15 +46,6 @@ func (r *Repository) Vectors(ctx context.Context, vector []float32, model, pipel
 	return items, err
 }
 
-func (r *Repository) Inspirations(ctx context.Context) ([]application.Inspiration, error) {
-	rows, err := r.queries.ListActiveSearchInspirations(ctx)
-	items := make([]application.Inspiration, 0, len(rows))
-	for _, v := range rows {
-		items = append(items, application.Inspiration{ID: v.ID, Label: v.Label, Query: v.SearchQuery, Lane: v.Lane, Position: v.Position, Highlighted: v.IsHighlighted})
-	}
-	return items, err
-}
-
 func sourceFromRow(v listSearchSourcesRow) application.Source {
 	return application.Source{ID: v.ID, FullName: v.FullName, GithubDescription: v.GithubDescription, Language: v.Language.String, Topics: v.Topics, Readme: v.Readme}
 }
