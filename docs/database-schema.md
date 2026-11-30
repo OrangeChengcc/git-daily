@@ -98,3 +98,5 @@ make db-init     # 应用结构迁移并执行 database/schema/seeds/ 中的初�
 `00042_drop_readme_media.sql` 删除未使用的 README 媒体外链表；Down 只恢复空表和公开内容触发器。
 
 `00043_drop_search_inspirations.sql` 删除已停用的搜索灵感表，Down 仅恢复空表结构。
+
+`00044_fix_public_content_boundary.sql` 修正 00041 的可见性清理函数，移除对已在 00042 删除的 `project_readme_media` 的引用；Down 恢复旧函数定义，配合 00042 Down 的表结构回退。
