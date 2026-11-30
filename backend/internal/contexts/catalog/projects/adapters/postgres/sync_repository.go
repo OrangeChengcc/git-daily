@@ -18,14 +18,6 @@ func (r *Repository) Release(ctx context.Context, claims []projecttasksapp.Claim
 	return projecttasksdb.NewRepository(r.database).Release(ctx, claims)
 }
 
-func (r *Repository) ListSyncCandidates(ctx context.Context, due time.Time, size int32) ([]application.SyncCandidate, error) {
-	claims, err := projecttasksdb.NewRepository(r.database).Claim(ctx, projecttasksapp.Metadata, due, size, false)
-	if err != nil {
-		return nil, err
-	}
-	return r.loadSyncCandidates(ctx, claims)
-}
-
 func (r *Repository) ClaimSyncProject(ctx context.Context, id string, due time.Time) ([]application.SyncCandidate, error) {
 	claims, err := projecttasksdb.NewRepository(r.database).ClaimProject(ctx, projecttasksapp.Metadata, due, id)
 	if err != nil || len(claims) == 0 {

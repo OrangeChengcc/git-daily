@@ -106,18 +106,6 @@ type insertImportedProjectParams struct {
 	GithubName pgtype.Text
 }
 
-type listProjectSyncCandidatesParams struct {
-	DueAt     pgtype.Timestamptz
-	BatchSize int32
-}
-
-type listProjectSyncCandidatesRow struct {
-	ID           string      `gorm:"column:id"`
-	GithubID     pgtype.Int8 `gorm:"column:github_id;type:bigint"`
-	Repository   string      `gorm:"column:repository"`
-	FailureCount int32       `gorm:"column:failure_count"`
-}
-
 type saveGitHubMetadataParams struct {
 	GithubID          pgtype.Int8
 	GithubDescription pgtype.Text

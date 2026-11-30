@@ -10,19 +10,17 @@ import (
 )
 
 type Service struct {
-	pause           github.SyncPause
-	store           Store
-	github          GitHubClient
-	cache           ProjectCache
-	batchSize       int32
-	checkInterval   time.Duration
-	requestInterval time.Duration
-	now             func() time.Time
-	reads           singleflight.Group
+	pause         github.SyncPause
+	store         Store
+	github        GitHubClient
+	cache         ProjectCache
+	checkInterval time.Duration
+	now           func() time.Time
+	reads         singleflight.Group
 }
 
 func NewService(store Store, client GitHubClient, cache ProjectCache) *Service {
-	return &Service{pause: &github.Pause{}, store: store, github: client, cache: cache, batchSize: 50, checkInterval: 24 * time.Hour, requestInterval: 300 * time.Millisecond, now: time.Now}
+	return &Service{pause: &github.Pause{}, store: store, github: client, cache: cache, checkInterval: 24 * time.Hour, now: time.Now}
 }
 
 func (s *Service) List(ctx context.Context) (ListResult, error) {
@@ -89,8 +87,8 @@ func (s *Service) readThrough(ctx context.Context) (ListResult, error) {
 	return result, nil
 }
 
-func (s *Service) Configure(batchSize int32, checkInterval time.Duration) {
-	s.batchSize, s.checkInterval = batchSize, checkInterval
+func (s *Service) Configure(checkInterval time.Duration) {
+	s.checkInterval = checkInterval
 }
 
 // UsePause configures the shared pause before starting background workers.
@@ -100,7 +98,9 @@ func (s *Service) UsePause(pause github.SyncPause) {
 	}
 }
 
-// ConfigureTiming sets the time source and minimum request interval before execution.
-func (s *Service) ConfigureTiming(now func() time.Time, requestInterval time.Duration) {
-	s.now, s.requestInterval = now, requestInterval
+// UseClock sets the time source before execution.
+func (s *Service) UseClock(now func() time.Time) {
+	if now != nil {
+		s.now = now
+	}
 }

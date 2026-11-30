@@ -24,20 +24,6 @@ func (q *queries) CountCurrentSearchDocuments(ctx context.Context, arg countCurr
 	return count, err
 }
 
-const getProjectSearchDocument = `SELECT project_id, content_hash, embedding_model,
-	       pipeline_version, embedding IS NOT NULL AS has_embedding
-FROM project_search_documents WHERE project_id = (@p1)
-`
-
-func (q *queries) GetProjectSearchDocument(ctx context.Context, projectID string) (getProjectSearchDocumentRow, error) {
-	var row getProjectSearchDocumentRow
-	result := q.db.WithContext(ctx).Raw(getProjectSearchDocument, sql.Named("p1", projectID)).Scan(&row)
-	if result.Error == nil && result.RowsAffected == 0 {
-		return row, sql.ErrNoRows
-	}
-	return row, result.Error
-}
-
 func (q *queries) ListProjectSearchDocumentChecks(ctx context.Context, ids []string) ([]getProjectSearchDocumentRow, error) {
 	var rows []getProjectSearchDocumentRow
 	err := q.db.WithContext(ctx).Raw(`SELECT project_id, content_hash, embedding_model,

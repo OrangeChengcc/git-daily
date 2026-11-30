@@ -201,7 +201,7 @@ func TestPostgresRedisIntegration(t *testing.T) {
 	if err != nil || len(initial.Projects) != 0 {
 		t.Fatalf("unexpected initial response: %+v, %v", initial, err)
 	}
-	if err := service.Sync(ctx); err != nil {
+	if err := syncDueProjects(ctx, pool, store, service); err != nil {
 		t.Fatal(err)
 	}
 	synced, err := service.List(ctx)
@@ -247,7 +247,7 @@ func TestPostgresRedisIntegration(t *testing.T) {
 	if _, err := pool.Exec(ctx, "UPDATE project_tasks SET next_run_at=now()-interval '1 second' WHERE task_type='metadata'"); err != nil {
 		t.Fatal(err)
 	}
-	if err := service.Sync(ctx); err != nil {
+	if err := syncDueProjects(ctx, pool, store, service); err != nil {
 		t.Fatal("recover repository transfer:", err)
 	}
 	synced, err = service.List(ctx)
@@ -277,8 +277,8 @@ func TestPostgresRedisIntegration(t *testing.T) {
 		t.Fatal(err)
 	}
 	failureService := application.NewService(store, &metadataFixture{err: errors.New("upstream offline")}, cache)
-	if err := failureService.Sync(ctx); err == nil {
-		t.Fatal("expected partial sync failure")
+	if err := syncDueProjects(ctx, pool, store, failureService); err != nil {
+		t.Fatal("recorded upstream failures must not escape", err)
 	}
 	stale, err := failureService.List(ctx)
 	if err != nil || !stale.Unavailable || !stale.Projects[0].DataAvailable || *stale.Projects[0].Stars != 1234 || !stale.Projects[0].SyncedAt.Equal(lastSuccess) {
@@ -311,8 +311,11 @@ func TestPostgresRedisIntegration(t *testing.T) {
 		t.Fatal("acquire sync lock", err)
 	}
 	defer release()
+	if _, err := pool.Exec(ctx, "UPDATE project_tasks SET next_run_at=now()-interval '1 second' WHERE task_type='metadata'"); err != nil {
+		t.Fatal(err)
+	}
 	another := &metadataFixture{}
-	if err := application.NewService(store, another, cache).Sync(ctx); err != nil || another.calls != 0 {
+	if err := syncDueProjects(ctx, pool, store, application.NewService(store, another, cache)); err != nil || another.calls != 0 {
 		t.Fatal("concurrent worker must skip locked sync", err)
 	}
 	// A successful upstream null must clear old optional metadata, not leave stale values.
@@ -428,6 +431,34 @@ func TestPostgresRedisIntegration(t *testing.T) {
 type metadataFixture struct {
 	err   error
 	calls int
+}
+
+func syncDueProjects(ctx context.Context, pool *pgxpool.Pool, store *Repository, service *application.Service) error {
+	rows, err := pool.Query(ctx, `SELECT project_id FROM project_tasks
+WHERE task_type='metadata' AND status<>'processing' AND next_run_at<=now()
+ORDER BY project_id`)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	var ids []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return err
+		}
+		ids = append(ids, id)
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	var failures []error
+	for _, id := range ids {
+		if err := service.SyncProject(ctx, id, store.ClaimSyncProject); err != nil {
+			failures = append(failures, err)
+		}
+	}
+	return errors.Join(failures...)
 }
 
 func (f *metadataFixture) GetRepository(context.Context, string) (github.Repository, error) {

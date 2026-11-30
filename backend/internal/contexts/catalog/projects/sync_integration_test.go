@@ -3,6 +3,7 @@ package projects
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"gitdaily/api/internal/adapters/outbound/github"
 	postgres "gitdaily/api/internal/contexts/catalog/projects/adapters/postgres"
@@ -178,20 +179,19 @@ func TestProjectDailyHTTPIntegration(t *testing.T) {
 	store := postgres.NewRepository(testutil.GORM(t, pool))
 	cache := &fakeCache{}
 	service := application.NewService(store, github.NewClient(upstream.URL, ""), cache)
-	service.Configure(1, 24*time.Hour)
+	service.Configure(24 * time.Hour)
 
 	now := time.Now().UTC().Add(time.Second)
 	clock := func() time.Time { return now }
 	sharedPause := &github.Pause{}
 	service.UsePause(sharedPause)
-	service.ConfigureTiming(clock, 0)
-	// Explicit ordering makes the renamed repository the first due candidate.
+	service.UseClock(clock)
 	exec("UPDATE project_tasks SET next_run_at=$2 WHERE task_type='metadata' AND project_id=$1", "stable/original", now.Add(-time.Hour))
-	if err := service.Sync(ctx); err != nil {
+	if err := service.SyncProject(ctx, "stable/original", store.ClaimSyncProject); err != nil {
 		t.Fatal(err)
 	}
 	if calls.Load() != 1 || lastPath.Load() != "/repositories/42" || cache.invalidations != 1 {
-		t.Fatal("batch/identity/cache", calls.Load(), lastPath.Load(), cache.invalidations)
+		t.Fatal("identity/cache", calls.Load(), lastPath.Load(), cache.invalidations)
 	}
 	state := projectSyncState(t, pool, "stable/original")
 	if !state.LastCheckedAt.Time.Equal(now) || !state.NextCheckAt.Time.Equal(now.Add(24*time.Hour)) {
@@ -215,12 +215,12 @@ func TestProjectDailyHTTPIntegration(t *testing.T) {
 		return value
 	}
 	previous := xmin()
-	if err := service.Sync(ctx); err != nil || calls.Load() != 1 {
+	if err := service.SyncProject(ctx, "stable/original", store.ClaimSyncProject); err != nil || calls.Load() != 1 {
 		t.Fatal("future task must not fetch", err, calls.Load())
 	}
 	now = now.Add(time.Hour)
 	due()
-	if err := service.Sync(ctx); err != nil || xmin() != previous || cache.invalidations != 1 {
+	if err := service.SyncProject(ctx, "stable/original", store.ClaimSyncProject); err != nil || xmin() != previous || cache.invalidations != 1 {
 		t.Fatal("unchanged data must only update schedule", err, cache.invalidations)
 	}
 	if !projectSyncState(t, pool, "stable/original").LastCheckedAt.Time.Equal(now) {
@@ -228,14 +228,14 @@ func TestProjectDailyHTTPIntegration(t *testing.T) {
 	}
 	stars.Store(501)
 	due()
-	if err := service.Sync(ctx); err != nil || xmin() == previous || cache.invalidations != 2 {
+	if err := service.SyncProject(ctx, "stable/original", store.ClaimSyncProject); err != nil || xmin() == previous || cache.invalidations != 2 {
 		t.Fatal("changed stars not published", err)
 	}
 	status.Store(500)
 	for attempt := int32(1); attempt <= 3; attempt++ {
 		due()
-		if err := service.Sync(ctx); err == nil {
-			t.Fatal("expected upstream failure")
+		if err := service.SyncProject(ctx, "stable/original", store.ClaimSyncProject); err != nil {
+			t.Fatal("recorded upstream failure must not escape", err)
 		}
 		state = projectSyncState(t, pool, "stable/original")
 		delay := time.Hour
@@ -257,7 +257,7 @@ func TestProjectDailyHTTPIntegration(t *testing.T) {
 	status.Store(429)
 	due()
 	before := calls.Load()
-	if err := service.Sync(ctx); err == nil {
+	if err := service.SyncProject(ctx, "stable/original", store.ClaimSyncProject); err == nil {
 		t.Fatal("expected rate limit")
 	}
 	paused := sharedPause.Until()
@@ -266,9 +266,10 @@ func TestProjectDailyHTTPIntegration(t *testing.T) {
 	}
 	other := application.NewService(store, github.NewClient(upstream.URL, ""), cache)
 	other.UsePause(sharedPause)
-	other.Configure(1, 24*time.Hour)
-	other.ConfigureTiming(clock, 0)
-	if err := other.Sync(ctx); err != nil || calls.Load() != before+1 {
+	other.Configure(24 * time.Hour)
+	other.UseClock(clock)
+	var limited *github.RateLimitError
+	if err := other.SyncProject(ctx, "stable/original", store.ClaimSyncProject); !errors.As(err, &limited) || calls.Load() != before+1 {
 		t.Fatal("shared memory pause ignored", err, calls.Load())
 	}
 	if projectSyncState(t, pool, "stable/original").FailureCount != 3 {
@@ -276,7 +277,7 @@ func TestProjectDailyHTTPIntegration(t *testing.T) {
 	}
 	status.Store(200)
 	now = paused.Add(time.Second)
-	if err := other.Sync(ctx); err != nil {
+	if err := other.SyncProject(ctx, "stable/original", store.ClaimSyncProject); err != nil {
 		t.Fatal(err)
 	}
 	if projectSyncState(t, pool, "stable/original").FailureCount != 0 {
@@ -290,7 +291,7 @@ func TestProjectDailyHTTPIntegration(t *testing.T) {
 	defer release()
 	due()
 	before = calls.Load()
-	if err := other.Sync(ctx); err != nil || calls.Load() != before {
+	if err := other.SyncProject(ctx, "stable/original", store.ClaimSyncProject); err != nil || calls.Load() != before {
 		t.Fatal("metadata lock ignored", err)
 	}
 }

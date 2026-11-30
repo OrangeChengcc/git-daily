@@ -61,26 +61,6 @@ func (s *fakeStore) TrySyncLock(context.Context) (func(), bool, error) {
 	return func() {}, !s.locked, nil
 }
 
-func (s *fakeStore) ListSyncCandidates(_ context.Context, _ time.Time, limit int32) ([]application.SyncCandidate, error) {
-	if s.candidates != nil {
-		return s.candidates[:min(len(s.candidates), int(limit))], s.err
-	}
-	rows := make([]application.SyncCandidate, 0, len(s.rows))
-	for _, r := range s.rows {
-		p := r.Project
-		path := p.ID
-		if p.FullName != nil {
-			path = *p.FullName
-		}
-		var ghID int64
-		if p.GitHubID != nil {
-			ghID = *p.GitHubID
-		}
-		rows = append(rows, application.SyncCandidate{ID: p.ID, Repository: path, GitHubID: ghID})
-	}
-	return rows[:min(len(rows), int(limit))], s.err
-}
-
 func ptr[T any](v T) *T { return &v }
 
 func (s *fakeStore) SaveClaimed(context.Context, application.SyncCandidate, github.Repository, time.Time, time.Time) (bool, error) {
@@ -117,7 +97,7 @@ func TestSyncUsesStableGitHubIDAfterTransfer(t *testing.T) {
 		store := &fakeStore{rows: []application.ProjectRecord{{Project: application.Project{ID: "old/repo", GitHubID: ptr(int64(42))}}}}
 		upstream := &fakeGitHub{err: fetchErr}
 		cache := &fakeCache{}
-		err := application.NewService(store, upstream, cache).Sync(context.Background())
+		err := application.NewService(store, upstream, cache).SyncProject(context.Background(), "old/repo", store.claim)
 		if len(upstream.ids) != 1 || upstream.ids[0] != 42 || len(upstream.paths) != 0 {
 			t.Fatal("must use the stable ID without falling back to a potentially reused path", upstream)
 		}
@@ -125,7 +105,7 @@ func TestSyncUsesStableGitHubIDAfterTransfer(t *testing.T) {
 			if err != nil || store.saves != 1 || store.failures != 0 || cache.invalidations != 1 {
 				t.Fatal("transferred metadata must be saved and cached status invalidated", err)
 			}
-		} else if err == nil || store.saves != 0 || store.failures != 1 {
+		} else if err != nil || store.saves != 0 || store.failures != 1 || cache.invalidations != 1 {
 			t.Fatal("unavailable ID must preserve existing metadata", err)
 		}
 	}
@@ -152,8 +132,8 @@ func TestFailedSyncPreservesSuccessfulMetadata(t *testing.T) {
 	store := &fakeStore{rows: []application.ProjectRecord{row}}
 	upstream := &fakeGitHub{err: errors.New("rate limited")}
 	cache := &fakeCache{}
-	err := application.NewService(store, upstream, cache).Sync(context.Background())
-	if err == nil || store.saves != 0 || store.failures != 1 || *store.rows[0].Project.Stars != 123 || cache.invalidations != 1 {
+	err := application.NewService(store, upstream, cache).SyncProject(context.Background(), "owner/repo", store.claim)
+	if err != nil || store.saves != 0 || store.failures != 1 || *store.rows[0].Project.Stars != 123 || cache.invalidations != 1 {
 		t.Fatal("sync failure must mark status, keep metadata and invalidate cache")
 	}
 }
@@ -161,7 +141,7 @@ func TestFailedSyncPreservesSuccessfulMetadata(t *testing.T) {
 func TestSyncLockPreventsDuplicateRequests(t *testing.T) {
 	store := &fakeStore{locked: true, rows: []application.ProjectRecord{{Project: application.Project{ID: "owner/repo"}}}}
 	upstream := &fakeGitHub{}
-	if err := application.NewService(store, upstream, nil).Sync(context.Background()); err != nil {
+	if err := application.NewService(store, upstream, nil).SyncProject(context.Background(), "owner/repo", store.claim); err != nil {
 		t.Fatal(err)
 	}
 	if upstream.calls != 0 {
@@ -170,30 +150,57 @@ func TestSyncLockPreventsDuplicateRequests(t *testing.T) {
 }
 
 func TestRateLimitStopsRoundWithoutMarkingRepositoriesFailed(t *testing.T) {
-	store := &fakeStore{rows: []application.ProjectRecord{{Project: application.Project{ID: "first/repo"}}, {Project: application.Project{ID: "second/repo"}}}}
+	store := &fakeStore{rows: []application.ProjectRecord{{Project: application.Project{ID: "first/repo"}}}}
 	upstream := &fakeGitHub{err: &github.RateLimitError{RetryAt: time.Now().Add(time.Hour)}}
-	if err := application.NewService(store, upstream, nil).Sync(context.Background()); err == nil || upstream.calls != 1 || store.failures != 0 {
-		t.Fatal("rate limit must stop the round without marking untouched data failed")
+	if err := application.NewService(store, upstream, nil).SyncProject(context.Background(), "first/repo", store.claim); err == nil || upstream.calls != 1 || store.failures != 0 {
+		t.Fatal("rate limit must stop without marking the project failed")
 	}
 }
 
-func TestSyncUsesDatabaseCandidateOrderAndCurrentRepositoryPath(t *testing.T) {
+func TestSyncUsesCurrentRepositoryPathForStableID(t *testing.T) {
 	store := &fakeStore{candidates: []application.SyncCandidate{
 		{ID: "stable/repo", Repository: "renamed/repo"},
-		{ID: "old/repo", Repository: "old/repo"},
-		{ID: "recent/repo", Repository: "recent/repo"},
 	}}
 	upstream := &fakeGitHub{}
 	cache := &fakeCache{}
-	if err := application.NewService(store, upstream, cache).Sync(context.Background()); err != nil {
+	if err := application.NewService(store, upstream, cache).SyncProject(context.Background(), "stable/repo", store.claim); err != nil {
 		t.Fatal(err)
 	}
-	if len(upstream.paths) != 3 || upstream.paths[0] != "renamed/repo" || upstream.paths[1] != "old/repo" || upstream.paths[2] != "recent/repo" {
+	if len(upstream.paths) != 1 || upstream.paths[0] != "renamed/repo" {
 		t.Fatal(upstream.paths)
 	}
 	if cache.invalidations != 1 {
-		t.Fatal("invalidate once per batch", cache.invalidations)
+		t.Fatal("invalidate after a changed project", cache.invalidations)
 	}
+}
+
+func (s *fakeStore) claim(_ context.Context, id string, _ time.Time) ([]application.SyncCandidate, error) {
+	if s.err != nil {
+		return nil, s.err
+	}
+	if s.candidates != nil {
+		for _, candidate := range s.candidates {
+			if candidate.ID == id {
+				return []application.SyncCandidate{candidate}, nil
+			}
+		}
+		return nil, nil
+	}
+	for _, row := range s.rows {
+		if row.Project.ID != id {
+			continue
+		}
+		path := row.Project.ID
+		if row.Project.FullName != nil {
+			path = *row.Project.FullName
+		}
+		var ghID int64
+		if row.Project.GitHubID != nil {
+			ghID = *row.Project.GitHubID
+		}
+		return []application.SyncCandidate{{ID: row.Project.ID, Repository: path, GitHubID: ghID}}, nil
+	}
+	return nil, nil
 }
 
 func TestCacheOutageFallsBackToDatabase(t *testing.T) {

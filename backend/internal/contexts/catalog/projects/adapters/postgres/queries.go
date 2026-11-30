@@ -3,7 +3,6 @@ package postgres
 import (
 	"context"
 	"database/sql"
-	"errors"
 
 	"gorm.io/gorm"
 )
@@ -12,13 +11,6 @@ type queries struct{ db *gorm.DB }
 
 func newQueries(database *gorm.DB) *queries    { return &queries{db: database} }
 func (q *queries) WithTx(tx *gorm.DB) *queries { return newQueries(tx) }
-
-func rowError(err error) error {
-	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return sql.ErrNoRows
-	}
-	return err
-}
 
 const findProjectForImport = `SELECT id, github_id FROM projects
 WHERE github_id = (@p1)::bigint OR lower(id) = lower((@p2)::text)

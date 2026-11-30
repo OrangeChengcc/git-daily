@@ -53,7 +53,7 @@ func TestGitHubPauseSharedAcrossAllBackgroundModules(t *testing.T) {
 	official := trendingapp.NewOfficialTrendingService(trendingdb.NewRepository(db, catalog), client, nil, nil, nil, time.Hour)
 	ranking := top100app.NewTop100Service(top100db.NewRepository(db, catalog), client, emptyPauseTestBoard{}, nil)
 	configureGitHubPause(client, metadata, readmes, official, ranking)
-	if err := metadata.Sync(ctx); err == nil {
+	if err := metadata.SyncProject(ctx, "pause/repo", catalog.ClaimSyncProject); err == nil {
 		t.Fatal("expected upstream rate limit")
 	}
 	if err := readmes.SyncReadmes(ctx); err != nil {
@@ -75,8 +75,8 @@ func TestGitHubPauseSharedAcrossAllBackgroundModules(t *testing.T) {
 	// Recreating process state forgets the pause, independently of task storage.
 	configureGitHubPause(client, metadata, readmes, official, ranking)
 	status.Store(http.StatusInternalServerError)
-	if err := metadata.Sync(ctx); err == nil {
-		t.Fatal("expected ordinary upstream error")
+	if err := metadata.SyncProject(ctx, "pause/repo", catalog.ClaimSyncProject); err != nil {
+		t.Fatal("recorded upstream error must not escape", err)
 	}
 	if calls.Load() != 2 {
 		t.Fatal("fresh process inherited the old pause", calls.Load())

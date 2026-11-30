@@ -103,11 +103,6 @@ func (q *queries) ListUserFavoriteProjectIDs(ctx context.Context, userID pgtype.
 	return items, err
 }
 
-func (q *queries) MarkFavoriteGitHubSeen(ctx context.Context, arg markFavoriteGitHubSeenParams) error {
-	return q.db.WithContext(ctx).Model(&userFavoriteRow{}).Where("user_id = ? AND project_id = ?", arg.UserID, arg.ProjectID).
-		Update("last_github_seen_at", gorm.Expr("now()")).Error
-}
-
 func (q *queries) ProjectExists(ctx context.Context, projectID string) (bool, error) {
 	var count int64
 	err := q.db.WithContext(ctx).Table("projects").Where("visibility = 'public' AND id = ?", projectID).Count(&count).Error

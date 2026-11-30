@@ -73,15 +73,19 @@ func TestRiverMetadataLifecycle(t *testing.T) {
 	defer upstream.Close()
 	service := projectapp.NewService(store, ghclient.NewClient(upstream.URL, ""), nil)
 	ready := make(chan struct{})
-	queue, err := riverjobs.NewMetadataQueue(sqlDB, ready, func(ctx context.Context, id string) error {
-		return service.SyncProject(ctx, id, store.ClaimSyncProject)
+	runtime, err := riverjobs.NewProjectTaskRuntime(sqlDB, riverjobs.ProjectTaskRuntimeOptions{
+		Ready: ready,
+		MetadataSync: func(ctx context.Context, id string) error {
+			return service.SyncProject(ctx, id, store.ClaimSyncProject)
+		},
+		MetadataInterval: time.Hour,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	enqueue := func(want int) {
 		t.Helper()
-		if count, err := queue.EnqueueDue(ctx, 50); err != nil || count != want {
+		if count, err := runtime.EnqueueDue(ctx, 50); err != nil || count != want {
 			t.Fatalf("EnqueueDue = %d, %v; want %d", count, err, want)
 		}
 	}
@@ -98,13 +102,13 @@ func TestRiverMetadataLifecycle(t *testing.T) {
 	}
 	enqueue(1)
 	enqueue(0)
-	if err := queue.Start(ctx); err != nil {
+	if err := runtime.Start(ctx); err != nil {
 		t.Fatal(err)
 	}
 	defer func() {
 		stop, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
-		if err := queue.Stop(stop); err != nil {
+		if err := runtime.Stop(stop); err != nil {
 			t.Error(err)
 		}
 	}()

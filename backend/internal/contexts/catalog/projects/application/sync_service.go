@@ -10,63 +10,6 @@ import (
 	"time"
 )
 
-// Sync checks only a bounded due batch. Reads continue using saved metadata.
-func (s *Service) Sync(ctx context.Context) error {
-	if s.github == nil {
-		return nil
-	}
-	ctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
-	defer cancel()
-	release, acquired, err := s.store.TrySyncLock(ctx)
-	if err != nil || !acquired {
-		return err
-	}
-	defer release()
-	paused := s.pause.Until()
-	if paused.After(s.now()) {
-		return nil
-	}
-	rows, err := s.store.ListSyncCandidates(ctx, s.now(), s.batchSize)
-	if err != nil {
-		return err
-	}
-	claims := make([]projecttasksapp.Claim, len(rows))
-	for i, row := range rows {
-		claims[i] = row.Claim
-	}
-	defer s.releaseClaims(ctx, claims)
-	dirty := false
-	defer func() { s.invalidateAfterSync(ctx, dirty) }()
-	var failures []error
-	for index, row := range rows {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		if index > 0 && s.requestInterval > 0 {
-			timer := time.NewTimer(s.requestInterval)
-			select {
-			case <-ctx.Done():
-				timer.Stop()
-				return ctx.Err()
-			case <-timer.C:
-			}
-		}
-		changed, _, err := s.syncClaimed(ctx, row)
-		dirty = dirty || changed
-		if err != nil {
-			failures = append(failures, err)
-			var limited *github.RateLimitError
-			if ctx.Err() != nil || errors.As(err, &limited) {
-				return errors.Join(failures...)
-			}
-		}
-	}
-	if len(rows) > 0 {
-		slog.Info("GitHub metadata sync batch finished", "projects", len(rows), "failures", len(failures))
-	}
-	return errors.Join(failures...)
-}
-
 // SyncProject runs one due check and shares the import lock and write safeguards
 // with the manual batch command. Recorded upstream failures use the durable
 // project schedule. An unrecorded failure can be retried by the caller.

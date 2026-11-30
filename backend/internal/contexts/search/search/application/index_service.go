@@ -80,30 +80,6 @@ func (s *Service) ProcessBatch(ctx context.Context) (int, error) {
 	return len(jobs), nil
 }
 
-func (s *Service) IndexAll(ctx context.Context) error {
-	if err := s.Refresh(ctx); err != nil {
-		return err
-	}
-	total := 0
-	for {
-		n, err := s.ProcessBatch(ctx)
-		if err != nil {
-			return err
-		}
-		if n == 0 {
-			slog.Info("search indexing finished", "processed", total)
-			return nil
-		}
-		total += n
-		slog.Info("search indexing progress", "processed", total)
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-time.After(time.Second):
-		}
-	}
-}
-
 func (s *Service) PublishIndexJob(ctx context.Context, job IndexJob, vector []float32) error {
 	if !ValidVector(vector) {
 		return fmt.Errorf("invalid generated vector")

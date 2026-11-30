@@ -37,11 +37,6 @@ type insertFavoriteProjectParams struct {
 	GithubFullName pgtype.Text
 }
 
-type markFavoriteGitHubSeenParams struct {
-	UserID    pgtype.UUID
-	ProjectID string
-}
-
 type removeMissingGitHubFavoritesParams struct {
 	UserID        pgtype.UUID
 	SyncStartedAt pgtype.Timestamptz

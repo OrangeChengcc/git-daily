@@ -129,10 +129,6 @@ func (r *Repository) TryLock(ctx context.Context, lockID int32) (func(), bool, e
 	return postgres.TrySessionLock(ctx, r.database, lockID)
 }
 
-func dateTime(value time.Time) pgtype.Timestamptz {
-	return pgtype.Timestamptz{Time: value, Valid: true}
-}
-
 // SaveRender locks the README snapshot before publishing a background render.
 // A concurrent sync may have changed its text or commit while it was rendered.
 func (r *Repository) SaveRender(ctx context.Context, candidate application.RenderCandidate, rendered string) error {

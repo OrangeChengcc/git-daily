@@ -18,28 +18,6 @@ type projectReadmeRow struct {
 
 func (projectReadmeRow) TableName() string { return "project_readmes" }
 
-type projectReadmeMediumRow struct {
-	ProjectID   string      `gorm:"column:project_id;primaryKey"`
-	ReadmeHash  string      `gorm:"column:readme_hash"`
-	Position    int32       `gorm:"column:position;primaryKey"`
-	Kind        string      `gorm:"column:kind"`
-	Url         string      `gorm:"column:url"`
-	AltText     pgtype.Text `gorm:"column:alt_text;type:text"`
-	Title       pgtype.Text `gorm:"column:title;type:text"`
-	Recommended bool        `gorm:"column:recommended"`
-}
-
-type projectReadmeRenderRow struct {
-	ProjectID       string             `gorm:"column:project_id;primaryKey"`
-	ReadmeHash      string             `gorm:"column:readme_hash"`
-	SourceUrl       string             `gorm:"column:source_url"`
-	RendererVersion string             `gorm:"column:renderer_version"`
-	Html            string             `gorm:"column:html"`
-	RenderedAt      pgtype.Timestamptz `gorm:"column:rendered_at;type:timestamptz"`
-}
-
-func (projectReadmeRenderRow) TableName() string { return "project_readme_renders" }
-
 type projectReadmeSyncStateRow struct {
 	ProjectID string `gorm:"column:project_id;primaryKey"`
 	// Next scheduled README check; defaults to immediately due for a new state

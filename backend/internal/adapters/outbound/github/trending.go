@@ -34,8 +34,6 @@ func NewTrendingClient(baseURL, proxyURL string) (*TrendingClient, error) {
 	return &TrendingClient{baseURL: strings.TrimRight(baseURL, "/"), http: &http.Client{Transport: transport, Timeout: 15 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}, nil
 }
 
-func TrendingURL(period string) string { return "https://github.com/trending?since=" + period }
-
 func (c *TrendingClient) GetTrending(ctx context.Context, period string) ([]TrendingEntry, error) {
 	if period != "daily" && period != "weekly" && period != "monthly" {
 		return nil, fmt.Errorf("invalid trending period")

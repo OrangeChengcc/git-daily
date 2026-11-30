@@ -105,7 +105,7 @@ func Run(ctx context.Context, cfg config.Config, mode Mode) error {
 	client := github.NewClient(cfg.GitHubAPIURL, cfg.GitHubToken)
 	projectCache := projectscache.NewCache(redis, cfg.CacheTTL)
 	service := projectsapp.NewService(repository, client, projectCache)
-	service.Configure(cfg.ProjectBatchSize, cfg.ProjectCheckInterval)
+	service.Configure(cfg.ProjectCheckInterval)
 	trendingCache := trendingcache.NewTrendingCache(redis)
 	var descriptionGenerator descriptionapp.DescriptionGenerator
 	if cfg.DescriptionAPIKey != "" {
@@ -257,7 +257,7 @@ func Run(ctx context.Context, cfg config.Config, mode Mode) error {
 	workerCatalog := projectsdb.NewRepository(workerPool)
 	workerCatalog.ConfigureCheckInterval(cfg.ProjectCheckInterval)
 	workerMetadata := projectsapp.NewService(workerCatalog, client, projectCache)
-	workerMetadata.Configure(cfg.ProjectBatchSize, cfg.ProjectCheckInterval)
+	workerMetadata.Configure(cfg.ProjectCheckInterval)
 	workerDescription := descriptionapp.NewService(descriptiondb.NewRepository(workerPool), descriptionGenerator, projectCache)
 	workerDescription.Configure(cfg.DescriptionBatchSize)
 	workerTop100 := top100app.NewTop100Service(top100db.NewRepository(workerPool, workerCatalog), client, top100cache.NewRedisStore(redis), projectCache)
@@ -293,6 +293,7 @@ func Run(ctx context.Context, cfg config.Config, mode Mode) error {
 		ReadmeInterval:       cfg.ReadmePollInterval,
 		DescriptionInterval:  cfg.DescriptionPollInterval,
 		SearchInterval:       time.Minute,
+		MetadataBatchSize:    cfg.ProjectBatchSize,
 		DescriptionEnabled:   cfg.DescriptionAPIKey != "",
 		SearchEnabled:        cfg.EmbeddingAPIKey != "",
 	})

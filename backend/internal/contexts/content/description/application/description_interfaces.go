@@ -2,7 +2,6 @@ package application
 
 import (
 	"context"
-	"errors"
 	projecttasksapp "gitdaily/api/internal/process/projecttasks/application"
 	"time"
 )
@@ -22,25 +21,6 @@ type DescriptionGenerator interface {
 
 type DescriptionCacheInvalidator interface {
 	Invalidate(context.Context) error
-}
-
-type descriptionCacheGroup []DescriptionCacheInvalidator
-
-func NewCacheGroup(caches ...DescriptionCacheInvalidator) DescriptionCacheInvalidator {
-	return descriptionCacheGroup(caches)
-}
-
-func (c descriptionCacheGroup) Invalidate(ctx context.Context) error {
-	var errs []error
-	for _, cache := range c {
-		if cache == nil {
-			continue
-		}
-		if err := cache.Invalidate(ctx); err != nil {
-			errs = append(errs, err)
-		}
-	}
-	return errors.Join(errs...)
 }
 
 type Service struct {
