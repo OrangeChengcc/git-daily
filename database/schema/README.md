@@ -37,7 +37,7 @@ make db-init     # 应用结构迁移并执行 seeds 目录中的初始化 SQL
 
 `00012_project_readmes_and_summaries.sql` 新增 README 当前快照、摘要、媒体外链和可重试摘要任务表。README 原文限制为 1 MiB，媒体只保存从 Markdown/HTML 中解析出的 HTTPS 外链，不下载图片、动图或视频。摘要任务按 README SHA-256 去重，AI 生成成功后写入项目简介（00015 起存放于 project_enrichments）；AI 未配置时保留待处理任务。这是历史结构，00018 会删除两张摘要表，00042 会删除媒体外链表。
 
-`00013_project_search.sql` 新增项目搜索文档和可重试的语义索引任务。搜索文档把项目简介、Topics 和 README 摘要整理为 `search_text`，并按内容哈希、Embedding 模型和流水线版本生成任务。当前开发环境未安装 pgvector，`embedding` 暂存为 JSON 数组；安装 pgvector 后可转换为 `vector(D)` 并建立向量索引。项目元数据和 README 仍从原表关联读取，不在搜索表重复保存。
+`00013_project_search.sql` 新增项目搜索文档和可重试的语义索引任务。搜索文档把项目简介、Topics 和 README 摘要整理为 `search_text`，并按内容哈希、Embedding 模型和流水线版本生成任务。这是历史结构：`embedding` 最初暂存为 JSON 数组，00022 转换为固定 1024 维 pgvector。项目元数据和 README 仍从原表关联读取，不在搜索表重复保存。
 
 `00014_search_inspirations.sql` 恢复历史搜索灵感表结构，供旧版本边界的迁移测试使用；正文历史数据仍需升级前备份。
 
@@ -45,7 +45,7 @@ make db-init     # 应用结构迁移并执行 seeds 目录中的初始化 SQL
 
 `00016_top100_snapshots.sql` 新增榜单版本表 `top100_snapshots` 和排名关联表 `top100_entries`。仅保存来源、时间、数量和项目排名，所有展示资料继续关联现有项目。包含名次范围、唯一约束、外键及最新已发布快照索引；迁移创建空表；后续由 00027 简化，00028 删除专用表并改存 Redis。字段和回退见 [迁移 SQL](00016_top100_snapshots.sql)。
 
-`00017_project_readme_renders.sql` 新增 `project_readme_renders`，保存安全 HTML 片段、来源正文哈希、来源 URL、渲染器版本及生成时间。原文和 AI 数据不变；升级后运行 `make render-readmes` 从已有原文回填，服务启动和周期任务也会自动补齐。Down 仅删除可再生成的 HTML，保留 README 原文及摘要。
+`00017_project_readme_renders.sql` 新增 `project_readme_renders`，保存安全 HTML 片段、来源正文哈希、来源 URL、渲染器版本及生成时间。原文和 AI 数据不变；升级后由服务启动和周期任务从已有原文补齐 HTML。Down 仅删除可再生成的 HTML，保留 README 原文及摘要。
 
 `00018_drop_readme_summaries.sql` 删除已停用的 `project_readme_summaries` 和 `project_readme_summary_jobs`，不修改项目简介、README 原文和 HTML。删除前应备份数据库；Down 仅重建空表与索引，历史摘要和任务需从备份恢复。00012 / 00015 等历史迁移保留，确保新建数据库按原顺序升级。
 
@@ -59,7 +59,7 @@ make db-init     # 应用结构迁移并执行 seeds 目录中的初始化 SQL
 
 `00023_shared_github_sync_pause.sql` 将初版项目限流表升级为 `github_api_sync_control`，合并旧 README 暂停值，项目资料、README、Trending、Top100 共用。Down 保留暂停值并恢复旧表名；原调度时间不重置。升级前先备份并停止旧后端，业务实现见 `backend/internal/contexts/catalog/projects`。
 
-`00024_drop_project_tags.sql` 删除 `tags`、`project_tags`，重建只关联项目与简介的 `project_catalog`。清理含旧标签的搜索文档、向量和任务，应用使用 v2 流水线重建。项目元数据、简介、GitHub Topics、收藏、README 和榜单保留。Down 仅恢复空标签表及旧视图，删除的数据需要升级前备份。
+`00024_drop_project_tags.sql` 删除 `tags`、`project_tags`，重建只关联项目与简介的 `project_catalog`。清理含旧标签的搜索文档、向量和任务，应用随后按当前流水线校准重建。项目元数据、简介、GitHub Topics、收藏、README 和榜单保留。Down 仅恢复空标签表及旧视图，删除的数据需要升级前备份。
 
 `00025_daily_recommendations.sql` 保存每日发布的固定项目名单与顺序，使用北京时间日期、连续位置和稳定 `projects.id`。主键及唯一约束防止当期位置或项目重复，项目删除受限，项目/日期索引用于 30 天冷却。生成锁与事务发布由推荐 Repository 维护。Down 只删除推荐历史，不修改项目及收藏。业务实现见 `backend/internal/contexts/discovery/daily`。
 
