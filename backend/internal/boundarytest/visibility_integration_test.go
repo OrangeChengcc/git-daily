@@ -2,10 +2,11 @@ package boundarytest
 
 import (
 	"errors"
-	projectsdb "gitdaily/api/internal/contexts/catalog/projects/adapters/postgres"
-	projectsapp "gitdaily/api/internal/contexts/catalog/projects/application"
-	readmedb "gitdaily/api/internal/contexts/content/readme/adapters/postgres"
-	searchdb "gitdaily/api/internal/contexts/search/search/adapters/postgres"
+	projectsdb "gitdaily/api/internal/contexts/catalog/adapters/outbound/postgres"
+	projectsapp "gitdaily/api/internal/contexts/catalog/application"
+	readmedb "gitdaily/api/internal/contexts/readme/adapters/outbound/postgres"
+	"gitdaily/api/internal/contexts/readme/adapters/outbound/renderer"
+	searchdb "gitdaily/api/internal/contexts/search/adapters/outbound/postgres"
 	projecttasksdb "gitdaily/api/internal/process/projecttasks/adapters/postgres"
 	projecttasksapp "gitdaily/api/internal/process/projecttasks/application"
 	"gitdaily/api/internal/testutil"
@@ -44,7 +45,7 @@ func TestVisibilityRevokesContentAndOutstandingClaims(t *testing.T) {
 	if err != nil || len(sources) != 1 {
 		t.Fatal("external model boundary", sources, err)
 	}
-	reads := readmedb.NewRepository(db)
+	reads := readmedb.NewRepository(db, renderer.New())
 	if err := reads.Save(ctx, "audit/public", "https://github.com/audit/public/blob/main/README.md", "", strings.Repeat("a", 64), "# secret README"); err != nil {
 		t.Fatal(err)
 	}

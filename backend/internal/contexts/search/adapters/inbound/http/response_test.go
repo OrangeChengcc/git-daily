@@ -1,0 +1,18 @@
+package http
+
+import (
+	"encoding/json"
+	projectsapp "gitdaily/api/internal/contexts/catalog/application"
+
+	application "gitdaily/api/internal/contexts/search/application"
+	"gitdaily/api/internal/testutil"
+	"testing"
+)
+
+func TestSearchResponseContract(t *testing.T) {
+	project := projectsapp.Project{ID: "owner/repo", Topics: []string{}}
+	result := application.SearchResult{Query: "go", Projects: []application.Hit{{Project: project, Score: 1.5, MatchType: "hybrid"}}, Mode: "hybrid", IndexedProjects: 1}
+	testutil.AssertJSON(t, newSearchResponse(result), json.RawMessage(`{"query":"go","projects":[{"id":"owner/repo","description":"","language":"","stars":null,"topics":[],"disabled":false,"fork":false,"isTemplate":false,"archived":false,"dataAvailable":false,"score":1.5,"matchType":"hybrid"}],"mode":"hybrid","degraded":false,"indexedProjects":1}`))
+	result.Projects = []application.Hit{}
+	testutil.AssertJSON(t, newSearchResponse(result), json.RawMessage(`{"query":"go","projects":[],"mode":"hybrid","degraded":false,"indexedProjects":1}`))
+}

@@ -41,11 +41,11 @@ func allowsImport(pkg, module, layer, imports string) bool {
 		first, _, _ := strings.Cut(dep, "/")
 		stdlib := !strings.Contains(first, ".")
 		switch layer {
-		case "api", "domain":
+		case "domain", "contracts":
 			return stdlib && !transportOrStorage(dep)
 		case "application":
 			return (stdlib && !transportOrStorage(dep)) || under(dep, "golang.org/x/sync")
-		case "adapters/http", "adapters/jobs":
+		case "adapters/inbound/http", "adapters/inbound/jobs":
 			return !storage(dep)
 		}
 		if under(pkg, "contracts") || pkg == projectView {
@@ -54,49 +54,56 @@ func allowsImport(pkg, module, layer, imports string) bool {
 		return true
 	}
 
-	depModule, depLayer := businessLayer(dep)
 	if under(pkg, "platform") {
 		return under(dep, "platform")
 	}
 	if under(pkg, "contracts") {
-		return under(dep, "contracts")
+		return false
 	}
-	if pkg == "adapters/inbound/http" {
-		return depLayer == "adapters/http" || under(dep, "platform/httpx") || dep == projectView
+	if under(dep, "contracts/github") {
+		return true
 	}
 	if pkg == projectView {
-		return dep == "contexts/catalog/api"
+		return dep == "contexts/catalog/contracts"
 	}
-	if under(pkg, "adapters/outbound") {
-		return under(dep, "contracts") || under(dep, "platform")
+	if pkg == "adapters/inbound/http" {
+		return depLayer(dep) == "adapters/inbound/http" || under(dep, "platform/httpx") || dep == projectView
 	}
+	if under(pkg, "adapters/outbound/github") {
+		return depLayer(dep) == "contracts" || under(dep, "platform")
+	}
+
+	depModule, depLayer := businessLayer(dep)
 	if module == "" {
 		return true
 	}
 	switch layer {
 	case "domain":
 		return depModule == module && depLayer == "domain"
-	case "api":
-		return depLayer == "api" || under(dep, "contracts")
+	case "contracts":
+		return false
 	case "application":
-		return depLayer == "api" || under(dep, "contracts") ||
+		return depLayer == "contracts" ||
 			(depModule == module && (depLayer == "application" || depLayer == "domain")) ||
-			dep == taskModule+"/application" ||
-			(module == "contexts/identity/stars" && dep == "contexts/identity/auth/application")
+			dep == taskModule+"/application"
 	}
 	if strings.HasPrefix(layer, "adapters/") {
-		if depLayer == "api" || under(dep, "contracts") ||
+		if depLayer == "contracts" ||
 			(depModule == module && (depLayer == "application" || depLayer == "domain")) {
 			return true
 		}
 		switch layer {
-		case "adapters/http":
+		case "adapters/inbound/http":
 			return dep == projectView || under(dep, "platform/httpx")
-		case "adapters/postgres":
-			// Task bookkeeping and business writes share one database transaction.
-			return under(dep, "platform/postgres") || dep == taskModule+"/adapters/postgres" || dep == taskModule+"/application" ||
-				(module == "contexts/content/readme" && dep == module+"/adapters/renderer")
-		case "adapters/jobs":
+		case "adapters/inbound/jobs":
+			return under(dep, "platform")
+		case "adapters/outbound/postgres", "adapters/postgres":
+			return under(dep, "platform/postgres") || dep == taskModule+"/adapters/postgres" || dep == taskModule+"/application"
+		case "adapters/outbound/redis", "adapters/outbound/upstream":
+			return under(dep, "platform")
+		case "adapters/river":
+			return under(dep, "platform")
+		case "adapters/outbound/renderer":
 			return false
 		default:
 			return under(dep, "platform")
@@ -108,23 +115,35 @@ func allowsImport(pkg, module, layer, imports string) bool {
 func businessLayer(pkg string) (module, layer string) {
 	parts := strings.Split(pkg, "/")
 	switch {
-	case len(parts) >= 3 && parts[0] == "contexts":
-		if parts[2] == "api" {
-			return strings.Join(parts[:2], "/"), "api"
-		}
-		module, parts = strings.Join(parts[:3], "/"), parts[3:]
+	case len(parts) >= 2 && parts[0] == "contexts":
+		module, parts = strings.Join(parts[:2], "/"), parts[2:]
 	case under(pkg, taskModule):
-		module, parts = taskModule, parts[2:]
+		module = taskModule
+		parts = strings.Split(strings.TrimPrefix(strings.TrimPrefix(pkg, taskModule), "/"), "/")
 	default:
 		return "", ""
 	}
-	if len(parts) > 1 && parts[0] == "adapters" {
-		return module, strings.Join(parts[:2], "/")
+	if len(parts) == 0 {
+		return module, ""
 	}
-	if len(parts) > 0 && (parts[0] == "domain" || parts[0] == "application") {
+	switch parts[0] {
+	case "domain", "application", "contracts":
 		return module, parts[0]
 	}
+	if parts[0] == "adapters" {
+		if len(parts) > 1 && (parts[1] == "inbound" || parts[1] == "outbound") && len(parts) > 2 {
+			return module, strings.Join(parts[:3], "/")
+		}
+		if len(parts) > 1 {
+			return module, strings.Join(parts[:2], "/")
+		}
+	}
 	return module, ""
+}
+
+func depLayer(pkg string) string {
+	_, layer := businessLayer(pkg)
+	return layer
 }
 
 func under(pkg, parent string) bool {
@@ -143,7 +162,7 @@ func transportOrStorage(pkg string) bool {
 func TestTransportAndPersistenceModels(t *testing.T) {
 	walkProduction(t, func(pkg, file string, f *ast.File) {
 		_, layer := businessLayer(pkg)
-		core := layer == "domain" || layer == "application" || layer == "api" || under(pkg, "contracts")
+		core := layer == "domain" || layer == "application" || layer == "contracts" || under(pkg, "contracts")
 		ast.Inspect(f, func(node ast.Node) bool {
 			if typ, ok := node.(*ast.TypeSpec); ok && strings.HasSuffix(file, "persistence_model.go") && typ.Name.IsExported() {
 				t.Errorf("%s: persistence type %s must stay private", file, typ.Name)
@@ -153,13 +172,13 @@ func TestTransportAndPersistenceModels(t *testing.T) {
 				tag := reflect.StructTag(raw)
 				_, json := tag.Lookup("json")
 				_, gorm := tag.Lookup("gorm")
-				if (core && (json || gorm)) || (gorm && layer != "adapters/postgres") {
+				if (core && (json || gorm)) || (gorm && layer != "adapters/outbound/postgres" && layer != "adapters/postgres") {
 					t.Errorf("%s: protocol and table tags belong to their respective adapters", file)
 				}
 			}
 			return true
 		})
-		if layer == "adapters/http" {
+		if layer == "adapters/inbound/http" {
 			checkHTTPDTOs(t, file, f)
 		}
 	})
@@ -174,15 +193,12 @@ func checkHTTPDTOs(t *testing.T, file string, f *ast.File) {
 	for _, imp := range f.Imports {
 		dependency, _ := strconv.Unquote(imp.Path.Value)
 		_, layer := businessLayer(strings.TrimPrefix(dependency, internalPrefix))
-		if layer == "application" || layer == "api" || layer == "domain" {
+		if layer == "application" || layer == "contracts" || layer == "domain" {
 			name := path.Base(dependency)
 			if imp.Name != nil {
 				name = imp.Name.Name
 			}
 			core[name] = true
-			if layer == "api" && imp.Name == nil {
-				core[path.Base(path.Dir(dependency))+"api"] = true
-			}
 		}
 	}
 	ast.Inspect(f, func(node ast.Node) bool {

@@ -48,3 +48,5 @@
 - 大雾工作先产出决策再动手；垂直切片用 tracer bullet，每一片自己可演示。
 
 原则参考 Matt Pocock 的技能体系，按本项目裁剪；与根 `AGENTS.md` 或既有检查冲突时，以后者为准。
+
+经典 DDD 与 Clean Architecture 的参考目录和分层规则见 [DDD + Clean Architecture 目录参考](ddd-clean-architecture.md)。

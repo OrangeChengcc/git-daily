@@ -12,8 +12,8 @@ import (
 	"github.com/riverqueue/river/rivertype"
 
 	ghclient "gitdaily/api/internal/adapters/outbound/github"
-	projectdb "gitdaily/api/internal/contexts/catalog/projects/adapters/postgres"
-	projectapp "gitdaily/api/internal/contexts/catalog/projects/application"
+	projectdb "gitdaily/api/internal/contexts/catalog/adapters/outbound/postgres"
+	"gitdaily/api/internal/contexts/catalog/application/usecases/syncproject"
 	"gitdaily/api/internal/contracts/github"
 	taskdb "gitdaily/api/internal/process/projecttasks/adapters/postgres"
 	riverjobs "gitdaily/api/internal/process/projecttasks/adapters/river"
@@ -71,12 +71,12 @@ func TestRiverMetadataLifecycle(t *testing.T) {
 		}
 	}))
 	defer upstream.Close()
-	service := projectapp.NewService(store, ghclient.NewClient(upstream.URL, ""), nil)
+	service := syncproject.New(store, ghclient.NewClient(upstream.URL, ""), nil)
 	ready := make(chan struct{})
 	runtime, err := riverjobs.NewProjectTaskRuntime(sqlDB, riverjobs.ProjectTaskRuntimeOptions{
 		Ready: ready,
 		MetadataSync: func(ctx context.Context, id string) error {
-			return service.SyncProject(ctx, id, store.ClaimSyncProject)
+			return service.Execute(ctx, id, store.ClaimSyncProject)
 		},
 		MetadataInterval: time.Hour,
 	})

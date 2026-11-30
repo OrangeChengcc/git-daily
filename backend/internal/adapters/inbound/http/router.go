@@ -3,15 +3,15 @@ package server
 import (
 	"context"
 	"encoding/json"
-	statisticshttp "gitdaily/api/internal/contexts/analytics/statistics/adapters/http"
-	projectshttp "gitdaily/api/internal/contexts/catalog/projects/adapters/http"
-	readmehttp "gitdaily/api/internal/contexts/content/readme/adapters/http"
-	dailyhttp "gitdaily/api/internal/contexts/discovery/daily/adapters/http"
-	top100http "gitdaily/api/internal/contexts/discovery/top100/adapters/http"
-	trendinghttp "gitdaily/api/internal/contexts/discovery/trending/adapters/http"
-	authhttp "gitdaily/api/internal/contexts/identity/auth/adapters/http"
-	favoriteshttp "gitdaily/api/internal/contexts/personal_library/favorites/adapters/http"
-	searchhttp "gitdaily/api/internal/contexts/search/search/adapters/http"
+	authhttp "gitdaily/api/internal/contexts/auth/adapters/inbound/http"
+	projectshttp "gitdaily/api/internal/contexts/catalog/adapters/inbound/http"
+	dailyhttp "gitdaily/api/internal/contexts/daily/adapters/inbound/http"
+	favoriteshttp "gitdaily/api/internal/contexts/favorites/adapters/inbound/http"
+	readmehttp "gitdaily/api/internal/contexts/readme/adapters/inbound/http"
+	searchhttp "gitdaily/api/internal/contexts/search/adapters/inbound/http"
+	statisticshttp "gitdaily/api/internal/contexts/statistics/adapters/inbound/http"
+	top100http "gitdaily/api/internal/contexts/top100/adapters/inbound/http"
+	trendinghttp "gitdaily/api/internal/contexts/trending/adapters/inbound/http"
 	"gitdaily/api/internal/platform/httpx"
 	"net/http"
 	"time"
@@ -20,15 +20,15 @@ import (
 )
 
 type Handlers struct {
-	Projects       *projectshttp.Handler
-	Trending       *trendinghttp.TrendingHandler
-	Top100         *top100http.Top100Handler
-	Daily          *dailyhttp.DailyHandler
-	Auth           *authhttp.Handler
-	Favorites      *favoriteshttp.Handler
-	Readme         *readmehttp.Handler
-	Statistics     *statisticshttp.Handler
-	Search         *searchhttp.Handler
+	Projects   *projectshttp.Handler
+	Trending   *trendinghttp.TrendingHandler
+	Top100     *top100http.Top100Handler
+	Daily      *dailyhttp.DailyHandler
+	Auth       *authhttp.Handler
+	Favorites  *favoriteshttp.Handler
+	Readme     *readmehttp.Handler
+	Statistics *statisticshttp.Handler
+	Search     *searchhttp.Handler
 }
 
 func NewRouter(h Handlers, ready func(context.Context) error, protection ...gin.HandlerFunc) *gin.Engine {

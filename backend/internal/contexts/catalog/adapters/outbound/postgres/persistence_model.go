@@ -1,0 +1,137 @@
+package postgres
+
+import (
+	"github.com/jackc/pgx/v5/pgtype"
+
+	platformpostgres "gitdaily/api/internal/platform/postgres"
+)
+
+type projectRow struct {
+	// Stable application identifier; kept unchanged for existing local bookmarks
+	ID string `gorm:"column:id;primaryKey"`
+	// GitHub repository numeric identifier
+	GithubID pgtype.Int8 `gorm:"column:github_id;type:bigint"`
+	// GitHub repository name, also used for display; replaces curated name
+	GithubName pgtype.Text `gorm:"column:github_name;type:text"`
+	// Latest owner/repository path returned by GitHub
+	GithubFullName pgtype.Text `gorm:"column:github_full_name;type:text"`
+	// GitHub owner.login
+	OwnerLogin pgtype.Text `gorm:"column:owner_login;type:text"`
+	// GitHub owner.avatar_url
+	OwnerAvatarUrl pgtype.Text `gorm:"column:owner_avatar_url;type:text"`
+	// Original GitHub repository description
+	GithubDescription pgtype.Text                  `gorm:"column:github_description;type:text"`
+	Language          pgtype.Text                  `gorm:"column:language;type:text"`
+	Topics            platformpostgres.StringArray `gorm:"column:topics;type:text[]"`
+	// GitHub license SPDX identifier, falling back to license name
+	License          pgtype.Text        `gorm:"column:license;type:text"`
+	Stars            pgtype.Int8        `gorm:"column:stars;type:bigint"`
+	Forks            pgtype.Int8        `gorm:"column:forks;type:bigint"`
+	SubscribersCount pgtype.Int8        `gorm:"column:subscribers_count;type:bigint"`
+	OpenIssues       pgtype.Int8        `gorm:"column:open_issues;type:bigint"`
+	DefaultBranch    pgtype.Text        `gorm:"column:default_branch;type:text"`
+	Visibility       pgtype.Text        `gorm:"column:visibility;type:text"`
+	Archived         bool               `gorm:"column:archived"`
+	Disabled         bool               `gorm:"column:disabled"`
+	IsFork           bool               `gorm:"column:is_fork"`
+	IsTemplate       bool               `gorm:"column:is_template"`
+	HtmlUrl          pgtype.Text        `gorm:"column:html_url;type:text"`
+	Homepage         pgtype.Text        `gorm:"column:homepage;type:text"`
+	CloneUrl         pgtype.Text        `gorm:"column:clone_url;type:text"`
+	SshUrl           pgtype.Text        `gorm:"column:ssh_url;type:text"`
+	GithubCreatedAt  pgtype.Timestamptz `gorm:"column:github_created_at;type:timestamptz"`
+	GithubUpdatedAt  pgtype.Timestamptz `gorm:"column:github_updated_at;type:timestamptz"`
+	PushedAt         pgtype.Timestamptz `gorm:"column:pushed_at;type:timestamptz"`
+	SyncedAt         pgtype.Timestamptz `gorm:"column:synced_at;type:timestamptz"`
+	SyncAttemptedAt  pgtype.Timestamptz `gorm:"column:sync_attempted_at;type:timestamptz"`
+	SyncFailed       bool               `gorm:"column:sync_failed"`
+}
+
+func (projectRow) TableName() string { return "projects" }
+
+type projectCatalogRow struct {
+	ID                string                       `gorm:"column:id"`
+	GithubID          pgtype.Int8                  `gorm:"column:github_id;type:bigint"`
+	GithubName        pgtype.Text                  `gorm:"column:github_name;type:text"`
+	GithubFullName    pgtype.Text                  `gorm:"column:github_full_name;type:text"`
+	OwnerLogin        pgtype.Text                  `gorm:"column:owner_login;type:text"`
+	OwnerAvatarUrl    pgtype.Text                  `gorm:"column:owner_avatar_url;type:text"`
+	GithubDescription pgtype.Text                  `gorm:"column:github_description;type:text"`
+	Language          pgtype.Text                  `gorm:"column:language;type:text"`
+	Topics            platformpostgres.StringArray `gorm:"column:topics;type:text[]"`
+	License           pgtype.Text                  `gorm:"column:license;type:text"`
+	Stars             pgtype.Int8                  `gorm:"column:stars;type:bigint"`
+	Forks             pgtype.Int8                  `gorm:"column:forks;type:bigint"`
+	SubscribersCount  pgtype.Int8                  `gorm:"column:subscribers_count;type:bigint"`
+	OpenIssues        pgtype.Int8                  `gorm:"column:open_issues;type:bigint"`
+	DefaultBranch     pgtype.Text                  `gorm:"column:default_branch;type:text"`
+	Visibility        pgtype.Text                  `gorm:"column:visibility;type:text"`
+	Archived          bool                         `gorm:"column:archived"`
+	Disabled          bool                         `gorm:"column:disabled"`
+	IsFork            bool                         `gorm:"column:is_fork"`
+	IsTemplate        bool                         `gorm:"column:is_template"`
+	HtmlUrl           pgtype.Text                  `gorm:"column:html_url;type:text"`
+	Homepage          pgtype.Text                  `gorm:"column:homepage;type:text"`
+	CloneUrl          pgtype.Text                  `gorm:"column:clone_url;type:text"`
+	SshUrl            pgtype.Text                  `gorm:"column:ssh_url;type:text"`
+	GithubCreatedAt   pgtype.Timestamptz           `gorm:"column:github_created_at;type:timestamptz"`
+	GithubUpdatedAt   pgtype.Timestamptz           `gorm:"column:github_updated_at;type:timestamptz"`
+	PushedAt          pgtype.Timestamptz           `gorm:"column:pushed_at;type:timestamptz"`
+	SyncedAt          pgtype.Timestamptz           `gorm:"column:synced_at;type:timestamptz"`
+	SyncAttemptedAt   pgtype.Timestamptz           `gorm:"column:sync_attempted_at;type:timestamptz"`
+	SyncFailed        bool                         `gorm:"column:sync_failed"`
+	Description       string                       `gorm:"column:description"`
+}
+
+func (projectCatalogRow) TableName() string { return "projects" }
+
+type findProjectForImportParams struct {
+	GithubID       int64
+	RepositoryPath string
+}
+
+type findProjectForImportRow struct {
+	ID       string      `gorm:"column:id"`
+	GithubID pgtype.Int8 `gorm:"column:github_id;type:bigint"`
+}
+
+type getReusableProjectByPathParams struct {
+	Repository string
+	DueAt      pgtype.Timestamptz
+}
+
+type insertImportedProjectParams struct {
+	ID         string
+	GithubID   pgtype.Int8
+	GithubName pgtype.Text
+}
+
+type saveGitHubMetadataParams struct {
+	GithubID          pgtype.Int8
+	GithubDescription pgtype.Text
+	Language          pgtype.Text
+	Stars             pgtype.Int8
+	Forks             pgtype.Int8
+	GithubCreatedAt   pgtype.Timestamptz
+	GithubUpdatedAt   pgtype.Timestamptz
+	PushedAt          pgtype.Timestamptz
+	OpenIssues        pgtype.Int8
+	DefaultBranch     pgtype.Text
+	Topics            platformpostgres.StringArray
+	Homepage          pgtype.Text
+	Archived          bool
+	GithubName        pgtype.Text
+	GithubFullName    pgtype.Text
+	HtmlUrl           pgtype.Text
+	SubscribersCount  pgtype.Int8
+	Disabled          bool
+	Visibility        pgtype.Text
+	IsFork            bool
+	IsTemplate        bool
+	CloneUrl          pgtype.Text
+	SshUrl            pgtype.Text
+	OwnerLogin        pgtype.Text
+	OwnerAvatarUrl    pgtype.Text
+	License           pgtype.Text
+	ID                string
+}

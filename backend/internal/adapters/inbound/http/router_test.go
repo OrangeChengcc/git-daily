@@ -3,15 +3,15 @@ package server
 import (
 	"context"
 	"errors"
-	statisticshttp "gitdaily/api/internal/contexts/analytics/statistics/adapters/http"
-	projectshttp "gitdaily/api/internal/contexts/catalog/projects/adapters/http"
-	readmehttp "gitdaily/api/internal/contexts/content/readme/adapters/http"
-	dailyhttp "gitdaily/api/internal/contexts/discovery/daily/adapters/http"
-	top100http "gitdaily/api/internal/contexts/discovery/top100/adapters/http"
-	trendinghttp "gitdaily/api/internal/contexts/discovery/trending/adapters/http"
-	authhttp "gitdaily/api/internal/contexts/identity/auth/adapters/http"
-	favoriteshttp "gitdaily/api/internal/contexts/personal_library/favorites/adapters/http"
-	searchhttp "gitdaily/api/internal/contexts/search/search/adapters/http"
+	authhttp "gitdaily/api/internal/contexts/auth/adapters/inbound/http"
+	projectshttp "gitdaily/api/internal/contexts/catalog/adapters/inbound/http"
+	dailyhttp "gitdaily/api/internal/contexts/daily/adapters/inbound/http"
+	favoriteshttp "gitdaily/api/internal/contexts/favorites/adapters/inbound/http"
+	readmehttp "gitdaily/api/internal/contexts/readme/adapters/inbound/http"
+	searchhttp "gitdaily/api/internal/contexts/search/adapters/inbound/http"
+	statisticshttp "gitdaily/api/internal/contexts/statistics/adapters/inbound/http"
+	top100http "gitdaily/api/internal/contexts/top100/adapters/inbound/http"
+	trendinghttp "gitdaily/api/internal/contexts/trending/adapters/inbound/http"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -21,15 +21,15 @@ import (
 // Registration must not execute use cases or require live storage connections.
 func handlerFixtures() Handlers {
 	return Handlers{
-		Projects:       projectshttp.NewHandler(nil),
-		Trending:       trendinghttp.NewTrendingHandler(nil),
-		Top100:         top100http.NewTop100Handler(nil),
-		Daily:          dailyhttp.NewDailyHandler(nil),
-		Auth:           authhttp.NewHandler(nil, authhttp.Options{}),
-		Favorites:      favoriteshttp.NewHandler(nil, nil, ""),
-		Readme:         readmehttp.NewHandler(nil),
-		Statistics:     statisticshttp.NewHandler(nil, ""),
-		Search:         searchhttp.NewHandler(nil),
+		Projects:   projectshttp.NewHandler(nil),
+		Trending:   trendinghttp.NewTrendingHandler(nil),
+		Top100:     top100http.NewTop100Handler(nil),
+		Daily:      dailyhttp.NewDailyHandler(nil),
+		Auth:       authhttp.NewHandler(nil, authhttp.Options{}),
+		Favorites:  favoriteshttp.NewHandler(nil, nil, ""),
+		Readme:     readmehttp.NewHandler(nil),
+		Statistics: statisticshttp.NewHandler(nil, ""),
+		Search:     searchhttp.NewHandler(nil),
 	}
 }
 

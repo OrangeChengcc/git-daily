@@ -1,17 +1,17 @@
 package app
 
 import (
-	dailyjobs "gitdaily/api/internal/contexts/discovery/daily/adapters/jobs"
-	top100jobs "gitdaily/api/internal/contexts/discovery/top100/adapters/jobs"
-	trendingjobs "gitdaily/api/internal/contexts/discovery/trending/adapters/jobs"
-	favoritesjobs "gitdaily/api/internal/contexts/personal_library/favorites/adapters/jobs"
+	dailyjobs "gitdaily/api/internal/contexts/daily/adapters/inbound/jobs"
+	favoritesjobs "gitdaily/api/internal/contexts/favorites/adapters/inbound/jobs"
+	top100jobs "gitdaily/api/internal/contexts/top100/adapters/inbound/jobs"
+	trendingjobs "gitdaily/api/internal/contexts/trending/adapters/inbound/jobs"
 
 	"context"
 	"gitdaily/api/internal/config"
-	dailyapp "gitdaily/api/internal/contexts/discovery/daily/application"
-	top100app "gitdaily/api/internal/contexts/discovery/top100/application"
-	trending "gitdaily/api/internal/contexts/discovery/trending/application"
-	favoritesapp "gitdaily/api/internal/contexts/personal_library/favorites/application"
+	dailyapp "gitdaily/api/internal/contexts/daily/application"
+	favoritesapp "gitdaily/api/internal/contexts/favorites/application"
+	top100app "gitdaily/api/internal/contexts/top100/application"
+	trending "gitdaily/api/internal/contexts/trending/application"
 	"sync"
 	"time"
 )

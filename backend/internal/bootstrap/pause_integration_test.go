@@ -4,15 +4,15 @@ import (
 	"context"
 	"errors"
 	"gitdaily/api/internal/adapters/outbound/github"
-	projectsdb "gitdaily/api/internal/contexts/catalog/projects/adapters/postgres"
-	projectsapp "gitdaily/api/internal/contexts/catalog/projects/application"
-	readmedb "gitdaily/api/internal/contexts/content/readme/adapters/postgres"
-	"gitdaily/api/internal/contexts/content/readme/adapters/renderer"
-	readmeapp "gitdaily/api/internal/contexts/content/readme/application"
-	top100db "gitdaily/api/internal/contexts/discovery/top100/adapters/postgres"
-	top100app "gitdaily/api/internal/contexts/discovery/top100/application"
-	trendingdb "gitdaily/api/internal/contexts/discovery/trending/adapters/postgres"
-	trendingapp "gitdaily/api/internal/contexts/discovery/trending/application"
+	projectsdb "gitdaily/api/internal/contexts/catalog/adapters/outbound/postgres"
+	"gitdaily/api/internal/contexts/catalog/application/usecases/syncproject"
+	readmedb "gitdaily/api/internal/contexts/readme/adapters/outbound/postgres"
+	"gitdaily/api/internal/contexts/readme/adapters/outbound/renderer"
+	readmeapp "gitdaily/api/internal/contexts/readme/application"
+	top100db "gitdaily/api/internal/contexts/top100/adapters/outbound/postgres"
+	top100app "gitdaily/api/internal/contexts/top100/application"
+	trendingdb "gitdaily/api/internal/contexts/trending/adapters/outbound/postgres"
+	trendingapp "gitdaily/api/internal/contexts/trending/application"
 	"gitdaily/api/internal/testutil"
 	"net/http"
 	"net/http/httptest"
@@ -48,12 +48,12 @@ func TestGitHubPauseSharedAcrossAllBackgroundModules(t *testing.T) {
 	defer upstream.Close()
 	client := github.NewClient(upstream.URL, "")
 	catalog := projectsdb.NewRepository(db)
-	metadata := projectsapp.NewService(catalog, client, nil)
-	readmes := readmeapp.NewService(readmedb.NewRepository(db), client, catalog, renderer.RenderHTML)
+	metadata := syncproject.New(catalog, client, nil)
+	readmes := readmeapp.NewService(readmedb.NewRepository(db, renderer.New()), client, catalog, renderer.RenderHTML)
 	official := trendingapp.NewOfficialTrendingService(trendingdb.NewRepository(db, catalog), client, nil, nil, nil, time.Hour)
 	ranking := top100app.NewTop100Service(top100db.NewRepository(db, catalog), client, emptyPauseTestBoard{}, nil)
 	configureGitHubPause(client, metadata, readmes, official, ranking)
-	if err := metadata.SyncProject(ctx, "pause/repo", catalog.ClaimSyncProject); err == nil {
+	if err := metadata.Execute(ctx, "pause/repo", catalog.ClaimSyncProject); err == nil {
 		t.Fatal("expected upstream rate limit")
 	}
 	if err := readmes.SyncReadmes(ctx); err != nil {
@@ -75,7 +75,7 @@ func TestGitHubPauseSharedAcrossAllBackgroundModules(t *testing.T) {
 	// Recreating process state forgets the pause, independently of task storage.
 	configureGitHubPause(client, metadata, readmes, official, ranking)
 	status.Store(http.StatusInternalServerError)
-	if err := metadata.SyncProject(ctx, "pause/repo", catalog.ClaimSyncProject); err != nil {
+	if err := metadata.Execute(ctx, "pause/repo", catalog.ClaimSyncProject); err != nil {
 		t.Fatal("recorded upstream error must not escape", err)
 	}
 	if calls.Load() != 2 {

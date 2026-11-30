@@ -2,7 +2,7 @@
 package projectview
 
 import (
-	catalogapi "gitdaily/api/internal/contexts/catalog/api"
+	catalogapi "gitdaily/api/internal/contexts/catalog/contracts"
 	"time"
 )
 
