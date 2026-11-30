@@ -1,21 +1,21 @@
 # 表结构与版本迁移
 
-本目录按 goose 版本号存放迁移文件。新库按版本升序执行全部 Up；回退按版本降序执行 Down。已执行的历史迁移不修改，只新增更高版本。
+`database/schema/` 按 goose 版本号存放迁移文件。新库按版本升序执行全部 Up；回退按版本降序执行 Down。已执行的历史迁移不修改，只新增更高版本。
 
 命令在仓库根目录执行：
 
 ```sh
 make db-migrate  # 只应用结构迁移
-make db-init     # 应用结构迁移并执行 seeds 目录中的初始化 SQL
+make db-init     # 应用结构迁移并执行 database/schema/seeds/ 中的初始化 SQL
 ```
 
-当前 seeds 目录没有业务种子数据；新库项目表为空。GORM 行类型与查询在业务模块自己的 `persistence_model.go` 和 `queries.go` 中维护。
+当前 `database/schema/seeds/` 没有业务种子数据；新库项目表为空。GORM 行类型与查询在业务模块自己的 `persistence_model.go` 和 `queries.go` 中维护。
 
 ## 迁移说明
 
 `00001_projects.sql` 定义分类表和项目表，包含 goose Up/Down。后续变更新增版本化文件，不修改已执行迁移。
 
-`00002_selected_github_fields.sql` 按确认范围新增 10 个顶层字段列，删除旧 owner/license 列。该版本共保留 23 个 GitHub 顶层字段，当前列映射见 [Catalog 持久化模型](../../backend/internal/contexts/catalog/projects/adapters/postgres/persistence_model.go)。新增字段由同步任务填充，未同步前可为空。
+`00002_selected_github_fields.sql` 按确认范围新增 10 个顶层字段列，删除旧 owner/license 列。该版本共保留 23 个 GitHub 顶层字段，当前列映射见 [Catalog 持久化模型](../backend/internal/contexts/catalog/projects/adapters/postgres/persistence_model.go)。新增字段由同步任务填充，未同步前可为空。
 
 `00003_restore_owner_and_license.sql` 按最新要求加回 owner_login、owner_avatar_url、license 三个可空文本列。运行 make sync 重新填充。00001/00002 历史迁移保持不变。
 
@@ -41,9 +41,9 @@ make db-init     # 应用结构迁移并执行 seeds 目录中的初始化 SQL
 
 `00014_search_inspirations.sql` 恢复历史搜索灵感表结构，供旧版本边界的迁移测试使用；正文历史数据仍需升级前备份。
 
-`00015_project_enrichments_and_tags.sql` 将非空中文简介及可确认的生成来源迁到 `project_enrichments`，有效分类迁到 `tags` / `project_tags`，原“未分类”转换为空标签集合。删除 projects.description、projects.category 和 categories，保留项目主键、GitHub 元数据与全部既有关联。`project_catalog` 视图提供可选简介和多值标签的统一读取。已有多标签项目时 Down 主动失败，避免静默丢失标签；完整恢复使用升级前备份。详见 [迁移 SQL](00015_project_enrichments_and_tags.sql)。
+`00015_project_enrichments_and_tags.sql` 将非空中文简介及可确认的生成来源迁到 `project_enrichments`，有效分类迁到 `tags` / `project_tags`，原“未分类”转换为空标签集合。删除 projects.description、projects.category 和 categories，保留项目主键、GitHub 元数据与全部既有关联。`project_catalog` 视图提供可选简介和多值标签的统一读取。已有多标签项目时 Down 主动失败，避免静默丢失标签；完整恢复使用升级前备份。详见 [迁移 SQL](../database/schema/00015_project_enrichments_and_tags.sql)。
 
-`00016_top100_snapshots.sql` 新增榜单版本表 `top100_snapshots` 和排名关联表 `top100_entries`。仅保存来源、时间、数量和项目排名，所有展示资料继续关联现有项目。包含名次范围、唯一约束、外键及最新已发布快照索引；迁移创建空表；后续由 00027 简化，00028 删除专用表并改存 Redis。字段和回退见 [迁移 SQL](00016_top100_snapshots.sql)。
+`00016_top100_snapshots.sql` 新增榜单版本表 `top100_snapshots` 和排名关联表 `top100_entries`。仅保存来源、时间、数量和项目排名，所有展示资料继续关联现有项目。包含名次范围、唯一约束、外键及最新已发布快照索引；迁移创建空表；后续由 00027 简化，00028 删除专用表并改存 Redis。字段和回退见 [迁移 SQL](../database/schema/00016_top100_snapshots.sql)。
 
 `00017_project_readme_renders.sql` 新增 `project_readme_renders`，保存安全 HTML 片段、来源正文哈希、来源 URL、渲染器版本及生成时间。原文和 AI 数据不变；升级后由服务启动和周期任务从已有原文补齐 HTML。Down 仅删除可再生成的 HTML，保留 README 原文及摘要。
 
@@ -71,7 +71,7 @@ make db-init     # 应用结构迁移并执行 seeds 目录中的初始化 SQL
 
 `00029_drop_star_history.sql` 删除已停用的 `project_star_history` 与 `project_trending_stats`，并移除 Star History 手动同步能力。迁移 Down 只重建空表，历史数据需要从备份恢复。
 
-`00030_unify_project_tasks.sql` 将 metadata/readme/description/search 四类调度迁至 `project_tasks`，业务内容保持独立。迁移旧到期计划、失败与待执行请求后移除三张旧任务状态表及 enrichment 任务字段。数据库触发器在源内容事务中请求下游任务，支持租约令牌、请求合并和失败重试。升级前备份并停止旧后端；完整字段和回退限制见 [迁移 SQL](00030_unify_project_tasks.sql)。
+`00030_unify_project_tasks.sql` 将 metadata/readme/description/search 四类调度迁至 `project_tasks`，业务内容保持独立。迁移旧到期计划、失败与待执行请求后移除三张旧任务状态表及 enrichment 任务字段。数据库触发器在源内容事务中请求下游任务，支持租约令牌、请求合并和失败重试。升级前备份并停止旧后端；完整字段和回退限制见 [迁移 SQL](../database/schema/00030_unify_project_tasks.sql)。
 
 `00031_merge_project_description.sql` 将 enrichment 的 description 逐字迁入 projects.description（NOT NULL DEFAULT ''），移除独立简介表及时间戳，重建项目生成/搜索触发器并保留全部任务状态。project_catalog 成为项目表的兼容视图。Down 保留当前简介并恢复独立表，原时间戳不能恢复；升级前完整备份。
 
