@@ -12,13 +12,6 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-type ProjectResponse = projectview.ProjectResponse
-type ErrorResponse = projectview.ErrorResponse
-
-func NewProjectResponse(project application.Project) ProjectResponse {
-	return projectview.NewProjectResponse(project)
-}
-
 type DailyHandler struct{ service *application.DailyService }
 
 func NewDailyHandler(service *application.DailyService) *DailyHandler {
@@ -33,7 +26,7 @@ func (h *DailyHandler) List(c *gin.Context) {
 	if values, exists := r.URL.Query()["date"]; exists {
 		if len(values) != 1 || values[0] == "" {
 			w.WriteHeader(http.StatusBadRequest)
-			_ = json.NewEncoder(w).Encode(ErrorResponse{Error: "推荐日期无效"})
+			_ = json.NewEncoder(w).Encode(projectview.ErrorResponse{Error: "推荐日期无效"})
 			return
 		}
 		date = values[0]
@@ -41,30 +34,30 @@ func (h *DailyHandler) List(c *gin.Context) {
 	result, err := h.service.List(r.Context(), date)
 	if errors.Is(err, application.ErrInvalidDailyDate) {
 		w.WriteHeader(http.StatusBadRequest)
-		_ = json.NewEncoder(w).Encode(ErrorResponse{Error: "推荐日期无效"})
+		_ = json.NewEncoder(w).Encode(projectview.ErrorResponse{Error: "推荐日期无效"})
 		return
 	}
 	if err != nil {
 		slog.Error("daily recommendation read failed", "error", err)
 		w.WriteHeader(http.StatusServiceUnavailable)
-		_ = json.NewEncoder(w).Encode(ErrorResponse{Error: "每日推荐暂时不可用"})
+		_ = json.NewEncoder(w).Encode(projectview.ErrorResponse{Error: "每日推荐暂时不可用"})
 		return
 	}
 	_ = json.NewEncoder(w).Encode(newDailyResponse(result))
 }
 
 type DailyResponse struct {
-	Date        string            `json:"date"`
-	Today       string            `json:"today"`
-	StartDate   string            `json:"startDate"`
-	Projects    []ProjectResponse `json:"projects"`
-	Unavailable bool              `json:"unavailable"`
+	Date        string                        `json:"date"`
+	Today       string                        `json:"today"`
+	StartDate   string                        `json:"startDate"`
+	Projects    []projectview.ProjectResponse `json:"projects"`
+	Unavailable bool                          `json:"unavailable"`
 }
 
 func newDailyResponse(result application.DailyResult) DailyResponse {
-	items := make([]ProjectResponse, 0, len(result.Projects))
+	items := make([]projectview.ProjectResponse, 0, len(result.Projects))
 	for _, project := range result.Projects {
-		items = append(items, NewProjectResponse(project))
+		items = append(items, projectview.NewProjectResponse(project))
 	}
 	return DailyResponse{Date: result.Date, Today: result.Today, StartDate: result.StartDate, Projects: items, Unavailable: result.Unavailable}
 }

@@ -11,13 +11,6 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-type ProjectResponse = projectview.ProjectResponse
-type ErrorResponse = projectview.ErrorResponse
-
-func NewProjectResponse(project application.Project) ProjectResponse {
-	return projectview.NewProjectResponse(project)
-}
-
 type TrendingHandler struct {
 	service *application.OfficialTrendingService
 }
@@ -33,20 +26,20 @@ func (h *TrendingHandler) List(c *gin.Context) {
 	period, valid := parseTrendingRequest(r)
 	if !valid {
 		w.WriteHeader(http.StatusBadRequest)
-		_ = json.NewEncoder(w).Encode(ErrorResponse{Error: "无效的趋势查询参数"})
+		_ = json.NewEncoder(w).Encode(projectview.ErrorResponse{Error: "无效的趋势查询参数"})
 		return
 	}
 	result, err := h.service.List(r.Context(), period)
 	if err != nil {
 		w.WriteHeader(http.StatusServiceUnavailable)
-		_ = json.NewEncoder(w).Encode(ErrorResponse{Error: "趋势数据暂时不可用"})
+		_ = json.NewEncoder(w).Encode(projectview.ErrorResponse{Error: "趋势数据暂时不可用"})
 		return
 	}
 	_ = json.NewEncoder(w).Encode(newTrendingResponse(result))
 }
 
 type TrendingProjectResponse struct {
-	ProjectResponse
+	projectview.ProjectResponse
 	Growth       int64     `json:"growth"`
 	CalculatedAt time.Time `json:"calculatedAt"`
 }
@@ -66,7 +59,7 @@ func newTrendingResponse(result application.TrendingResult) TrendingResponse {
 	if result.Projects != nil {
 		items = make([]TrendingProjectResponse, len(result.Projects))
 		for i, project := range result.Projects {
-			items[i] = TrendingProjectResponse{ProjectResponse: NewProjectResponse(project.Project), Growth: project.Growth, CalculatedAt: project.CalculatedAt}
+			items[i] = TrendingProjectResponse{ProjectResponse: projectview.NewProjectResponse(project.Project), Growth: project.Growth, CalculatedAt: project.CalculatedAt}
 		}
 	}
 	return TrendingResponse{Projects: items, Period: result.Period, Page: result.Page, PageSize: result.PageSize, Total: result.Total, Unavailable: result.Unavailable, UpdatedAt: result.UpdatedAt}

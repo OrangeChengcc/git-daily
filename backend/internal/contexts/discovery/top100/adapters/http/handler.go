@@ -14,13 +14,6 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-type ProjectResponse = projectview.ProjectResponse
-type ErrorResponse = projectview.ErrorResponse
-
-func NewProjectResponse(project application.Project) ProjectResponse {
-	return projectview.NewProjectResponse(project)
-}
-
 type Top100Handler struct{ service *application.Top100Service }
 
 func NewTop100Handler(service *application.Top100Service) *Top100Handler {
@@ -34,21 +27,21 @@ func (h *Top100Handler) List(c *gin.Context) {
 	page, valid := parseTop100Request(r)
 	if !valid {
 		w.WriteHeader(http.StatusBadRequest)
-		_ = json.NewEncoder(w).Encode(ErrorResponse{Error: "无效的 Top100 页码"})
+		_ = json.NewEncoder(w).Encode(projectview.ErrorResponse{Error: "无效的 Top100 页码"})
 		return
 	}
 	result, err := h.service.List(r.Context(), page)
 	if err != nil {
 		slog.Error("read Top100 failed", "error", err)
 		w.WriteHeader(http.StatusServiceUnavailable)
-		_ = json.NewEncoder(w).Encode(ErrorResponse{Error: "Top100 数据暂时不可用"})
+		_ = json.NewEncoder(w).Encode(projectview.ErrorResponse{Error: "Top100 数据暂时不可用"})
 		return
 	}
 	_ = json.NewEncoder(w).Encode(newTop100Response(result))
 }
 
 type Top100ProjectResponse struct {
-	ProjectResponse
+	projectview.ProjectResponse
 	Rank int `json:"rank"`
 }
 
@@ -66,7 +59,7 @@ func newTop100Response(result application.Top100Result) Top100Response {
 	if result.Projects != nil {
 		items = make([]Top100ProjectResponse, len(result.Projects))
 		for i, project := range result.Projects {
-			items[i] = Top100ProjectResponse{ProjectResponse: NewProjectResponse(project.Project), Rank: project.Rank}
+			items[i] = Top100ProjectResponse{ProjectResponse: projectview.NewProjectResponse(project.Project), Rank: project.Rank}
 		}
 	}
 	return Top100Response{Projects: items, Page: result.Page, PageSize: result.PageSize, Total: result.Total, Unavailable: result.Unavailable, UpdatedAt: result.UpdatedAt}
