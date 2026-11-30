@@ -2,12 +2,10 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"gitdaily/api/internal/config"
-	projectsdb "gitdaily/api/internal/contexts/catalog/projects/adapters/postgres"
-	searchdb "gitdaily/api/internal/contexts/search/search/adapters/postgres"
-	searchclient "gitdaily/api/internal/contexts/search/search/adapters/upstream"
-	searchapp "gitdaily/api/internal/contexts/search/search/application"
 	"gitdaily/api/internal/platform/postgres"
+	riverjobs "gitdaily/api/internal/process/projecttasks/adapters/river"
 	"log/slog"
 	"os"
 	"os/signal"
@@ -36,5 +34,12 @@ func run() error {
 		return err
 	}
 	defer postgres.Close(pool)
-	return searchapp.NewService(searchdb.NewRepository(pool), searchclient.NewClient(cfg.EmbeddingAPIURL, cfg.EmbeddingAPIKey, cfg.EmbeddingModel), nil, projectsdb.NewRepository(pool)).IndexAll(ctx)
+	if cfg.EmbeddingAPIKey == "" {
+		return fmt.Errorf("EMBEDDING_API_KEY is required for search indexing")
+	}
+	sqlDB, err := pool.DB()
+	if err != nil {
+		return err
+	}
+	return riverjobs.EnqueueTrigger(ctx, sqlDB, riverjobs.TriggerSearch)
 }

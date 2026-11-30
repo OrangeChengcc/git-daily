@@ -7,6 +7,7 @@ import (
 	"flag"
 	"fmt"
 	projecttasksdb "gitdaily/api/internal/process/projecttasks/adapters/postgres"
+	riverjobs "gitdaily/api/internal/process/projecttasks/adapters/river"
 	projecttasksapp "gitdaily/api/internal/process/projecttasks/application"
 	"log/slog"
 	"os"
@@ -15,7 +16,6 @@ import (
 	"text/tabwriter"
 	"time"
 
-	app "gitdaily/api/internal/bootstrap"
 	"gitdaily/api/internal/config"
 	"gitdaily/api/internal/platform/postgres"
 )
@@ -48,27 +48,13 @@ func run() error {
 		return fmt.Errorf("request requires --project")
 	}
 	if command == "run" && *project != "" {
-		return fmt.Errorf("run processes one due batch; use --project with request to enqueue a project first")
+		return fmt.Errorf("run enqueues one River batch; use --project with request to enqueue a project first")
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	cfg, err := config.Load()
 	if err != nil {
 		return err
-	}
-	if command == "run" {
-		mode := app.Mode{}
-		switch kind {
-		case projecttasksapp.Metadata:
-			mode.SyncProjects = true
-		case projecttasksapp.Readme:
-			mode.SyncReadmes = true
-		case projecttasksapp.Description:
-			mode.GenerateDescriptions = true
-		case projecttasksapp.Search:
-			mode.IndexSearch = true
-		}
-		return app.Run(ctx, cfg, mode)
 	}
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
@@ -77,7 +63,24 @@ func run() error {
 		return err
 	}
 	defer postgres.Close(db)
+	sqlDB, err := db.DB()
+	if err != nil {
+		return err
+	}
 	repo := projecttasksdb.NewRepository(db)
+	if command == "run" {
+		trigger := map[projecttasksapp.Kind]riverjobs.Trigger{
+			projecttasksapp.Metadata:    riverjobs.TriggerMetadata,
+			projecttasksapp.Readme:      riverjobs.TriggerReadmeSync,
+			projecttasksapp.Description: riverjobs.TriggerDescription,
+			projecttasksapp.Search:      riverjobs.TriggerSearch,
+		}[kind]
+		if err := riverjobs.EnqueueTrigger(ctx, sqlDB, trigger); err != nil {
+			return err
+		}
+		fmt.Printf("Enqueued River task %s\n", trigger)
+		return nil
+	}
 	if command == "request" {
 		if err := repo.Request(ctx, *project, kind); err != nil {
 			return err

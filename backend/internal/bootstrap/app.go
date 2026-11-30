@@ -121,8 +121,11 @@ func Run(ctx context.Context, cfg config.Config, mode Mode) error {
 		if cfg.EmbeddingAPIKey == "" {
 			return fmt.Errorf("EMBEDDING_API_KEY is required for search indexing")
 		}
-		_, err := searchService.ProcessBatch(ctx)
-		return err
+		sqlDB, err := pool.DB()
+		if err != nil {
+			return err
+		}
+		return riverjobs.EnqueueTrigger(ctx, sqlDB, riverjobs.TriggerSearch)
 	}
 
 	top100 := top100app.NewTop100Service(top100Repository, client, top100cache.NewRedisStore(redis), projectCache)
@@ -138,8 +141,11 @@ func Run(ctx context.Context, cfg config.Config, mode Mode) error {
 		if descriptionGenerator == nil {
 			return fmt.Errorf("DESCRIPTION_API_KEY is required for description generation")
 		}
-		_, err := descriptionService.ProcessBatch(ctx)
-		return err
+		sqlDB, err := pool.DB()
+		if err != nil {
+			return err
+		}
+		return riverjobs.EnqueueTrigger(ctx, sqlDB, riverjobs.TriggerDescription)
 	}
 	webClient, err := github.NewTrendingClient("https://github.com", cfg.GitHubWebProxy)
 	if err != nil {
@@ -153,16 +159,32 @@ func Run(ctx context.Context, cfg config.Config, mode Mode) error {
 	configureGitHubPause(client, service, readmeService, official, top100)
 	readmeHandler := readmehttp.NewHandler(readmeService)
 	if mode.RenderReadmes {
-		return readmeService.RenderReadmes(ctx)
+		sqlDB, err := pool.DB()
+		if err != nil {
+			return err
+		}
+		return riverjobs.EnqueueTrigger(ctx, sqlDB, riverjobs.TriggerReadmeRender)
 	}
 	if mode.SyncReadmes {
-		return readmeService.SyncReadmes(ctx)
+		sqlDB, err := pool.DB()
+		if err != nil {
+			return err
+		}
+		return riverjobs.EnqueueTrigger(ctx, sqlDB, riverjobs.TriggerReadmeSync)
 	}
 	if mode.InitializeReadmes {
-		return readmeService.InitializeReadmes(ctx)
+		sqlDB, err := pool.DB()
+		if err != nil {
+			return err
+		}
+		return riverjobs.EnqueueTrigger(ctx, sqlDB, riverjobs.TriggerReadmeInitialize)
 	}
 	if mode.SyncProjects {
-		return service.Sync(ctx)
+		sqlDB, err := pool.DB()
+		if err != nil {
+			return err
+		}
+		return riverjobs.EnqueueTrigger(ctx, sqlDB, riverjobs.TriggerMetadata)
 	}
 	if mode.SyncTrending {
 		return official.Sync(ctx)
@@ -255,32 +277,48 @@ func Run(ctx context.Context, cfg config.Config, mode Mode) error {
 		return err
 	}
 	initialTrendingDone := make(chan struct{})
-	metadataQueue, err := riverjobs.NewMetadataQueue(workerSQL, initialTrendingDone, func(ctx context.Context, projectID string) error {
-		return workerMetadata.SyncProject(ctx, projectID, workerCatalog.ClaimSyncProject)
+	projectTasks, err := riverjobs.NewProjectTaskRuntime(workerSQL, riverjobs.ProjectTaskRuntimeOptions{
+		Ready: initialTrendingDone,
+		MetadataSync: func(ctx context.Context, projectID string) error {
+			return workerMetadata.SyncProject(ctx, projectID, workerCatalog.ClaimSyncProject)
+		},
+		ReadmeSync:           workerReadmes.SyncReadmes,
+		ReadmeRender:         workerReadmes.RenderReadmes,
+		ReadmeInitialize:     workerReadmes.InitializeReadmes,
+		DescriptionReconcile: workerDescription.ReconcileInputs,
+		DescriptionBatch:     workerDescription.ProcessBatch,
+		SearchReconcile:      workerSearch.Refresh,
+		SearchBatch:          workerSearch.ProcessBatch,
+		MetadataInterval:     cfg.ProjectPollInterval,
+		ReadmeInterval:       cfg.ReadmePollInterval,
+		DescriptionInterval:  cfg.DescriptionPollInterval,
+		SearchInterval:       time.Minute,
+		DescriptionEnabled:   cfg.DescriptionAPIKey != "",
+		SearchEnabled:        cfg.EmbeddingAPIKey != "",
 	})
 	if err != nil {
-		return fmt.Errorf("configure River metadata queue: %w", err)
+		return fmt.Errorf("configure River project task runtime: %w", err)
 	}
-	if err := metadataQueue.Start(ctx); err != nil {
-		return fmt.Errorf("start River metadata queue: %w", err)
+	if err := projectTasks.Start(ctx); err != nil {
+		return fmt.Errorf("start River project task runtime: %w", err)
 	}
 	defer func() {
-		if err := metadataQueue.Stop(context.Background()); err != nil {
-			slog.Warn("stop River metadata queue failed", "error", err)
+		if err := projectTasks.Stop(context.Background()); err != nil {
+			slog.Warn("stop River project task runtime failed", "error", err)
 		}
 	}()
-	stopJobs := startJobs(ctx, cfg, initialTrendingDone, metadataQueue.EnqueueDue, workerOfficial, workerFavorites, workerReadmes, workerTop100, workerSearch, workerDaily, workerDescription)
+	stopJobs := startJobs(ctx, cfg, initialTrendingDone, workerOfficial, workerFavorites, workerTop100, workerDaily)
 	defer stopJobs()
 	handlers := server.Handlers{
-		Projects:       projectshttp.NewHandler(service),
-		Trending:       trendinghttp.NewTrendingHandler(official),
-		Top100:         top100http.NewTop100Handler(top100),
-		Daily:          dailyhttp.NewDailyHandler(daily),
-		Auth:           login,
-		Favorites:      favoriteHandler,
-		Readme:         readmeHandler,
-		Statistics:     stats,
-		Search:         searchhttp.NewHandler(searchService),
+		Projects:   projectshttp.NewHandler(service),
+		Trending:   trendinghttp.NewTrendingHandler(official),
+		Top100:     top100http.NewTop100Handler(top100),
+		Daily:      dailyhttp.NewDailyHandler(daily),
+		Auth:       login,
+		Favorites:  favoriteHandler,
+		Readme:     readmeHandler,
+		Statistics: stats,
+		Search:     searchhttp.NewHandler(searchService),
 	}
 	router := server.NewRouter(handlers, func(ctx context.Context) error {
 		if err := postgres.Ping(ctx, pool); err != nil {
