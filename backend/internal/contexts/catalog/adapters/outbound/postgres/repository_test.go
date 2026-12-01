@@ -20,3 +20,14 @@ func TestStarredRepositoryWithoutSubscriberCount(t *testing.T) {
 		t.Fatal("missing subscriber count must remain unknown")
 	}
 }
+
+func TestGithubMetadataParamsPreservesUnknownVisibility(t *testing.T) {
+	repo := githubapi.Repository{Visibility: ""}
+	if params := githubMetadataParams("owner/repo", repo); params.Visibility.Valid {
+		t.Fatal("unknown visibility must be written as NULL so stored access is preserved")
+	}
+	repo.Visibility = "public"
+	if params := githubMetadataParams("owner/repo", repo); !params.Visibility.Valid || params.Visibility.String != "public" {
+		t.Fatalf("valid visibility must be written: %+v", params.Visibility)
+	}
+}

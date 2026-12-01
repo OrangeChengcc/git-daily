@@ -61,7 +61,7 @@ make db-init     # 应用结构迁移并执行 database/schema/seeds/ 中的初�
 
 `00024_drop_project_tags.sql` 删除 `tags`、`project_tags`，重建只关联项目与简介的 `project_catalog`。清理含旧标签的搜索文档、向量和任务，应用随后按当前流水线校准重建。项目元数据、简介、GitHub Topics、收藏、README 和榜单保留。Down 仅恢复空标签表及旧视图，删除的数据需要升级前备份。
 
-`00025_daily_recommendations.sql` 保存每日发布的固定项目名单与顺序，使用北京时间日期、连续位置和稳定 `projects.id`。主键及唯一约束防止当期位置或项目重复，项目删除受限，项目/日期索引用于 30 天冷却。生成锁与事务发布由推荐 Repository 维护。Down 只删除推荐历史，不修改项目及收藏。业务实现见 `backend/internal/contexts/discovery/application/usecases/generatedaily`。
+`00025_daily_recommendations.sql` 保存每日发布的固定项目名单与顺序，使用北京时间日期、连续位置和稳定 `projects.id`。主键及唯一约束防止当期位置或项目重复，项目删除受限，项目/日期索引用于 30 天冷却。生成锁与事务发布由推荐 Repository 维护。Down 只删除推荐历史，不修改项目及收藏。业务实现见 `backend/internal/contexts/discovery/application/generatedaily`。
 
 `00026_project_description_jobs.sql` 将项目简介与单项目生成任务合并到 `project_enrichments`。删除历史生成版本字段，新增 pending/processing/ready/failed/skipped 状态、重试次数、可领取时间、锁定时间和错误信息。任务只填充空简介，项目名称、GitHub 原始简介和 Topics 由 Go worker 批量提交给配置的 DeepSeek API；不保存 README、原始模型响应或生成历史。
 

@@ -96,7 +96,7 @@ func githubMetadataParams(id string, repo github.Repository) saveGitHubMetadataP
 		PushedAt: timestamp(repo.PushedAt), OpenIssues: number(repo.OpenIssues),
 		DefaultBranch: text(&repo.DefaultBranch), Topics: repo.Topics, Homepage: text(repo.Homepage), Archived: repo.Archived,
 		GithubName: text(&repo.Name), GithubFullName: text(&repo.FullName), HtmlUrl: text(&repo.HTMLURL),
-		SubscribersCount: optionalNumber(repo.SubscribersCount), Disabled: repo.Disabled, Visibility: text(&repo.Visibility),
+		SubscribersCount: optionalNumber(repo.SubscribersCount), Disabled: repo.Disabled, Visibility: visibilityText(repo.Visibility),
 		IsFork: repo.Fork, IsTemplate: repo.IsTemplate, CloneUrl: text(&repo.CloneURL), SshUrl: text(&repo.SSHURL),
 		OwnerLogin: text(login), OwnerAvatarUrl: text(avatar), License: text(licenseLabel(repo.License)),
 	}
@@ -139,6 +139,15 @@ func text(s *string) pgtype.Text {
 		return pgtype.Text{}
 	}
 	return pgtype.Text{String: *s, Valid: true}
+}
+
+// visibilityText leaves unknown visibility NULL so SaveGitHubMetadata keeps the
+// stored value instead of writing an unrecognized level that revokes access.
+func visibilityText(v string) pgtype.Text {
+	if !github.Visibility(v).Valid() {
+		return pgtype.Text{}
+	}
+	return pgtype.Text{String: v, Valid: true}
 }
 
 func timestamp(t time.Time) pgtype.Timestamptz {

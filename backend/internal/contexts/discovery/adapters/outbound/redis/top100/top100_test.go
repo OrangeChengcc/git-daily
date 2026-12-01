@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"gitdaily/api/internal/adapters/outbound/githubapi"
-	projectsapp "gitdaily/api/internal/contexts/catalog/application"
 	catalogapi "gitdaily/api/internal/contexts/catalog/contracts"
 
 	modulehttp "gitdaily/api/internal/contexts/discovery/adapters/inbound/http/top100"
@@ -24,7 +23,7 @@ import (
 type fakeTop100Store struct {
 	board                  listtop100.Board
 	boardErr               error
-	rows                   []projectsapp.ProjectRecord
+	rows                   []catalogapi.ProjectRecord
 	rowErr                 error
 	imports                int
 	published              []string
@@ -43,7 +42,7 @@ func (f *fakeTop100Store) Load(context.Context) (listtop100.Board, error) {
 func (f *fakeTop100Store) ExistingTop100Projects(context.Context, []int64) (map[int64]string, error) {
 	return f.existing, nil
 }
-func (f *fakeTop100Store) ProjectRecordsByIDs(_ context.Context, ids []string) ([]projectsapp.ProjectRecord, error) {
+func (f *fakeTop100Store) ProjectRecordsByIDs(_ context.Context, ids []string) ([]catalogapi.ProjectRecord, error) {
 	f.requestedIDs = append([]string{}, ids...)
 	return f.rows, f.rowErr
 }
@@ -129,7 +128,7 @@ type blockingTop100Store struct {
 	release chan struct{}
 }
 
-func (s *blockingTop100Store) ProjectRecordsByIDs(ctx context.Context, ids []string) ([]projectsapp.ProjectRecord, error) {
+func (s *blockingTop100Store) ProjectRecordsByIDs(ctx context.Context, ids []string) ([]catalogapi.ProjectRecord, error) {
 	s.calls.Add(1)
 	select {
 	case s.started <- struct{}{}:
@@ -140,9 +139,9 @@ func (s *blockingTop100Store) ProjectRecordsByIDs(ctx context.Context, ids []str
 	case <-ctx.Done():
 		return nil, ctx.Err()
 	}
-	rows := make([]projectsapp.ProjectRecord, len(ids))
+	rows := make([]catalogapi.ProjectRecord, len(ids))
 	for i, id := range ids {
-		rows[i] = projectsapp.ProjectRecord{Project: projectsapp.Project{ID: id, DataAvailable: true}}
+		rows[i] = catalogapi.ProjectRecord{Project: catalogapi.Project{ID: id, DataAvailable: true}}
 	}
 	return rows, nil
 }
@@ -282,7 +281,7 @@ func TestTop100HTTPReadDoesNotFetchGitHub(t *testing.T) {
 	at := time.Now()
 	store := &fakeTop100Store{board: boardFixture(at)}
 	for index := range 20 {
-		store.rows = append(store.rows, projectsapp.ProjectRecord{Project: listtop100.Project{ID: store.board.ProjectIDs[80+index], DataAvailable: true}})
+		store.rows = append(store.rows, catalogapi.ProjectRecord{Project: listtop100.Project{ID: store.board.ProjectIDs[80+index], DataAvailable: true}})
 	}
 	client := &fakeTop100Client{}
 	service := synctop100.New(store, store, client, store, nil)
@@ -378,7 +377,7 @@ func TestTop100RedisWriteFailurePreservesBoard(t *testing.T) {
 
 func TestTop100PageOmitsMissingOrNonpublicMembers(t *testing.T) {
 	board := boardFixture(time.Now())
-	store := &fakeTop100Store{board: board, rows: []projectsapp.ProjectRecord{
+	store := &fakeTop100Store{board: board, rows: []catalogapi.ProjectRecord{
 		{Project: listtop100.Project{ID: board.ProjectIDs[21], DataAvailable: true}},
 		{Project: listtop100.Project{ID: board.ProjectIDs[20], DataAvailable: true}, SyncFailed: true},
 	}}

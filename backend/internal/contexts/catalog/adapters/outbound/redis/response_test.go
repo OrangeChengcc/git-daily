@@ -4,8 +4,8 @@ import (
 	"encoding/json"
 	"gitdaily/api/internal/adapters/inbound/http/projectview"
 	http "gitdaily/api/internal/contexts/catalog/adapters/inbound/http"
-	application "gitdaily/api/internal/contexts/catalog/application"
 	"gitdaily/api/internal/contexts/catalog/application/listprojects"
+	catalogapi "gitdaily/api/internal/contexts/catalog/contracts"
 	"gitdaily/api/internal/testutil"
 	"os"
 	"reflect"
@@ -17,8 +17,8 @@ func TestProjectResponseAndLegacyCacheContract(t *testing.T) {
 	at := time.Date(2026, 11, 6, 0, 0, 0, 0, time.UTC)
 	ptr := func(value string) *string { return &value }
 	zero, id := int64(0), int64(42)
-	project := application.Project{
-		Owner: &application.Owner{Login: "owner", AvatarURL: "https://avatars.example/1"}, License: ptr("MIT"), GitHubID: &id,
+	project := catalogapi.Project{
+		Owner: &catalogapi.Owner{Login: "owner", AvatarURL: "https://avatars.example/1"}, License: ptr("MIT"), GitHubID: &id,
 		GitHubName: ptr("repo"), FullName: ptr("owner/repo"), HTMLURL: ptr("https://github.com/owner/repo"),
 		SubscribersCount: &zero, Visibility: ptr("public"), IsTemplate: true,
 		CloneURL: ptr("https://github.com/owner/repo.git"), SSHURL: ptr("git@github.com:owner/repo.git"),
@@ -41,7 +41,7 @@ func TestProjectResponseAndLegacyCacheContract(t *testing.T) {
 		t.Fatal("legacy cache lost business data", got)
 	}
 
-	list := listprojects.Result{Projects: []application.Project{project}}
+	list := listprojects.Result{Projects: []catalogapi.Project{project}}
 	wantList := map[string]any{"projects": []any{legacy}, "unavailable": false}
 	testutil.AssertJSON(t, http.NewListResponse(list), wantList)
 	testutil.AssertJSON(t, listToCache(list), wantList)
@@ -52,6 +52,6 @@ func TestProjectResponseAndLegacyCacheContract(t *testing.T) {
 }
 
 func TestProjectResponsesPreserveNullAndEmptyContracts(t *testing.T) {
-	testutil.AssertJSON(t, projectview.NewProjectResponse(application.Project{Topics: []string{}}), json.RawMessage(`{"id":"","description":"","language":"","stars":null,"topics":[],"disabled":false,"fork":false,"isTemplate":false,"archived":false,"dataAvailable":false}`))
-	testutil.AssertJSON(t, http.NewListResponse(listprojects.Result{Projects: []application.Project{}}), json.RawMessage(`{"projects":[],"unavailable":false}`))
+	testutil.AssertJSON(t, projectview.NewProjectResponse(catalogapi.Project{Topics: []string{}}), json.RawMessage(`{"id":"","description":"","language":"","stars":null,"topics":[],"disabled":false,"fork":false,"isTemplate":false,"archived":false,"dataAvailable":false}`))
+	testutil.AssertJSON(t, http.NewListResponse(listprojects.Result{Projects: []catalogapi.Project{}}), json.RawMessage(`{"projects":[],"unavailable":false}`))
 }

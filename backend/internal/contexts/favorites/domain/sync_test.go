@@ -7,7 +7,7 @@ import (
 	"gitdaily/api/internal/shared/github"
 )
 
-func TestPlanSyncPartitionsByVisibility(t *testing.T) {
+func TestPlanSyncOnlyPublicStarsBecomeFavorites(t *testing.T) {
 	stars := []Star{
 		{GitHubID: 1, Path: "owner/public", Visibility: github.Public},
 		{GitHubID: 2, Path: "owner/private", Visibility: github.Private},
@@ -15,11 +15,8 @@ func TestPlanSyncPartitionsByVisibility(t *testing.T) {
 		{GitHubID: 4, Path: "owner/unknown", Visibility: ""},
 	}
 	plan := PlanSync(stars, nil)
-	if len(plan.Revocations) != 2 || plan.Revocations[0].GitHubID != 2 || plan.Revocations[1].GitHubID != 3 {
-		t.Fatalf("private/internal stars must revoke, unknown must not: %+v", plan.Revocations)
-	}
 	if len(plan.Favorites) != 1 || plan.Favorites[0].ProjectID != "" || plan.Favorites[0].Star.GitHubID != 1 {
-		t.Fatalf("unresolved public star must be marked for import: %+v", plan.Favorites)
+		t.Fatalf("only the public star may become an unresolved favorite: %+v", plan.Favorites)
 	}
 }
 

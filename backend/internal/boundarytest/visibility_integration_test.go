@@ -3,7 +3,7 @@ package boundarytest
 import (
 	"errors"
 	projectsdb "gitdaily/api/internal/contexts/catalog/adapters/outbound/postgres"
-	projectsapp "gitdaily/api/internal/contexts/catalog/application"
+	catalogapi "gitdaily/api/internal/contexts/catalog/contracts"
 	readmedb "gitdaily/api/internal/contexts/readme/adapters/outbound/postgres"
 	"gitdaily/api/internal/contexts/readme/adapters/outbound/renderer"
 	searchdb "gitdaily/api/internal/contexts/search/adapters/outbound/postgres"
@@ -32,7 +32,7 @@ func TestVisibilityRevokesContentAndOutstandingClaims(t *testing.T) {
 		t.Fatal("public list boundary", list, err)
 	}
 	for _, id := range []string{"audit/private", "audit/internal", "audit/unknown"} {
-		if _, err := catalog.GetProject(ctx, id); !errors.Is(err, projectsapp.ErrNotFound) {
+		if _, err := catalog.GetProject(ctx, id); !errors.Is(err, catalogapi.ErrNotFound) {
 			t.Fatal("hidden detail", id, err)
 		}
 	}

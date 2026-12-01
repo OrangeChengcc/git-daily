@@ -34,7 +34,6 @@ type Request struct {
 	Token    string
 	Accept   string
 	Version  string
-	Body     io.Reader
 	Target   any
 	MaxBytes int64
 	NoBody   bool
@@ -76,7 +75,7 @@ func NewProxyHTTPClient(proxyURL string, timeout time.Duration) (*http.Client, e
 }
 
 func (c *Client) Do(ctx context.Context, spec Request) (Result, error) {
-	request, err := http.NewRequestWithContext(ctx, spec.Method, c.baseURL+spec.Path, spec.Body)
+	request, err := http.NewRequestWithContext(ctx, spec.Method, c.baseURL+spec.Path, nil)
 	if err != nil {
 		return Result{}, fmt.Errorf("create GitHub request")
 	}

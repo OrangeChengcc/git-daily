@@ -95,7 +95,7 @@ func (s *Service) token(ctx context.Context, userID string, requireWrite bool) (
 		}
 		token = result.(authapi.GitHubToken)
 	}
-	if requireWrite && !hasScope(token.Scopes, "public_repo") {
+	if requireWrite && !token.HasScope("public_repo") {
 		return "", ErrNotConnected
 	}
 	return token.AccessToken, nil
@@ -129,15 +129,6 @@ func (s *Service) refreshToken(ctx context.Context, userID string) (authapi.GitH
 		return authapi.GitHubToken{}, ErrNotConnected
 	}
 	return token, err
-}
-
-func hasScope(scopes []string, wanted string) bool {
-	for _, scope := range scopes {
-		if scope == wanted {
-			return true
-		}
-	}
-	return false
 }
 
 func (s *Service) handleError(ctx context.Context, userID string, err error) error {

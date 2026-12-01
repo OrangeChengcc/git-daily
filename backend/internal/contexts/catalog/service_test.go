@@ -8,9 +8,9 @@ import (
 
 	modulehttp "gitdaily/api/internal/contexts/catalog/adapters/inbound/http"
 
-	application "gitdaily/api/internal/contexts/catalog/application"
 	"gitdaily/api/internal/contexts/catalog/application/listprojects"
 	"gitdaily/api/internal/contexts/catalog/application/syncproject"
+	catalogapi "gitdaily/api/internal/contexts/catalog/contracts"
 	"gitdaily/api/internal/testutil"
 	"net/http"
 	"net/http/httptest"
@@ -20,7 +20,7 @@ import (
 )
 
 type fakeStore struct {
-	rows       []application.ProjectRecord
+	rows       []catalogapi.ProjectRecord
 	candidates []syncproject.Candidate
 	err        error
 	locked     bool
@@ -35,7 +35,7 @@ type blockingListStore struct {
 	release chan struct{}
 }
 
-func (s *blockingListStore) ListProjects(ctx context.Context) ([]application.ProjectRecord, error) {
+func (s *blockingListStore) ListProjects(ctx context.Context) ([]catalogapi.ProjectRecord, error) {
 	s.calls.Add(1)
 	select {
 	case s.started <- struct{}{}:
@@ -46,14 +46,14 @@ func (s *blockingListStore) ListProjects(ctx context.Context) ([]application.Pro
 	case <-ctx.Done():
 		return nil, ctx.Err()
 	}
-	return []application.ProjectRecord{{Project: application.Project{ID: "shared/repo"}}}, nil
+	return []catalogapi.ProjectRecord{{Project: catalogapi.Project{ID: "shared/repo"}}}, nil
 }
 
 func (s *fakeStore) PublicProjectIDs(_ context.Context, ids []string) ([]string, error) {
 	return ids, s.err
 }
 
-func (s *fakeStore) ListProjects(context.Context) ([]application.ProjectRecord, error) {
+func (s *fakeStore) ListProjects(context.Context) ([]catalogapi.ProjectRecord, error) {
 	return s.rows, s.err
 }
 
@@ -96,7 +96,7 @@ func (g *fakeGitHub) GetRepositoryByID(_ context.Context, id int64) (githubapi.R
 
 func TestSyncUsesStableGitHubIDAfterTransfer(t *testing.T) {
 	for _, fetchErr := range []error{nil, errors.New("repository deleted")} {
-		store := &fakeStore{rows: []application.ProjectRecord{{Project: application.Project{ID: "old/repo", GitHubID: ptr(int64(42))}}}}
+		store := &fakeStore{rows: []catalogapi.ProjectRecord{{Project: catalogapi.Project{ID: "old/repo", GitHubID: ptr(int64(42))}}}}
 		upstream := &fakeGitHub{err: fetchErr}
 		cache := &fakeCache{}
 		err := syncproject.New(store, upstream, cache).Execute(context.Background(), "old/repo", store.claim)
@@ -130,8 +130,8 @@ func (c *fakeCache) Set(context.Context, listprojects.Result, string) error {
 func (c *fakeCache) Invalidate(context.Context) error { c.invalidations++; return nil }
 
 func TestFailedSyncPreservesSuccessfulMetadata(t *testing.T) {
-	row := application.ProjectRecord{Project: application.Project{ID: "owner/repo", Stars: ptr(int64(123)), SyncedAt: ptr(time.Now()), DataAvailable: true}}
-	store := &fakeStore{rows: []application.ProjectRecord{row}}
+	row := catalogapi.ProjectRecord{Project: catalogapi.Project{ID: "owner/repo", Stars: ptr(int64(123)), SyncedAt: ptr(time.Now()), DataAvailable: true}}
+	store := &fakeStore{rows: []catalogapi.ProjectRecord{row}}
 	upstream := &fakeGitHub{err: errors.New("rate limited")}
 	cache := &fakeCache{}
 	err := syncproject.New(store, upstream, cache).Execute(context.Background(), "owner/repo", store.claim)
@@ -141,7 +141,7 @@ func TestFailedSyncPreservesSuccessfulMetadata(t *testing.T) {
 }
 
 func TestSyncLockPreventsDuplicateRequests(t *testing.T) {
-	store := &fakeStore{locked: true, rows: []application.ProjectRecord{{Project: application.Project{ID: "owner/repo"}}}}
+	store := &fakeStore{locked: true, rows: []catalogapi.ProjectRecord{{Project: catalogapi.Project{ID: "owner/repo"}}}}
 	upstream := &fakeGitHub{}
 	if err := syncproject.New(store, upstream, nil).Execute(context.Background(), "owner/repo", store.claim); err != nil {
 		t.Fatal(err)
@@ -152,7 +152,7 @@ func TestSyncLockPreventsDuplicateRequests(t *testing.T) {
 }
 
 func TestRateLimitStopsRoundWithoutMarkingRepositoriesFailed(t *testing.T) {
-	store := &fakeStore{rows: []application.ProjectRecord{{Project: application.Project{ID: "first/repo"}}}}
+	store := &fakeStore{rows: []catalogapi.ProjectRecord{{Project: catalogapi.Project{ID: "first/repo"}}}}
 	upstream := &fakeGitHub{err: &githubapi.RateLimitError{RetryAt: time.Now().Add(time.Hour)}}
 	if err := syncproject.New(store, upstream, nil).Execute(context.Background(), "first/repo", store.claim); err == nil || upstream.calls != 1 || store.failures != 0 {
 		t.Fatal("rate limit must stop without marking the project failed")
@@ -206,7 +206,7 @@ func (s *fakeStore) claim(_ context.Context, id string, _ time.Time) ([]syncproj
 }
 
 func TestCacheOutageFallsBackToDatabase(t *testing.T) {
-	store := &fakeStore{rows: []application.ProjectRecord{{Project: application.Project{ID: "owner/repo", Language: "Go", Stars: ptr(int64(0)), SyncedAt: ptr(time.Now()), DataAvailable: true}, SyncFailed: true}}}
+	store := &fakeStore{rows: []catalogapi.ProjectRecord{{Project: catalogapi.Project{ID: "owner/repo", Language: "Go", Stars: ptr(int64(0)), SyncedAt: ptr(time.Now()), DataAvailable: true}, SyncFailed: true}}}
 	cache := &fakeCache{err: errors.New("redis offline")}
 	result, err := listprojects.New(store, cache).Execute(context.Background())
 	if err != nil {
@@ -219,7 +219,7 @@ func TestCacheOutageFallsBackToDatabase(t *testing.T) {
 
 func TestCacheHitFailsClosedWhenVisibilityUnavailable(t *testing.T) {
 	store := &fakeStore{err: errors.New("database unavailable")}
-	cache := &fakeCache{result: listprojects.Result{Projects: []application.Project{{ID: "cached/repo"}}}}
+	cache := &fakeCache{result: listprojects.Result{Projects: []catalogapi.Project{{ID: "cached/repo"}}}}
 	result, err := listprojects.New(store, cache).Execute(context.Background())
 	if err == nil || len(result.Projects) != 0 {
 		t.Fatal("visibility outage must not expose cached metadata")
@@ -247,7 +247,7 @@ func TestListCoalescesConcurrentCacheMisses(t *testing.T) {
 }
 
 func TestMissingMetadataAndEmptyLists(t *testing.T) {
-	service := listprojects.New(&fakeStore{rows: []application.ProjectRecord{{Project: application.Project{ID: "owner/repo", Language: "未指定语言"}}}}, nil)
+	service := listprojects.New(&fakeStore{rows: []catalogapi.ProjectRecord{{Project: catalogapi.Project{ID: "owner/repo", Language: "未指定语言"}}}}, nil)
 	result, err := service.Execute(context.Background())
 	if err != nil || result.Projects[0].Stars != nil || result.Projects[0].DataAvailable || !result.Unavailable || result.Projects[0].Language != "未指定语言" {
 		t.Fatal("unsynced repository must report unavailable metadata")
@@ -275,7 +275,7 @@ func (*revokedStore) PublicProjectIDs(context.Context, []string) ([]string, erro
 	return []string{"public/repo"}, nil
 }
 func TestCachedCatalogRevalidatesRevokedProjects(t *testing.T) {
-	cache := &fakeCache{result: listprojects.Result{Projects: []application.Project{{ID: "public/repo"}, {ID: "private/repo"}, {ID: "unknown/repo"}}}}
+	cache := &fakeCache{result: listprojects.Result{Projects: []catalogapi.Project{{ID: "public/repo"}, {ID: "private/repo"}, {ID: "unknown/repo"}}}}
 	result, err := listprojects.New(&revokedStore{}, cache).Execute(context.Background())
 	if err != nil || len(result.Projects) != 1 || result.Projects[0].ID != "public/repo" {
 		t.Fatal("cached nonpublic metadata escaped", result, err)

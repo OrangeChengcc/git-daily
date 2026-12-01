@@ -6,7 +6,7 @@ import (
 	"fmt"
 
 	"gitdaily/api/internal/adapters/inbound/http/projectview"
-	application "gitdaily/api/internal/contexts/catalog/application"
+	catalogapi "gitdaily/api/internal/contexts/catalog/contracts"
 	"gitdaily/api/internal/testutil"
 	"os"
 	"reflect"
@@ -116,7 +116,7 @@ INSERT INTO user_favorites(user_id,project_id)
 	database := testutil.GORM(t, pool)
 	// Historical schemas use the compatibility view. Current repositories read
 	// projects.description directly after migration 00031.
-	readHistoricalProject := func(id string) (application.Project, error) {
+	readHistoricalProject := func(id string) (catalogapi.Project, error) {
 		var row projectCatalogRow
 		err := database.Table("project_catalog").Select("id, description, topics").Where("id=?", id).Take(&row).Error
 		return projectFromRow(row), err

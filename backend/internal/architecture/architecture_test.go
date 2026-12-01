@@ -60,7 +60,7 @@ func allowsImport(pkg, module, layer, imports string) bool {
 	if under(pkg, "contracts") || under(pkg, "shared") {
 		return false
 	}
-	if under(dep, "contracts/github") || under(dep, "shared/github") {
+	if under(dep, "shared/github") {
 		return true
 	}
 	if pkg == projectView {

@@ -32,18 +32,18 @@ type Favorite struct {
 	Star      Star
 }
 
-// SyncPlan is the outcome of merging a Star-list snapshot with local projects.
-// Revocations refresh already-cataloged projects so their public access is
-// withdrawn; Favorites is the public membership to upsert, in Star-list order.
+// SyncPlan is the public membership to upsert, in Star-list order. Catalog
+// access for non-public stars is withdrawn separately by the synchronization
+// use case, so it is not part of this membership plan.
 type SyncPlan struct {
-	Revocations []Star
-	Favorites   []Favorite
+	Favorites []Favorite
 }
 
 // PlanSync applies the sync merge rules: only public stars become favorites;
-// private/internal stars revoke catalog access instead; a known GitHub numeric
-// identity wins over a case-insensitive path match, so renamed repositories
-// keep their stable project ID. Unresolved public stars must be imported.
+// private/internal/unknown stars never become favorites here. A known GitHub
+// numeric identity wins over a case-insensitive path match, so renamed
+// repositories keep their stable project ID. Unresolved public stars must be
+// imported.
 func PlanSync(stars []Star, known []ResolvedProject) SyncPlan {
 	byGitHubID := make(map[int64]string, len(known))
 	byPath := make(map[string]string, len(known))
@@ -57,16 +57,14 @@ func PlanSync(stars []Star, known []ResolvedProject) SyncPlan {
 	}
 	plan := SyncPlan{}
 	for _, star := range stars {
-		switch {
-		case star.Visibility.IsPublic():
-			id := byGitHubID[star.GitHubID]
-			if id == "" {
-				id = byPath[strings.ToLower(star.Path)]
-			}
-			plan.Favorites = append(plan.Favorites, Favorite{ProjectID: id, Star: star})
-		case star.Visibility.RevokesPublicAccess():
-			plan.Revocations = append(plan.Revocations, star)
+		if !star.Visibility.IsPublic() {
+			continue
 		}
+		id := byGitHubID[star.GitHubID]
+		if id == "" {
+			id = byPath[strings.ToLower(star.Path)]
+		}
+		plan.Favorites = append(plan.Favorites, Favorite{ProjectID: id, Star: star})
 	}
 	return plan
 }

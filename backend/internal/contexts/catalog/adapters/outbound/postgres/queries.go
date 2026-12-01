@@ -79,7 +79,7 @@ const saveGitHubMetadata = `UPDATE projects SET
     github_updated_at = (@p7), pushed_at = (@p8), open_issues = (@p9),
     default_branch = (@p10), topics = (@p11), homepage = (@p12), archived = (@p13),
     github_name = (@p14), github_full_name = (@p15), html_url = (@p16),
-    subscribers_count = COALESCE((@p17)::bigint, subscribers_count), disabled = (@p18), visibility = (@p19),
+    subscribers_count = COALESCE((@p17)::bigint, subscribers_count), disabled = (@p18), visibility = COALESCE((@p19)::text, visibility),
     is_fork = (@p20), is_template = (@p21), clone_url = (@p22), ssh_url = (@p23),
     owner_login = (@p24), owner_avatar_url = (@p25), license = (@p26),
     synced_at = now(), sync_attempted_at = now(), sync_failed = false
