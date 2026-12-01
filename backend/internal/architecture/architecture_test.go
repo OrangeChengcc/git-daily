@@ -48,7 +48,7 @@ func allowsImport(pkg, module, layer, imports string) bool {
 		case "adapters/inbound/http", "adapters/inbound/jobs":
 			return !storage(dep)
 		}
-		if under(pkg, "contracts") || pkg == projectView {
+		if under(pkg, "contracts") || under(pkg, "shared") || pkg == projectView {
 			return stdlib && !transportOrStorage(dep)
 		}
 		return true
@@ -57,10 +57,10 @@ func allowsImport(pkg, module, layer, imports string) bool {
 	if under(pkg, "platform") {
 		return under(dep, "platform")
 	}
-	if under(pkg, "contracts") {
+	if under(pkg, "contracts") || under(pkg, "shared") {
 		return false
 	}
-	if under(dep, "contracts/github") {
+	if under(dep, "contracts/github") || under(dep, "shared/github") {
 		return true
 	}
 	if pkg == projectView {
@@ -69,7 +69,7 @@ func allowsImport(pkg, module, layer, imports string) bool {
 	if pkg == "adapters/inbound/http" {
 		return depLayer(dep) == "adapters/inbound/http" || under(dep, "platform/httpx") || dep == projectView
 	}
-	if under(pkg, "adapters/outbound/github") {
+	if under(pkg, "adapters/outbound/githubapi") {
 		return depLayer(dep) == "contracts" || under(dep, "platform")
 	}
 
@@ -81,7 +81,7 @@ func allowsImport(pkg, module, layer, imports string) bool {
 	case "domain":
 		return depModule == module && depLayer == "domain"
 	case "contracts":
-		return false
+		return under(dep, "shared")
 	case "application":
 		return depLayer == "contracts" ||
 			(depModule == module && (depLayer == "application" || depLayer == "domain")) ||
@@ -162,7 +162,7 @@ func transportOrStorage(pkg string) bool {
 func TestTransportAndPersistenceModels(t *testing.T) {
 	walkProduction(t, func(pkg, file string, f *ast.File) {
 		_, layer := businessLayer(pkg)
-		core := layer == "domain" || layer == "application" || layer == "contracts" || under(pkg, "contracts")
+		core := layer == "domain" || layer == "application" || layer == "contracts" || under(pkg, "contracts") || under(pkg, "shared")
 		ast.Inspect(f, func(node ast.Node) bool {
 			if typ, ok := node.(*ast.TypeSpec); ok && strings.HasSuffix(file, "persistence_model.go") && typ.Name.IsExported() {
 				t.Errorf("%s: persistence type %s must stay private", file, typ.Name)
@@ -192,8 +192,9 @@ func checkHTTPDTOs(t *testing.T, file string, f *ast.File) {
 	core := map[string]bool{}
 	for _, imp := range f.Imports {
 		dependency, _ := strconv.Unquote(imp.Path.Value)
-		_, layer := businessLayer(strings.TrimPrefix(dependency, internalPrefix))
-		if layer == "application" || layer == "contracts" || layer == "domain" {
+		dep := strings.TrimPrefix(dependency, internalPrefix)
+		_, layer := businessLayer(dep)
+		if layer == "application" || layer == "contracts" || layer == "domain" || under(dep, "shared") {
 			name := path.Base(dependency)
 			if imp.Name != nil {
 				name = imp.Name.Name

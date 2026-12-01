@@ -6,7 +6,8 @@ import (
 	"errors"
 	"gitdaily/api/internal/contexts/favorites/application/favoriteerr"
 	"gitdaily/api/internal/contexts/favorites/application/usecases/syncfavorites"
-	"gitdaily/api/internal/contracts/github"
+	favoritesapi "gitdaily/api/internal/contexts/favorites/contracts"
+	"gitdaily/api/internal/shared/github"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgtype"
@@ -91,7 +92,7 @@ func (r *Repository) FindProject(ctx context.Context, githubID int64, path strin
 	return id, err
 }
 
-func (r *Repository) FindProjects(ctx context.Context, items []github.StarredRepository) ([]syncfavorites.ResolvedProject, error) {
+func (r *Repository) FindProjects(ctx context.Context, items []favoritesapi.StarredRepository) ([]syncfavorites.ResolvedProject, error) {
 	if len(items) == 0 {
 		return []syncfavorites.ResolvedProject{}, nil
 	}

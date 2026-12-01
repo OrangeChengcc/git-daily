@@ -10,7 +10,7 @@ import (
 	"gitdaily/api/internal/contexts/favorites/application/usecases/addfavorite"
 	"gitdaily/api/internal/contexts/favorites/application/usecases/removefavorite"
 	"gitdaily/api/internal/contexts/favorites/application/usecases/syncfavorites"
-	"gitdaily/api/internal/contracts/github"
+	favoritesapi "gitdaily/api/internal/contexts/favorites/contracts"
 	"gitdaily/api/internal/platform/httpx"
 	"io"
 	"mime"
@@ -152,7 +152,7 @@ func (h *Handler) mutate(w http.ResponseWriter, r *http.Request, add bool) {
 		h.respond(w, http.StatusConflict, ErrorResponse{Error: "请先连接 GitHub Star 同步"})
 		return
 	}
-	var permission github.PermissionError
+	var permission favoritesapi.PermissionError
 	if errors.As(err, &permission) {
 		h.respond(w, http.StatusForbidden, ErrorResponse{Error: "GitHub 不允许此应用修改该仓库的 Star，请前往 GitHub 操作"})
 		return

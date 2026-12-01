@@ -9,7 +9,8 @@ import (
 
 	catalogapi "gitdaily/api/internal/contexts/catalog/contracts"
 	"gitdaily/api/internal/contexts/discovery/application/queries/listtrending"
-	"gitdaily/api/internal/contracts/github"
+	discoveryapi "gitdaily/api/internal/contexts/discovery/contracts"
+	"gitdaily/api/internal/shared/github"
 )
 
 type Project = catalogapi.Project
@@ -30,7 +31,7 @@ type GitHubClient interface {
 }
 
 type OfficialClient interface {
-	GetTrending(context.Context, string) ([]github.TrendingEntry, error)
+	GetTrending(context.Context, string) ([]discoveryapi.TrendingEntry, error)
 }
 
 type Cache interface {

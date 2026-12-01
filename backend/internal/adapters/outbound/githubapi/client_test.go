@@ -1,4 +1,4 @@
-package github
+package githubapi
 
 import (
 	"context"
@@ -10,12 +10,14 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	source "gitdaily/api/internal/shared/github"
 )
 
 const validRepository = `{"id":42,"name":"repo","full_name":"owner/repo","html_url":"https://github.com/owner/repo","clone_url":"https://github.com/owner/repo.git","ssh_url":"git@github.com:owner/repo.git","subscribers_count":0,"visibility":"public","disabled":false,"fork":true,"is_template":true,"stargazers_count":0,"forks_count":0,"owner":{"login":"owner","avatar_url":"https://avatars.githubusercontent.com/u/42"},"license":{"spdx_id":"MIT"},"organization":{"id":99},"size":123,"temp_clone_token":"not-to-store","created_at":"2020-01-01T00:00:00Z","updated_at":"2025-01-01T00:00:00Z","pushed_at":"2025-01-01T00:00:00Z","topics":null}`
 
 func TestSharedPauseStopsReadmeBetweenRequests(t *testing.T) {
-	pause := &Pause{}
+	pause := &source.Pause{}
 	var calledReadme atomic.Bool
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasSuffix(r.URL.Path, "/commits") {

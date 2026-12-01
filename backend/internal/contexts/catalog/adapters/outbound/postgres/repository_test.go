@@ -3,13 +3,13 @@ package postgres
 import (
 	"testing"
 
-	"gitdaily/api/internal/adapters/outbound/github"
+	"gitdaily/api/internal/adapters/outbound/githubapi"
 )
 
 func TestStarredRepositoryWithoutSubscriberCount(t *testing.T) {
 	// GitHub's starred list omits subscribers_count, unlike GET /repos/{owner}/{repo}.
-	var repo github.Repository
-	if err := github.DecodeCheckpoint([]byte(`{"id":42,"name":"repo","full_name":"owner/repo","stargazers_count":12,"forks_count":0}`), &repo); err != nil {
+	var repo githubapi.Repository
+	if err := githubapi.DecodeCheckpoint([]byte(`{"id":42,"name":"repo","full_name":"owner/repo","stargazers_count":12,"forks_count":0}`), &repo); err != nil {
 		t.Fatal(err)
 	}
 	params := githubMetadataParams("owner/repo", repo)

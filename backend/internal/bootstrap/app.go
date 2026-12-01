@@ -66,11 +66,12 @@ import (
 	"time"
 
 	server "gitdaily/api/internal/adapters/inbound/http"
-	"gitdaily/api/internal/adapters/outbound/github"
+	"gitdaily/api/internal/adapters/outbound/githubapi"
 	"gitdaily/api/internal/config"
 	"gitdaily/api/internal/platform/httpx"
 	"gitdaily/api/internal/platform/postgres"
 	"gitdaily/api/internal/platform/ratelimit"
+	"gitdaily/api/internal/shared/github"
 
 	redisplatform "gitdaily/api/internal/platform/redis"
 )
@@ -119,7 +120,7 @@ func Run(ctx context.Context, cfg config.Config, mode Mode) error {
 	pingCancel()
 	repository := projectsdb.NewRepository(pool)
 	repository.ConfigureCheckInterval(cfg.ProjectCheckInterval)
-	client := github.NewClient(cfg.GitHubAPIURL, cfg.GitHubToken)
+	client := githubapi.NewClient(cfg.GitHubAPIURL, cfg.GitHubToken)
 	projectCache := projectscache.NewCache(redis, cfg.CacheTTL)
 	listQuery := listprojects.New(repository, projectCache)
 	importer := importproject.New(repository)
@@ -168,7 +169,7 @@ func Run(ctx context.Context, cfg config.Config, mode Mode) error {
 		}
 		return riverjobs.EnqueueTrigger(ctx, sqlDB, riverjobs.TriggerDescription)
 	}
-	webClient, err := github.NewTrendingClient("https://github.com", cfg.GitHubWebProxy)
+	webClient, err := githubapi.NewTrendingClient("https://github.com", cfg.GitHubWebProxy)
 	if err != nil {
 		return err
 	}
@@ -377,7 +378,7 @@ func Run(ctx context.Context, cfg config.Config, mode Mode) error {
 	return serve(ctx, cfg.HTTPAddr, router)
 }
 
-func configureGitHubPause(client *github.Client, metadata *syncproject.UseCase, readmes *syncreadmes.UseCase, trending *synctrending.UseCase, top100 *synctop100.UseCase) {
+func configureGitHubPause(client *githubapi.Client, metadata *syncproject.UseCase, readmes *syncreadmes.UseCase, trending *synctrending.UseCase, top100 *synctop100.UseCase) {
 	pause := &github.Pause{}
 	client.UsePause(pause)
 	metadata.UsePause(pause)

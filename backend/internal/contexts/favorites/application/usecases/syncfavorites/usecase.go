@@ -9,7 +9,8 @@ import (
 	identityapi "gitdaily/api/internal/contexts/auth/contracts"
 	"gitdaily/api/internal/contexts/favorites/application/favoriteerr"
 	"gitdaily/api/internal/contexts/favorites/application/userlock"
-	"gitdaily/api/internal/contracts/github"
+	favoritesapi "gitdaily/api/internal/contexts/favorites/contracts"
+	"gitdaily/api/internal/shared/github"
 )
 
 type Store interface {
@@ -24,12 +25,12 @@ type Store interface {
 // legacy Store methods remain available for small or external stores.
 type BatchSyncStore interface {
 	Store
-	FindProjects(context.Context, []github.StarredRepository) ([]ResolvedProject, error)
+	FindProjects(context.Context, []favoritesapi.StarredRepository) ([]ResolvedProject, error)
 	AddSyncedBatch(context.Context, string, []SyncedFavorite) error
 }
 
 type Stars interface {
-	List(context.Context, string) ([]github.StarredRepository, error)
+	List(context.Context, string) ([]favoritesapi.StarredRepository, error)
 	UserIDs(context.Context) ([]string, error)
 }
 
@@ -81,7 +82,7 @@ func (u *UseCase) SyncUser(ctx context.Context, userID string) error {
 		}
 		return err
 	}
-	publicItems := make([]github.StarredRepository, 0, len(items))
+	publicItems := make([]favoritesapi.StarredRepository, 0, len(items))
 	for _, item := range items {
 		if item.Repository.Visibility == "public" {
 			publicItems = append(publicItems, item)

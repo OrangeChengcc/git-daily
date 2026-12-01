@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"gitdaily/api/internal/contexts/auth/application/identity"
+	"gitdaily/api/internal/platform/githubhttp"
 	"io"
 	"net"
 	"net/http"
@@ -24,21 +25,15 @@ type GitHubOAuth struct {
 }
 
 func NewGitHubOAuth(clientID, clientSecret, callbackURL, proxyURL string) (*GitHubOAuth, error) {
-	transport := http.DefaultTransport.(*http.Transport).Clone()
-	if proxyURL != "" {
-		proxy, err := url.Parse(proxyURL)
-		if err != nil || proxy.Host == "" || (proxy.Scheme != "http" && proxy.Scheme != "https" && proxy.Scheme != "socks5") {
-			return nil, errors.New("GITHUB_OAUTH_PROXY must be an HTTP(S) or SOCKS5 proxy URL")
-		}
-		transport.Proxy = http.ProxyURL(proxy)
+	client, err := githubhttp.NewProxyHTTPClient(proxyURL, 10*time.Second)
+	if err != nil {
+		return nil, errors.New("GITHUB_OAUTH_PROXY must be an HTTP(S) or SOCKS5 proxy URL")
 	}
 	return &GitHubOAuth{
 		clientID: clientID, clientSecret: clientSecret, callbackURL: callbackURL,
 		authorizeURL: "https://github.com/login/oauth/authorize",
 		tokenURL:     "https://github.com/login/oauth/access_token", userURL: "https://api.github.com/user",
-		Client: &http.Client{Transport: transport, Timeout: 10 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error {
-			return http.ErrUseLastResponse
-		}},
+		Client: client,
 	}, nil
 }
 

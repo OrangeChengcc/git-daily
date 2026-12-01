@@ -2,7 +2,8 @@ package favorites
 
 import (
 	projectsdb "gitdaily/api/internal/contexts/catalog/adapters/outbound/postgres"
-	"gitdaily/api/internal/contracts/github"
+	favoritesapi "gitdaily/api/internal/contexts/favorites/contracts"
+	"gitdaily/api/internal/shared/github"
 
 	postgres "gitdaily/api/internal/contexts/favorites/adapters/outbound/postgres"
 
@@ -51,7 +52,7 @@ func TestBatchFavoriteSyncRepository(t *testing.T) {
 		t.Fatal(err)
 	}
 	repo := postgres.NewRepository(db)
-	items := []github.StarredRepository{
+	items := []favoritesapi.StarredRepository{
 		{Repository: github.Repository{ID: 101, FullName: "batch/one"}, StarredAt: time.Now().Add(-time.Hour)},
 		{Repository: github.Repository{ID: 102, FullName: "batch/two"}, StarredAt: time.Now()},
 	}

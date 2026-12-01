@@ -1,7 +1,7 @@
 package github
 
 import (
-	source "gitdaily/api/internal/contracts/github"
+	source "gitdaily/api/internal/shared/github"
 	"time"
 )
 

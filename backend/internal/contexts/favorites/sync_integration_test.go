@@ -3,7 +3,7 @@ package favorites
 import (
 	"context"
 	"fmt"
-	"gitdaily/api/internal/adapters/outbound/github"
+	"gitdaily/api/internal/adapters/outbound/githubapi"
 	projectsdb "gitdaily/api/internal/contexts/catalog/adapters/outbound/postgres"
 	"gitdaily/api/internal/contexts/catalog/application/usecases/importproject"
 
@@ -62,7 +62,7 @@ func TestFavoritesImportReusesExistingMetadataIntegration(t *testing.T) {
 	if _, err := provider.Up(ctx); err != nil {
 		t.Fatal(err)
 	}
-	repo := github.Repository{ID: 42, FullName: "owner/repo", Name: "repo", Topics: []string{}, Visibility: "public"}
+	repo := githubapi.Repository{ID: 42, FullName: "owner/repo", Name: "repo", Topics: []string{}, Visibility: "public"}
 	stars, forks, subscribers := int64(500), int64(10), int64(7)
 	repo.Stars, repo.Forks, repo.SubscribersCount = &stars, &forks, &subscribers
 	projectRepo := projectsdb.NewRepository(testutil.GORM(t, pool))

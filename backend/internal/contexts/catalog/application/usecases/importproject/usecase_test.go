@@ -6,7 +6,7 @@ import (
 	"testing"
 
 	"gitdaily/api/internal/contexts/catalog/domain"
-	"gitdaily/api/internal/contracts/github"
+	"gitdaily/api/internal/shared/github"
 )
 
 type fakeStore struct {

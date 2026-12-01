@@ -3,7 +3,7 @@ package app
 import (
 	"context"
 	"errors"
-	"gitdaily/api/internal/adapters/outbound/github"
+	"gitdaily/api/internal/adapters/outbound/githubapi"
 	projectsdb "gitdaily/api/internal/contexts/catalog/adapters/outbound/postgres"
 	"gitdaily/api/internal/contexts/catalog/application/usecases/importproject"
 	"gitdaily/api/internal/contexts/catalog/application/usecases/syncproject"
@@ -49,7 +49,7 @@ func TestGitHubPauseSharedAcrossAllBackgroundModules(t *testing.T) {
 		w.WriteHeader(int(status.Load()))
 	}))
 	defer upstream.Close()
-	client := github.NewClient(upstream.URL, "")
+	client := githubapi.NewClient(upstream.URL, "")
 	catalog := projectsdb.NewRepository(db)
 	importer := importproject.New(catalog)
 	metadata := syncproject.New(catalog, client, nil)
@@ -65,7 +65,7 @@ func TestGitHubPauseSharedAcrossAllBackgroundModules(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, run := range []func() error{func() error { return official.Sync(ctx) }, func() error { return ranking.Sync(ctx, true) }} {
-		var limited *github.RateLimitError
+		var limited *githubapi.RateLimitError
 		if err := run(); !errors.As(err, &limited) {
 			t.Fatal("another module did not observe the shared pause", err)
 		}

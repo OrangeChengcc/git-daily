@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"time"
 
-	"gitdaily/api/internal/contracts/github"
+	"gitdaily/api/internal/shared/github"
 
 	"github.com/riverqueue/river"
 	"github.com/riverqueue/river/riverdriver/riverdatabasesql"

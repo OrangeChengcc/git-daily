@@ -5,9 +5,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"gitdaily/api/internal/adapters/outbound/github"
+	"gitdaily/api/internal/adapters/outbound/githubapi"
 	postgres "gitdaily/api/internal/contexts/catalog/adapters/outbound/postgres"
 	"gitdaily/api/internal/contexts/catalog/application/usecases/syncproject"
+	"gitdaily/api/internal/shared/github"
 	"gitdaily/api/internal/testutil"
 	"net/http"
 	"net/http/httptest"
@@ -83,9 +84,9 @@ func projectSyncState(t *testing.T, pool *pgxpool.Pool, id string) syncStateSnap
 	return state
 }
 
-func syncFixtureRepository(id int64, path string) github.Repository {
+func syncFixtureRepository(id int64, path string) githubapi.Repository {
 	stars, forks, subscribers := int64(500), int64(10), int64(7)
-	return github.Repository{ID: id, Name: "repo", FullName: path, Stars: &stars, Forks: &forks, SubscribersCount: &subscribers,
+	return githubapi.Repository{ID: id, Name: "repo", FullName: path, Stars: &stars, Forks: &forks, SubscribersCount: &subscribers,
 		HTMLURL: "https://github.com/" + path, CloneURL: "https://github.com/" + path + ".git", SSHURL: "git@github.com:" + path + ".git", Visibility: "public", Topics: []string{}, DefaultBranch: "main",
 		CreatedAt: time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC), UpdatedAt: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)}
 }
@@ -178,7 +179,7 @@ func TestProjectDailyHTTPIntegration(t *testing.T) {
 	defer upstream.Close()
 	store := postgres.NewRepository(testutil.GORM(t, pool))
 	cache := &fakeCache{}
-	service := syncproject.New(store, github.NewClient(upstream.URL, ""), cache)
+	service := syncproject.New(store, githubapi.NewClient(upstream.URL, ""), cache)
 	service.Configure(24 * time.Hour)
 
 	now := time.Now().UTC().Add(time.Second)
@@ -264,11 +265,11 @@ func TestProjectDailyHTTPIntegration(t *testing.T) {
 	if !paused.After(now) {
 		t.Fatal(paused)
 	}
-	other := syncproject.New(store, github.NewClient(upstream.URL, ""), cache)
+	other := syncproject.New(store, githubapi.NewClient(upstream.URL, ""), cache)
 	other.UsePause(sharedPause)
 	other.Configure(24 * time.Hour)
 	other.UseClock(clock)
-	var limited *github.RateLimitError
+	var limited *githubapi.RateLimitError
 	if err := other.Execute(ctx, "stable/original", store.ClaimSyncProject); !errors.As(err, &limited) || calls.Load() != before+1 {
 		t.Fatal("shared memory pause ignored", err, calls.Load())
 	}

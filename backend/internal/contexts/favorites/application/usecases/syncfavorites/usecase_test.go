@@ -9,7 +9,8 @@ import (
 
 	"gitdaily/api/internal/contexts/favorites/application/usecases/addfavorite"
 	"gitdaily/api/internal/contexts/favorites/application/userlock"
-	"gitdaily/api/internal/contracts/github"
+	favoritesapi "gitdaily/api/internal/contexts/favorites/contracts"
+	"gitdaily/api/internal/shared/github"
 )
 
 type mutationStore struct {
@@ -25,14 +26,14 @@ func (*mutationStore) RemoveMissing(context.Context, string, time.Time) error { 
 type operationStars struct {
 	Stars
 	write func(context.Context, string, string) error
-	list  func(context.Context, string) ([]github.StarredRepository, error)
+	list  func(context.Context, string) ([]favoritesapi.StarredRepository, error)
 }
 
 func (s operationStars) Add(ctx context.Context, user, path string) error {
 	return s.write(ctx, user, path)
 }
 
-func (s operationStars) List(ctx context.Context, user string) ([]github.StarredRepository, error) {
+func (s operationStars) List(ctx context.Context, user string) ([]favoritesapi.StarredRepository, error) {
 	return s.list(ctx, user)
 }
 
@@ -45,7 +46,7 @@ type batchMutationStore struct {
 	items       []SyncedFavorite
 }
 
-func (s *batchMutationStore) FindProjects(context.Context, []github.StarredRepository) ([]ResolvedProject, error) {
+func (s *batchMutationStore) FindProjects(context.Context, []favoritesapi.StarredRepository) ([]ResolvedProject, error) {
 	s.findCalls.Add(1)
 	return s.resolved, nil
 }
@@ -73,7 +74,7 @@ func TestSyncIsolatesUsersAndSerializesTheirMutations(t *testing.T) {
 	defer close(release)
 	store := &mutationStore{}
 	var writes atomic.Int32
-	upstream := operationStars{list: func(ctx context.Context, user string) ([]github.StarredRepository, error) {
+	upstream := operationStars{list: func(ctx context.Context, user string) ([]favoritesapi.StarredRepository, error) {
 		entered <- user
 		select {
 		case <-ctx.Done():
@@ -124,11 +125,11 @@ func TestSyncIsolatesUsersAndSerializesTheirMutations(t *testing.T) {
 
 func TestSyncUsesBatchProjectResolutionAndFavoriteUpsert(t *testing.T) {
 	store := &batchMutationStore{resolved: []ResolvedProject{{GitHubID: 1, RepositoryPath: "owner/one", ProjectID: "owner/one"}, {GitHubID: 2, RepositoryPath: "owner/two", ProjectID: "owner/two"}}}
-	items := []github.StarredRepository{
+	items := []favoritesapi.StarredRepository{
 		{Repository: github.Repository{Visibility: "public", ID: 1, FullName: "owner/one"}, StarredAt: time.Now().Add(-time.Hour)},
 		{Repository: github.Repository{Visibility: "public", ID: 2, FullName: "owner/two"}, StarredAt: time.Now()},
 	}
-	upstream := operationStars{list: func(context.Context, string) ([]github.StarredRepository, error) { return items, nil }}
+	upstream := operationStars{list: func(context.Context, string) ([]favoritesapi.StarredRepository, error) { return items, nil }}
 	service := New(store, upstream, noopProjectWriter{}, nil, &userlock.Locker{})
 	if err := service.SyncUser(context.Background(), "alice"); err != nil {
 		t.Fatal(err)

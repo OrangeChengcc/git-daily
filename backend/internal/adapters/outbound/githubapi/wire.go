@@ -1,4 +1,4 @@
-package github
+package githubapi
 
 import (
 	"encoding/json"
@@ -47,11 +47,6 @@ type wireSearchResult struct {
 	TotalCount int              `json:"total_count"`
 	Incomplete bool             `json:"incomplete_results"`
 	Items      []wireRepository `json:"items"`
-}
-
-type wireStarredRepository struct {
-	Repository wireRepository `json:"repo"`
-	StarredAt  time.Time      `json:"starred_at"`
 }
 
 func (w wireRepository) repository() Repository {

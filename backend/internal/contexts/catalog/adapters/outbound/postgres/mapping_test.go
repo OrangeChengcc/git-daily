@@ -4,7 +4,7 @@ import (
 	"testing"
 	"time"
 
-	"gitdaily/api/internal/adapters/outbound/github"
+	"gitdaily/api/internal/adapters/outbound/githubapi"
 
 	"github.com/jackc/pgx/v5/pgtype"
 )
@@ -19,14 +19,14 @@ func TestLanguageWithoutGitHubLanguage(t *testing.T) {
 func TestLicenseLabel(t *testing.T) {
 	for _, test := range []struct {
 		name    string
-		license *github.License
+		license *githubapi.License
 		want    string
 	}{
 		{"missing", nil, ""},
-		{"empty", &github.License{}, ""},
-		{"SPDX", &github.License{SPDXID: "MIT", Name: "MIT License"}, "MIT"},
-		{"unrecognized", &github.License{SPDXID: "NOASSERTION", Name: "Custom License"}, "Custom License"},
-		{"missing SPDX", &github.License{Name: "Custom License"}, "Custom License"},
+		{"empty", &githubapi.License{}, ""},
+		{"SPDX", &githubapi.License{SPDXID: "MIT", Name: "MIT License"}, "MIT"},
+		{"unrecognized", &githubapi.License{SPDXID: "NOASSERTION", Name: "Custom License"}, "Custom License"},
+		{"missing SPDX", &githubapi.License{Name: "Custom License"}, "Custom License"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			got := licenseLabel(test.license)

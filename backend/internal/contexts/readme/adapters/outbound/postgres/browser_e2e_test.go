@@ -4,7 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
-	"gitdaily/api/internal/adapters/outbound/github"
+	"gitdaily/api/internal/adapters/outbound/githubapi"
 	projectsdb "gitdaily/api/internal/contexts/catalog/adapters/outbound/postgres"
 	"gitdaily/api/internal/contexts/readme/adapters/outbound/renderer"
 
@@ -83,7 +83,7 @@ Install the package and start the server.
 	}))
 	defer upstream.Close()
 	store := NewRepository(testutil.GORM(t, pool), renderer.New())
-	service := syncreadmes.New(store, github.NewClient(upstream.URL, ""))
+	service := syncreadmes.New(store, githubapi.NewClient(upstream.URL, ""))
 	if err := service.Execute(ctx); err == nil {
 		t.Fatal("fixture should include a failed fetch")
 	}

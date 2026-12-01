@@ -1,12 +1,12 @@
-package github
+package githubapi
 
 import (
 	"context"
 	"fmt"
-	source "gitdaily/api/internal/contracts/github"
+	discoveryapi "gitdaily/api/internal/contexts/discovery/contracts"
+	"gitdaily/api/internal/platform/githubhttp"
 	"io"
 	"net/http"
-	"net/url"
 	"regexp"
 	"strconv"
 	"strings"
@@ -15,7 +15,7 @@ import (
 	"golang.org/x/net/html"
 )
 
-type TrendingEntry = source.TrendingEntry
+type TrendingEntry = discoveryapi.TrendingEntry
 
 type TrendingClient struct {
 	baseURL string
@@ -23,15 +23,11 @@ type TrendingClient struct {
 }
 
 func NewTrendingClient(baseURL, proxyURL string) (*TrendingClient, error) {
-	transport := http.DefaultTransport.(*http.Transport).Clone()
-	if proxyURL != "" {
-		proxy, err := url.Parse(proxyURL)
-		if err != nil || proxy.Host == "" || (proxy.Scheme != "http" && proxy.Scheme != "https" && proxy.Scheme != "socks5") {
-			return nil, fmt.Errorf("invalid GitHub Trending proxy")
-		}
-		transport.Proxy = http.ProxyURL(proxy)
+	client, err := githubhttp.NewProxyHTTPClient(proxyURL, 15*time.Second)
+	if err != nil {
+		return nil, fmt.Errorf("invalid GitHub Trending proxy")
 	}
-	return &TrendingClient{baseURL: strings.TrimRight(baseURL, "/"), http: &http.Client{Transport: transport, Timeout: 15 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}, nil
+	return &TrendingClient{baseURL: strings.TrimRight(baseURL, "/"), http: client}, nil
 }
 
 func (c *TrendingClient) GetTrending(ctx context.Context, period string) ([]TrendingEntry, error) {

@@ -4,9 +4,9 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"gitdaily/api/internal/contracts/github"
 	projecttasksdb "gitdaily/api/internal/process/projecttasks/adapters/postgres"
 	projecttasksapp "gitdaily/api/internal/process/projecttasks/application"
+	"gitdaily/api/internal/shared/github"
 
 	"gitdaily/api/internal/contexts/catalog/application/usecases/syncproject"
 	catalogapi "gitdaily/api/internal/contexts/catalog/contracts"

@@ -5,8 +5,8 @@ import (
 	"database/sql"
 	"errors"
 	catalogapi "gitdaily/api/internal/contexts/catalog/contracts"
-	"gitdaily/api/internal/contracts/github"
 	"gitdaily/api/internal/platform/postgres"
+	"gitdaily/api/internal/shared/github"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgtype"

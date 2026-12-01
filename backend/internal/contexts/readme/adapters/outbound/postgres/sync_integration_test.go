@@ -6,9 +6,10 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
-	"gitdaily/api/internal/adapters/outbound/github"
+	"gitdaily/api/internal/adapters/outbound/githubapi"
 	projectsdb "gitdaily/api/internal/contexts/catalog/adapters/outbound/postgres"
 	"gitdaily/api/internal/contexts/readme/adapters/outbound/renderer"
+	"gitdaily/api/internal/shared/github"
 
 	modulehttp "gitdaily/api/internal/contexts/readme/adapters/inbound/http"
 
@@ -165,7 +166,7 @@ func TestReadmeSyncHTTPIntegration(t *testing.T) {
 	}))
 	defer upstream.Close()
 	store := NewRepository(testutil.GORM(t, pool), renderer.New())
-	service := syncreadmes.New(store, github.NewClient(upstream.URL, ""))
+	service := syncreadmes.New(store, githubapi.NewClient(upstream.URL, ""))
 	service.Configure(2, 7*24*time.Hour)
 	now := time.Now().UTC().Add(time.Second)
 	clock := func() time.Time { return now }
@@ -276,7 +277,7 @@ func TestReadmeSyncHTTPIntegration(t *testing.T) {
 	if !pause.After(now) {
 		t.Fatal(pause)
 	}
-	other := syncreadmes.New(store, github.NewClient(upstream.URL, ""))
+	other := syncreadmes.New(store, githubapi.NewClient(upstream.URL, ""))
 	other.UsePause(sharedPause)
 	other.WithClock(clock)
 	beforeCalls = calls.Load()
@@ -314,7 +315,7 @@ func TestReadmeSyncLockAndInitializationIntegration(t *testing.T) {
 		t.Fatal(err)
 	}
 	store := NewRepository(testutil.GORM(t, pool), renderer.New())
-	reader := &readmeReader{readme: github.README{Content: "# Initial", CommitSHA: strings.Repeat("a", 40), Path: "README.md"}}
+	reader := &readmeReader{readme: githubapi.README{Content: "# Initial", CommitSHA: strings.Repeat("a", 40), Path: "README.md"}}
 	service := syncreadmes.New(store, reader)
 	initializer := initializereadmes.New(service)
 	service.Configure(1, 7*24*time.Hour)

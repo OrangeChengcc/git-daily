@@ -6,7 +6,7 @@ import (
 	"log/slog"
 	"time"
 
-	"gitdaily/api/internal/contracts/github"
+	"gitdaily/api/internal/shared/github"
 )
 
 func Run(ctx context.Context, sync func(context.Context, bool) error) {

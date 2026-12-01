@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"gitdaily/api/internal/adapters/outbound/github"
+	"gitdaily/api/internal/adapters/outbound/githubapi"
 
 	"gitdaily/api/internal/adapters/inbound/http/projectview"
 	moduleredis "gitdaily/api/internal/contexts/catalog/adapters/outbound/redis"
@@ -198,7 +198,7 @@ func TestPostgresRedisIntegration(t *testing.T) {
 		_, _ = fmt.Fprintf(w, `{"id":%d,"name":"upstream-name","full_name":"%s","html_url":"https://github.com/%s","clone_url":"https://github.com/%s.git","ssh_url":"git@github.com:%s.git","subscribers_count":5,"visibility":"public","disabled":true,"fork":true,"is_template":true,"description":"from upstream","language":null,"stargazers_count":1234,"forks_count":0,"owner":{"login":"restored-owner","avatar_url":"https://avatars.githubusercontent.com/u/42","id":999},"license":{"spdx_id":"MIT","name":"MIT License","key":"mit"},"created_at":"2020-01-01T00:00:00Z","updated_at":"2025-01-01T00:00:00Z","pushed_at":"2025-01-01T00:00:00Z","topics":[]}`, repoID, path, path, path, path)
 	}))
 	defer upstream.Close()
-	service := syncproject.New(store, github.NewClient(upstream.URL, ""), cache)
+	service := syncproject.New(store, githubapi.NewClient(upstream.URL, ""), cache)
 	query := listprojects.New(store, cache)
 	initial, err := query.Execute(ctx)
 	if err != nil || len(initial.Projects) != 0 {
@@ -322,7 +322,7 @@ func TestPostgresRedisIntegration(t *testing.T) {
 		t.Fatal("concurrent worker must skip locked sync", err)
 	}
 	// A successful upstream null must clear old optional metadata, not leave stale values.
-	payload, err := github.NewClient(upstream.URL, "").GetRepository(ctx, "shadcn-ui/ui")
+	payload, err := githubapi.NewClient(upstream.URL, "").GetRepository(ctx, "shadcn-ui/ui")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -337,8 +337,8 @@ func TestPostgresRedisIntegration(t *testing.T) {
 	if p := projectFromRow(cleared[0]); p.Owner != nil || p.License != nil {
 		t.Fatal("empty metadata must remain optional in API")
 	}
-	payload.Owner = &github.Owner{Login: "restored-owner", AvatarURL: "https://avatars.githubusercontent.com/u/42"}
-	payload.License = &github.License{SPDXID: "NOASSERTION", Name: "Custom License"}
+	payload.Owner = &githubapi.Owner{Login: "restored-owner", AvatarURL: "https://avatars.githubusercontent.com/u/42"}
+	payload.License = &githubapi.License{SPDXID: "NOASSERTION", Name: "Custom License"}
 	if err := store.Save(ctx, first.ID, payload); err != nil {
 		t.Fatal(err)
 	}
@@ -465,11 +465,11 @@ ORDER BY project_id`)
 	return errors.Join(failures...)
 }
 
-func (f *metadataFixture) GetRepository(context.Context, string) (github.Repository, error) {
+func (f *metadataFixture) GetRepository(context.Context, string) (githubapi.Repository, error) {
 	f.calls++
-	return github.Repository{}, f.err
+	return githubapi.Repository{}, f.err
 }
-func (f *metadataFixture) GetRepositoryByID(context.Context, int64) (github.Repository, error) {
+func (f *metadataFixture) GetRepositoryByID(context.Context, int64) (githubapi.Repository, error) {
 	f.calls++
-	return github.Repository{}, f.err
+	return githubapi.Repository{}, f.err
 }

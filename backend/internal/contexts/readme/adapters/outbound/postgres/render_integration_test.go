@@ -5,7 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
-	"gitdaily/api/internal/adapters/outbound/github"
+	"gitdaily/api/internal/adapters/outbound/githubapi"
 	"gitdaily/api/internal/contexts/readme/adapters/outbound/renderer"
 	"gitdaily/api/internal/contexts/readme/application/renderreadmes"
 	"gitdaily/api/internal/contexts/readme/application/syncreadmes"
@@ -22,11 +22,11 @@ import (
 )
 
 type readmeReader struct {
-	readme github.README
+	readme githubapi.README
 	calls  int
 }
 
-func (r *readmeReader) GetREADME(context.Context, string) (github.README, error) {
+func (r *readmeReader) GetREADME(context.Context, string) (githubapi.README, error) {
 	r.calls++
 	return r.readme, nil
 }
@@ -136,7 +136,7 @@ func TestReadmeRenderPostgresIntegration(t *testing.T) {
 	}
 
 	// Unchanged Markdown on a new commit must update media URLs and fetched_at.
-	reader := &readmeReader{readme: github.README{Content: content, CommitSHA: strings.Repeat("b", 40), Path: "docs/README.md"}}
+	reader := &readmeReader{readme: githubapi.README{Content: content, CommitSHA: strings.Repeat("b", 40), Path: "docs/README.md"}}
 	sync := syncreadmes.New(store, reader)
 	if _, err := pool.Exec(ctx, `UPDATE project_tasks SET next_run_at=now()-interval '1 hour' WHERE task_type='readme'`); err != nil {
 		t.Fatal(err)

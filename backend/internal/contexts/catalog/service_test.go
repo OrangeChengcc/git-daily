@@ -3,7 +3,7 @@ package projects
 import (
 	"context"
 	"errors"
-	"gitdaily/api/internal/adapters/outbound/github"
+	"gitdaily/api/internal/adapters/outbound/githubapi"
 	projecttasksapp "gitdaily/api/internal/process/projecttasks/application"
 
 	modulehttp "gitdaily/api/internal/contexts/catalog/adapters/inbound/http"
@@ -57,15 +57,15 @@ func (s *fakeStore) ListProjects(context.Context) ([]application.ProjectRecord, 
 	return s.rows, s.err
 }
 
-func (s *fakeStore) Save(context.Context, string, github.Repository) error { s.saves++; return nil }
-func (s *fakeStore) MarkSyncFailed(context.Context, string) error          { s.failures++; return nil }
+func (s *fakeStore) Save(context.Context, string, githubapi.Repository) error { s.saves++; return nil }
+func (s *fakeStore) MarkSyncFailed(context.Context, string) error             { s.failures++; return nil }
 func (s *fakeStore) TrySyncLock(context.Context) (func(), bool, error) {
 	return func() {}, !s.locked, nil
 }
 
 func ptr[T any](v T) *T { return &v }
 
-func (s *fakeStore) SaveClaimed(context.Context, syncproject.Candidate, github.Repository, time.Time, time.Time) (bool, error) {
+func (s *fakeStore) SaveClaimed(context.Context, syncproject.Candidate, githubapi.Repository, time.Time, time.Time) (bool, error) {
 	s.saves++
 	return true, nil
 }
@@ -82,16 +82,16 @@ type fakeGitHub struct {
 	ids   []int64
 }
 
-func (g *fakeGitHub) GetRepository(_ context.Context, path string) (github.Repository, error) {
+func (g *fakeGitHub) GetRepository(_ context.Context, path string) (githubapi.Repository, error) {
 	g.calls++
 	g.paths = append(g.paths, path)
-	return github.Repository{}, g.err
+	return githubapi.Repository{}, g.err
 }
 
-func (g *fakeGitHub) GetRepositoryByID(_ context.Context, id int64) (github.Repository, error) {
+func (g *fakeGitHub) GetRepositoryByID(_ context.Context, id int64) (githubapi.Repository, error) {
 	g.calls++
 	g.ids = append(g.ids, id)
-	return github.Repository{ID: id, FullName: "renamed/repo"}, g.err
+	return githubapi.Repository{ID: id, FullName: "renamed/repo"}, g.err
 }
 
 func TestSyncUsesStableGitHubIDAfterTransfer(t *testing.T) {
@@ -153,7 +153,7 @@ func TestSyncLockPreventsDuplicateRequests(t *testing.T) {
 
 func TestRateLimitStopsRoundWithoutMarkingRepositoriesFailed(t *testing.T) {
 	store := &fakeStore{rows: []application.ProjectRecord{{Project: application.Project{ID: "first/repo"}}}}
-	upstream := &fakeGitHub{err: &github.RateLimitError{RetryAt: time.Now().Add(time.Hour)}}
+	upstream := &fakeGitHub{err: &githubapi.RateLimitError{RetryAt: time.Now().Add(time.Hour)}}
 	if err := syncproject.New(store, upstream, nil).Execute(context.Background(), "first/repo", store.claim); err == nil || upstream.calls != 1 || store.failures != 0 {
 		t.Fatal("rate limit must stop without marking the project failed")
 	}

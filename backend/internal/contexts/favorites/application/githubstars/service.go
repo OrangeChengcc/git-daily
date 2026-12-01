@@ -6,7 +6,7 @@ import (
 	"context"
 	"errors"
 	authapi "gitdaily/api/internal/contexts/auth/contracts"
-	"gitdaily/api/internal/contracts/github"
+	favoritesapi "gitdaily/api/internal/contexts/favorites/contracts"
 	"time"
 
 	"golang.org/x/sync/singleflight"
@@ -57,7 +57,7 @@ func (s *Service) IsStarred(ctx context.Context, userID, repository string) (boo
 	return starred, nil
 }
 
-func (s *Service) List(ctx context.Context, userID string) ([]github.StarredRepository, error) {
+func (s *Service) List(ctx context.Context, userID string) ([]favoritesapi.StarredRepository, error) {
 	token, err := s.token(ctx, userID, false)
 	if err != nil {
 		return nil, err
@@ -141,7 +141,7 @@ func hasScope(scopes []string, wanted string) bool {
 }
 
 func (s *Service) handleError(ctx context.Context, userID string, err error) error {
-	var authorization github.AuthorizationError
+	var authorization favoritesapi.AuthorizationError
 	if errors.As(err, &authorization) {
 		_ = s.tokens.RevokeGitHubToken(ctx, userID)
 		return ErrNotConnected

@@ -69,22 +69,4 @@ func (e *RateLimitError) Error() string {
 	return "GitHub API rate limit reached"
 }
 
-type StarredRepository struct {
-	Repository Repository
-	StarredAt  time.Time
-}
-
-type PermissionError struct{}
-
-func (PermissionError) Error() string { return "GitHub Star permission denied" }
-
-type AuthorizationError struct{}
-
-func (AuthorizationError) Error() string { return "GitHub Star authorization rejected" }
-
-type TrendingEntry struct {
-	Repository string
-	Growth     int64
-}
-
 var ErrNoREADME = errors.New("repository has no README")

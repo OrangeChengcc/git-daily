@@ -2,46 +2,37 @@ package github
 
 import (
 	"context"
-	"encoding/json"
+	"errors"
 	"fmt"
-	source "gitdaily/api/internal/contracts/github"
-	"io"
+	favoritesapi "gitdaily/api/internal/contexts/favorites/contracts"
+	"gitdaily/api/internal/platform/githubhttp"
+	source "gitdaily/api/internal/shared/github"
 	"net/http"
-	"net/url"
 	"regexp"
 	"strconv"
-	"strings"
 	"time"
 )
 
-type StarredRepository = source.StarredRepository
+type StarredRepository = favoritesapi.StarredRepository
 
 type StarClient struct {
-	baseURL string
-	http    *http.Client
+	http *githubhttp.Client
 }
 
-type AuthorizationError = source.AuthorizationError
+type AuthorizationError = favoritesapi.AuthorizationError
 
-type PermissionError = source.PermissionError
+type PermissionError = favoritesapi.PermissionError
 
 type RateLimitError = source.RateLimitError
 
 var repositoryID = regexp.MustCompile(`^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$`)
 
 func NewStarClient(baseURL, proxyURL string) (*StarClient, error) {
-	transport := http.DefaultTransport.(*http.Transport).Clone()
-	if proxyURL != "" {
-		proxy, err := url.Parse(proxyURL)
-		if err != nil || proxy.Host == "" || (proxy.Scheme != "http" && proxy.Scheme != "https" && proxy.Scheme != "socks5") {
-			return nil, fmt.Errorf("invalid GitHub OAuth proxy")
-		}
-		transport.Proxy = http.ProxyURL(proxy)
+	client, err := githubhttp.NewProxyHTTPClient(proxyURL, 15*time.Second)
+	if err != nil {
+		return nil, fmt.Errorf("invalid GitHub OAuth proxy")
 	}
-	return &StarClient{baseURL: strings.TrimRight(baseURL, "/"), http: &http.Client{
-		Transport: transport, Timeout: 15 * time.Second,
-		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
-	}}, nil
+	return &StarClient{http: githubhttp.NewClient(baseURL, client)}, nil
 }
 
 func (c *StarClient) ListStarred(ctx context.Context, token string) ([]StarredRepository, error) {
@@ -119,44 +110,16 @@ func (c *StarClient) Unstar(ctx context.Context, token, repository string) error
 }
 
 func (c *StarClient) request(ctx context.Context, token, method, path string, target any) (int, error) {
-	request, err := http.NewRequestWithContext(ctx, method, c.baseURL+path, nil)
-	if err != nil {
-		return 0, fmt.Errorf("create GitHub Star request")
+	result, err := c.http.Do(ctx, githubhttp.Request{
+		Method: method, Path: path, Token: token,
+		Accept: "application/vnd.github.star+json", Version: "2022-11-28",
+		Target: target, MaxBytes: 16 << 20, NoBody: method == http.MethodPut,
+	})
+	var limited *githubhttp.RateLimitError
+	if errors.As(err, &limited) {
+		return result.Status, &RateLimitError{RetryAt: limited.RetryAt}
 	}
-	request.Header.Set("Authorization", "Bearer "+token)
-	request.Header.Set("Accept", "application/vnd.github.star+json")
-	request.Header.Set("X-GitHub-Api-Version", "2022-11-28")
-	request.Header.Set("User-Agent", "GitDaily")
-	if method == http.MethodPut {
-		request.Header.Set("Content-Length", "0")
-	}
-	response, err := c.http.Do(request)
-	if err != nil {
-		return 0, fmt.Errorf("GitHub Star request failed")
-	}
-	defer response.Body.Close()
-	if response.StatusCode == http.StatusTooManyRequests || (response.StatusCode == http.StatusForbidden && (response.Header.Get("X-RateLimit-Remaining") == "0" || response.Header.Get("Retry-After") != "")) {
-		now := time.Now()
-		retryAt := now.Add(time.Minute)
-		if reset, err := strconv.ParseInt(response.Header.Get("X-RateLimit-Reset"), 10, 64); err == nil && response.Header.Get("X-RateLimit-Remaining") == "0" {
-			retryAt = time.Unix(reset, 0).Add(time.Second)
-		}
-		if seconds, err := strconv.ParseInt(response.Header.Get("Retry-After"), 10, 32); err == nil && seconds >= 0 {
-			retryAt = now.Add(time.Duration(seconds+1) * time.Second)
-		} else if when, err := http.ParseTime(response.Header.Get("Retry-After")); err == nil {
-			retryAt = when.Add(time.Second)
-		}
-		if !retryAt.After(now) {
-			retryAt = now.Add(time.Second)
-		}
-		return response.StatusCode, &RateLimitError{RetryAt: retryAt}
-	}
-	if target != nil && response.StatusCode == http.StatusOK {
-		if err := json.NewDecoder(io.LimitReader(response.Body, 16<<20)).Decode(target); err != nil {
-			return response.StatusCode, fmt.Errorf("invalid GitHub Star response")
-		}
-	}
-	return response.StatusCode, nil
+	return result.Status, err
 }
 
 func statusError(status int) error {

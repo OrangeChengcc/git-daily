@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"gitdaily/api/internal/adapters/outbound/github"
+	"gitdaily/api/internal/adapters/outbound/githubapi"
 	projectsapp "gitdaily/api/internal/contexts/catalog/application"
 	catalogapi "gitdaily/api/internal/contexts/catalog/contracts"
 
@@ -60,7 +60,7 @@ func (f *fakeTop100Store) Save(_ context.Context, board listtop100.Board) error 
 	f.boardErr = nil
 	return nil
 }
-func (f *fakeTop100Store) Import(_ context.Context, repo github.Repository) (bool, error) {
+func (f *fakeTop100Store) Import(_ context.Context, repo githubapi.Repository) (bool, error) {
 	f.imports++
 	if f.existing == nil {
 		f.existing = map[int64]string{}
@@ -69,7 +69,7 @@ func (f *fakeTop100Store) Import(_ context.Context, repo github.Repository) (boo
 	return true, nil
 }
 
-func (f *fakeTop100Store) Execute(ctx context.Context, repo github.Repository) (catalogapi.ImportResult, error) {
+func (f *fakeTop100Store) Execute(ctx context.Context, repo githubapi.Repository) (catalogapi.ImportResult, error) {
 	changed, err := f.Import(ctx, repo)
 	return catalogapi.ImportResult{ID: repo.FullName, Changed: changed}, err
 }
@@ -84,7 +84,7 @@ func (f *fakeTop100Store) TrySyncLock(context.Context) (func(), bool, error) {
 }
 
 type fakeTop100Client struct {
-	result                   github.SearchResult
+	result                   githubapi.SearchResult
 	searchCalls, detailCalls int
 	query                    string
 	searchErr                error
@@ -92,19 +92,19 @@ type fakeTop100Client struct {
 	wrongIdentity            bool
 }
 
-func (f *fakeTop100Client) SearchRepositories(_ context.Context, query string, page int) (github.SearchResult, error) {
+func (f *fakeTop100Client) SearchRepositories(_ context.Context, query string, page int) (githubapi.SearchResult, error) {
 	f.searchCalls++
 	f.query = query
 	if page != 1 {
-		return github.SearchResult{}, fmt.Errorf("only one global search page is needed")
+		return githubapi.SearchResult{}, fmt.Errorf("only one global search page is needed")
 	}
 	return f.result, f.searchErr
 }
 
-func (f *fakeTop100Client) GetRepository(_ context.Context, path string) (github.Repository, error) {
+func (f *fakeTop100Client) GetRepository(_ context.Context, path string) (githubapi.Repository, error) {
 	f.detailCalls++
 	if f.failAt == f.detailCalls {
-		return github.Repository{}, fmt.Errorf("upstream unavailable")
+		return githubapi.Repository{}, fmt.Errorf("upstream unavailable")
 	}
 	for _, repo := range f.result.Items {
 		if repo.FullName == path {
@@ -114,7 +114,7 @@ func (f *fakeTop100Client) GetRepository(_ context.Context, path string) (github
 			return repo, nil
 		}
 	}
-	return github.Repository{}, fmt.Errorf("unknown repository")
+	return githubapi.Repository{}, fmt.Errorf("unknown repository")
 }
 
 type fakeTop100Cache struct {
@@ -149,11 +149,11 @@ func (s *blockingTop100Store) ProjectRecordsByIDs(ctx context.Context, ids []str
 
 func (f *fakeTop100Cache) Invalidate(context.Context) error { f.invalidations++; return nil }
 
-func top100Fixture() github.SearchResult {
-	result := github.SearchResult{TotalCount: 1000000}
+func top100Fixture() githubapi.SearchResult {
+	result := githubapi.SearchResult{TotalCount: 1000000}
 	for index := range listtop100.BoardSize {
 		stars, zero := int64(1000000-index), int64(0)
-		result.Items = append(result.Items, github.Repository{
+		result.Items = append(result.Items, githubapi.Repository{
 			ID: int64(index + 1), Name: fmt.Sprintf("repo%d", index+1), FullName: fmt.Sprintf("source/repo%d", index+1),
 			Stars: &stars, Forks: &zero, SubscribersCount: &zero, Visibility: "public",
 			Topics: []string{},
@@ -245,7 +245,7 @@ func TestTop100RejectsBadRankingAndPreservesPrevious(t *testing.T) {
 			case "detail failure":
 				client.failAt = 4
 			case "search failure":
-				client.searchErr = &github.RateLimitError{RetryAt: at.Add(time.Hour)}
+				client.searchErr = &githubapi.RateLimitError{RetryAt: at.Add(time.Hour)}
 			}
 			cache := &fakeTop100Cache{}
 			service := synctop100.New(store, store, client, store, cache)

@@ -6,7 +6,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
-	"gitdaily/api/internal/adapters/outbound/github"
+	"gitdaily/api/internal/adapters/outbound/githubapi"
 	"gitdaily/api/internal/config"
 	projectsdb "gitdaily/api/internal/contexts/catalog/adapters/outbound/postgres"
 	projectscache "gitdaily/api/internal/contexts/catalog/adapters/outbound/redis"
@@ -95,25 +95,25 @@ func run() error {
 		return fmt.Errorf("another sync/import is running; retry after it finishes")
 	}
 	defer release()
-	client := github.NewClient(cfg.GitHubAPIURL, cfg.GitHubToken)
+	client := githubapi.NewClient(cfg.GitHubAPIURL, cfg.GitHubToken)
 	pace := time.NewTicker(*interval)
 	defer pace.Stop()
 	searchPace := time.NewTicker(4 * time.Second)
 	defer searchPace.Stop()
-	var discovered []github.Repository
+	var discovered []githubapi.Repository
 	selectionFile := filepath.Join(*checkpoint, fmt.Sprintf("selection-%d.json", *limit))
 	if err := readJSON(selectionFile, &discovered); os.IsNotExist(err) {
-		discovered, err = discoverRepositories(ctx, *query, *limit, func(ctx context.Context, q string, page int) (github.SearchResult, error) {
+		discovered, err = discoverRepositories(ctx, *query, *limit, func(ctx context.Context, q string, page int) (githubapi.SearchResult, error) {
 			key := fmt.Sprintf("%x", sha256.Sum256([]byte(fmt.Sprintf("%s/page/%d", q, page))))
 			path := filepath.Join(*checkpoint, "search-"+key+".json")
-			var response github.SearchResult
+			var response githubapi.SearchResult
 			if err := readJSON(path, &response); err == nil {
 				return response, nil
 			} else if !os.IsNotExist(err) {
 				return response, err
 			}
 			slog.Info("fetch repository search page", "query", q, "page", page)
-			response, err := retry(ctx, searchPace.C, func() (github.SearchResult, error) { return client.SearchRepositories(ctx, q, page) })
+			response, err := retry(ctx, searchPace.C, func() (githubapi.SearchResult, error) { return client.SearchRepositories(ctx, q, page) })
 			if err != nil {
 				return response, err
 			}
@@ -178,7 +178,7 @@ func run() error {
 		skipped  bool
 		err      error
 	}
-	jobs := make(chan github.Repository)
+	jobs := make(chan githubapi.Repository)
 	results := make(chan result, *workers)
 	var group sync.WaitGroup
 	for range *workers {
@@ -189,10 +189,10 @@ func run() error {
 					continue
 				}
 				file := filepath.Join(*checkpoint, "details", fmt.Sprintf("%d.json", candidate.ID))
-				var repo github.Repository
+				var repo githubapi.Repository
 				err := readJSON(file, &repo)
 				if os.IsNotExist(err) {
-					repo, err = retry(ctx, pace.C, func() (github.Repository, error) { return client.GetRepositoryByID(ctx, candidate.ID) })
+					repo, err = retry(ctx, pace.C, func() (githubapi.Repository, error) { return client.GetRepositoryByID(ctx, candidate.ID) })
 					if err == nil {
 						err = writeJSON(file, repo)
 					}
@@ -272,7 +272,7 @@ func retry[T any](ctx context.Context, pace <-chan time.Time, call func() (T, er
 			return zero, err
 		}
 		delay := time.Duration(1<<attempt) * time.Second
-		var limited *github.RateLimitError
+		var limited *githubapi.RateLimitError
 		if errors.As(err, &limited) {
 			delay = max(delay, time.Until(limited.RetryAt), time.Duration(1<<attempt)*time.Minute)
 			slog.Warn("GitHub rate limit; waiting before retry", "delay", delay.Round(time.Second))
@@ -293,11 +293,11 @@ func readJSON(path string, target any) error {
 	if err != nil {
 		return err
 	}
-	return github.DecodeCheckpoint(data, target)
+	return githubapi.DecodeCheckpoint(data, target)
 }
 
 func writeJSON(path string, value any) error {
-	data, err := github.EncodeCheckpoint(value)
+	data, err := githubapi.EncodeCheckpoint(value)
 	if err != nil {
 		return err
 	}

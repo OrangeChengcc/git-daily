@@ -8,14 +8,14 @@ import (
 	"strconv"
 	"strings"
 
-	"gitdaily/api/internal/adapters/outbound/github"
+	"gitdaily/api/internal/adapters/outbound/githubapi"
 )
 
-type searchPage func(context.Context, string, int) (github.SearchResult, error)
+type searchPage func(context.Context, string, int) (githubapi.SearchResult, error)
 
 // Split oversized search ranges before paging: GitHub only exposes the first
 // 1000 results of each query. High ranges are completed before lower ranges.
-func discoverRepositories(ctx context.Context, query string, limit int, search searchPage) ([]github.Repository, error) {
+func discoverRepositories(ctx context.Context, query string, limit int, search searchPage) ([]githubapi.Repository, error) {
 	root, err := search(ctx, query, 1)
 	if err != nil {
 		return nil, err
@@ -23,9 +23,9 @@ func discoverRepositories(ctx context.Context, query string, limit int, search s
 	if root.Incomplete {
 		return nil, fmt.Errorf("incomplete discovery response")
 	}
-	result := make([]github.Repository, 0, limit)
+	result := make([]githubapi.Repository, 0, limit)
 	seen := map[int64]bool{}
-	add := func(items []github.Repository) error {
+	add := func(items []githubapi.Repository) error {
 		for _, repo := range items {
 			if repo.ID <= 0 || repo.FullName == "" || repo.Stars == nil || *repo.Stars < 0 {
 				return fmt.Errorf("invalid discovery candidate")
@@ -37,8 +37,8 @@ func discoverRepositories(ctx context.Context, query string, limit int, search s
 		}
 		return nil
 	}
-	var collect func(string, github.SearchResult) error
-	collect = func(q string, first github.SearchResult) error {
+	var collect func(string, githubapi.SearchResult) error
+	collect = func(q string, first githubapi.SearchResult) error {
 		if err := add(first.Items); err != nil {
 			return err
 		}

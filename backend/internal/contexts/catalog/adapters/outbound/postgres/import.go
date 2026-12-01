@@ -7,7 +7,7 @@ import (
 	"time"
 
 	"gitdaily/api/internal/contexts/catalog/application/usecases/importproject"
-	"gitdaily/api/internal/contracts/github"
+	"gitdaily/api/internal/shared/github"
 )
 
 func (r *Repository) Import(ctx context.Context, repo github.Repository, resolve func(importproject.Existing) (string, error)) (importproject.Result, error) {

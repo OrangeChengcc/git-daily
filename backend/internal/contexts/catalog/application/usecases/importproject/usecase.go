@@ -5,7 +5,7 @@ import (
 
 	catalogapi "gitdaily/api/internal/contexts/catalog/contracts"
 	"gitdaily/api/internal/contexts/catalog/domain"
-	"gitdaily/api/internal/contracts/github"
+	"gitdaily/api/internal/shared/github"
 )
 
 type Existing struct {

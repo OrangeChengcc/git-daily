@@ -11,14 +11,14 @@ import (
 
 	"github.com/riverqueue/river/rivertype"
 
-	ghclient "gitdaily/api/internal/adapters/outbound/github"
+	ghclient "gitdaily/api/internal/adapters/outbound/githubapi"
 	projectdb "gitdaily/api/internal/contexts/catalog/adapters/outbound/postgres"
 	"gitdaily/api/internal/contexts/catalog/application/usecases/importproject"
 	"gitdaily/api/internal/contexts/catalog/application/usecases/syncproject"
-	"gitdaily/api/internal/contracts/github"
 	taskdb "gitdaily/api/internal/process/projecttasks/adapters/postgres"
 	riverjobs "gitdaily/api/internal/process/projecttasks/adapters/river"
 	taskapp "gitdaily/api/internal/process/projecttasks/application"
+	"gitdaily/api/internal/shared/github"
 	"gitdaily/api/internal/testutil"
 )
 

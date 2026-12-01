@@ -9,10 +9,11 @@ import (
 	"time"
 
 	"gitdaily/api/internal/contexts/favorites/application/favoriteerr"
-	"gitdaily/api/internal/contracts/github"
+	favoritesapi "gitdaily/api/internal/contexts/favorites/contracts"
+	"gitdaily/api/internal/shared/github"
 )
 
-func (u *UseCase) syncUserBatch(ctx context.Context, userID string, items []github.StarredRepository, started time.Time, store BatchSyncStore) error {
+func (u *UseCase) syncUserBatch(ctx context.Context, userID string, items []favoritesapi.StarredRepository, started time.Time, store BatchSyncStore) error {
 	resolvedRows, err := store.FindProjects(ctx, items)
 	if err != nil {
 		return err

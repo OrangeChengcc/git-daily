@@ -8,8 +8,8 @@ import (
 	"log/slog"
 	"time"
 
-	"gitdaily/api/internal/contracts/github"
 	projecttasksapp "gitdaily/api/internal/process/projecttasks/application"
+	"gitdaily/api/internal/shared/github"
 )
 
 type Candidate struct {
