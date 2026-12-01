@@ -16,6 +16,7 @@ import (
 	readmedb "gitdaily/api/internal/contexts/readme/adapters/outbound/postgres"
 	"gitdaily/api/internal/contexts/readme/adapters/outbound/renderer"
 	"gitdaily/api/internal/contexts/readme/application/syncreadmes"
+	projecttasksdb "gitdaily/api/internal/scheduling/projecttasks/adapters/postgres"
 	"gitdaily/api/internal/testutil"
 	"net/http"
 	"net/http/httptest"
@@ -50,10 +51,10 @@ func TestGitHubPauseSharedAcrossAllBackgroundModules(t *testing.T) {
 	}))
 	defer upstream.Close()
 	client := githubapi.NewClient(upstream.URL, "")
-	catalog := projectsdb.NewRepository(db)
+	catalog := projectsdb.NewRepository(db, projecttasksdb.NewStore)
 	importer := importproject.New(catalog)
 	metadata := syncproject.New(catalog, client, nil)
-	readmes := syncreadmes.New(readmedb.NewRepository(db, renderer.New()), client)
+	readmes := syncreadmes.New(readmedb.NewRepository(db, renderer.New(), projecttasksdb.NewStore), client)
 	trendingRepository := trendingdb.NewRepository(db, catalog)
 	official := synctrending.New(listtrending.New(trendingRepository, nil, time.Hour), trendingRepository, importer, client, nil, nil, nil)
 	ranking := synctop100.New(top100db.NewRepository(db, catalog), importer, client, emptyPauseTestBoard{}, nil)

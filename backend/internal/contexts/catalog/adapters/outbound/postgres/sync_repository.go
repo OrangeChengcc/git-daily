@@ -4,8 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	projecttasksdb "gitdaily/api/internal/scheduling/projecttasks/adapters/postgres"
-	projecttasksapp "gitdaily/api/internal/scheduling/projecttasks/application"
+	taskcontracts "gitdaily/api/internal/scheduling/projecttasks/contracts"
 	"gitdaily/api/internal/shared/github"
 
 	"gitdaily/api/internal/contexts/catalog/application/syncproject"
@@ -15,23 +14,23 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
-func (r *Repository) Release(ctx context.Context, claims []projecttasksapp.Claim) error {
-	return projecttasksdb.NewRepository(r.database).Release(ctx, claims)
+func (r *Repository) Release(ctx context.Context, claims []taskcontracts.Claim) error {
+	return r.tasks(r.database).Release(ctx, claims)
 }
 
 func (r *Repository) ClaimSyncProject(ctx context.Context, id string, due time.Time) ([]syncproject.Candidate, error) {
-	claims, err := projecttasksdb.NewRepository(r.database).ClaimProject(ctx, projecttasksapp.Metadata, due, id)
+	claims, err := r.tasks(r.database).ClaimProject(ctx, taskcontracts.Metadata, due, id)
 	if err != nil || len(claims) == 0 {
 		return nil, err
 	}
 	return r.loadSyncCandidates(ctx, claims)
 }
 
-func (r *Repository) loadSyncCandidates(ctx context.Context, claims []projecttasksapp.Claim) ([]syncproject.Candidate, error) {
+func (r *Repository) loadSyncCandidates(ctx context.Context, claims []taskcontracts.Claim) ([]syncproject.Candidate, error) {
 	items := make([]syncproject.Candidate, 0, len(claims))
 	var rows []syncProjectRow
 	if err := r.database.WithContext(ctx).Table("projects").Select("id", "github_id", "github_full_name").Where("id IN ?", claimIDs(claims)).Find(&rows).Error; err != nil {
-		return nil, projecttasksapp.ReleaseAfterError(ctx, r, claims, err)
+		return nil, taskcontracts.ReleaseAfterError(ctx, r, claims, err)
 	}
 	byID := make(map[string]syncProjectRow, len(rows))
 	for _, row := range rows {
@@ -40,7 +39,7 @@ func (r *Repository) loadSyncCandidates(ctx context.Context, claims []projecttas
 	for _, c := range claims {
 		row, ok := byID[c.ProjectID]
 		if !ok {
-			return nil, projecttasksapp.ReleaseAfterError(ctx, r, claims, sql.ErrNoRows)
+			return nil, taskcontracts.ReleaseAfterError(ctx, r, claims, sql.ErrNoRows)
 		}
 		path := c.ProjectID
 		if row.GithubFullName.Valid && row.GithubFullName.String != "" {
@@ -57,7 +56,7 @@ type syncProjectRow struct {
 	GithubFullName pgtype.Text
 }
 
-func claimIDs(claims []projecttasksapp.Claim) []string {
+func claimIDs(claims []taskcontracts.Claim) []string {
 	ids := make([]string, len(claims))
 	for i, c := range claims {
 		ids[i] = c.ProjectID
@@ -71,7 +70,7 @@ func (r *Repository) SaveClaimed(ctx context.Context, c syncproject.Candidate, r
 		return false, tx.Error
 	}
 	defer tx.Rollback()
-	tasks := projecttasksdb.NewRepository(tx)
+	tasks := r.tasks(tx)
 	owned, err := tasks.Lock(ctx, c.Claim)
 	if err != nil || !owned {
 		return false, err
@@ -80,7 +79,7 @@ func (r *Repository) SaveClaimed(ctx context.Context, c syncproject.Candidate, r
 	if err != nil {
 		return false, err
 	}
-	if err := tasks.Complete(ctx, c.Claim, projecttasksapp.Completion{CheckedAt: checked, Result: "ready", NextRunAt: &next}); err != nil {
+	if err := tasks.Complete(ctx, c.Claim, taskcontracts.Completion{CheckedAt: checked, Result: "ready", NextRunAt: &next}); err != nil {
 		return false, err
 	}
 	return count > 0, tx.Commit().Error
@@ -92,7 +91,7 @@ func (r *Repository) FailClaimed(ctx context.Context, c syncproject.Candidate, c
 		return false, tx.Error
 	}
 	defer tx.Rollback()
-	tasks := projecttasksdb.NewRepository(tx)
+	tasks := r.tasks(tx)
 	owned, err := tasks.Lock(ctx, c.Claim)
 	if err != nil || !owned {
 		return false, err
@@ -114,19 +113,19 @@ func (r *Repository) SaveChecked(ctx context.Context, id string, repo github.Rep
 		return false, err
 	}
 	defer tx.Rollback()
-	changed, err := saveCheckedMetadata(ctx, r.queries.WithTx(tx), id, repo, checkedAt, nextCheckAt)
+	changed, err := r.saveCheckedMetadata(ctx, r.queries.WithTx(tx), id, repo, checkedAt, nextCheckAt)
 	if err != nil {
 		return false, err
 	}
 	return changed, tx.Commit().Error
 }
 
-func saveCheckedMetadata(ctx context.Context, queries *queries, id string, repo github.Repository, checkedAt, nextCheckAt time.Time) (bool, error) {
+func (r *Repository) saveCheckedMetadata(ctx context.Context, queries *queries, id string, repo github.Repository, checkedAt, nextCheckAt time.Time) (bool, error) {
 	count, err := queries.SaveGitHubMetadata(ctx, githubMetadataParams(id, repo))
 	if err != nil {
 		return false, err
 	}
-	err = projecttasksdb.NewRepository(queries.db).CompleteExternal(ctx, id, projecttasksapp.Metadata, checkedAt, nextCheckAt)
+	err = r.tasks(queries.db).CompleteExternal(ctx, id, taskcontracts.Metadata, checkedAt, nextCheckAt)
 	return count > 0, err
 }
 

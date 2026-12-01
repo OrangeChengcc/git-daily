@@ -4,8 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
-	projecttasksdb "gitdaily/api/internal/scheduling/projecttasks/adapters/postgres"
-	projecttasksapp "gitdaily/api/internal/scheduling/projecttasks/application"
+	taskcontracts "gitdaily/api/internal/scheduling/projecttasks/contracts"
 
 	"gitdaily/api/internal/contexts/search/application/indexing"
 	"gitdaily/api/internal/contexts/search/application/searchprojects"
@@ -18,10 +17,13 @@ import (
 type Repository struct {
 	database *gorm.DB
 	queries  *queries
+	tasks    TaskStoreFactory
 }
 
-func NewRepository(database *gorm.DB) *Repository {
-	return &Repository{database: database, queries: newQueries(database)}
+type TaskStoreFactory func(*gorm.DB) taskcontracts.Store
+
+func NewRepository(database *gorm.DB, tasks TaskStoreFactory) *Repository {
+	return &Repository{database: database, queries: newQueries(database), tasks: tasks}
 }
 
 func textValue(s string) pgtype.Text { return pgtype.Text{String: s, Valid: true} }
@@ -78,11 +80,11 @@ func (r *Repository) Enqueue(ctx context.Context, j indexing.IndexJob) error {
  requested_seq=project_tasks.requested_seq+1,updated_at=now()
  WHERE project_tasks.status NOT IN ('pending','processing','failed')`, j.ProjectID).Error
 }
-func (r *Repository) Release(ctx context.Context, claims []projecttasksapp.Claim) error {
-	return projecttasksdb.NewRepository(r.database).Release(ctx, claims)
+func (r *Repository) Release(ctx context.Context, claims []taskcontracts.Claim) error {
+	return r.tasks(r.database).Release(ctx, claims)
 }
 func (r *Repository) Claim(ctx context.Context, model, pipeline string, size int32) ([]indexing.IndexJob, error) {
-	claims, err := projecttasksdb.NewRepository(r.database).Claim(ctx, projecttasksapp.Search, time.Now(), size, false)
+	claims, err := r.tasks(r.database).Claim(ctx, taskcontracts.Search, time.Now(), size, false)
 	if err != nil {
 		return nil, err
 	}
@@ -93,7 +95,7 @@ func (r *Repository) Claim(ctx context.Context, model, pipeline string, size int
 	}
 	sources, err := r.queries.ListSearchSourcesByIDs(ctx, ids)
 	if err != nil {
-		return nil, projecttasksapp.ReleaseAfterError(ctx, r, claims, err)
+		return nil, taskcontracts.ReleaseAfterError(ctx, r, claims, err)
 	}
 	bySource := make(map[string]getSearchSourceRow, len(sources))
 	for _, src := range sources {
@@ -101,7 +103,7 @@ func (r *Repository) Claim(ctx context.Context, model, pipeline string, size int
 	}
 	documents, err := r.queries.ListProjectSearchDocumentChecks(ctx, ids)
 	if err != nil {
-		return nil, projecttasksapp.ReleaseAfterError(ctx, r, claims, err)
+		return nil, taskcontracts.ReleaseAfterError(ctx, r, claims, err)
 	}
 	byDocument := make(map[string]getProjectSearchDocumentRow, len(documents))
 	for _, doc := range documents {
@@ -110,8 +112,8 @@ func (r *Repository) Claim(ctx context.Context, model, pipeline string, size int
 	for _, c := range claims {
 		src, exists := bySource[c.ProjectID]
 		if !exists {
-			if err := projecttasksdb.NewRepository(r.database).Complete(ctx, c, projecttasksapp.Completion{Status: "skipped", Result: "excluded"}); err != nil {
-				return nil, projecttasksapp.ReleaseAfterError(ctx, r, claims, err)
+			if err := r.tasks(r.database).Complete(ctx, c, taskcontracts.Completion{Status: "skipped", Result: "excluded"}); err != nil {
+				return nil, taskcontracts.ReleaseAfterError(ctx, r, claims, err)
 			}
 			continue
 		}
@@ -120,8 +122,8 @@ func (r *Repository) Claim(ctx context.Context, model, pipeline string, size int
 		// a vector that already matches the canonical document.
 		doc, hasDoc := byDocument[c.ProjectID]
 		if hasDoc && doc.ContentHash == hash && doc.EmbeddingModel.String == model && doc.PipelineVersion == pipeline && doc.HasEmbedding {
-			if err := projecttasksdb.NewRepository(r.database).Complete(ctx, c, projecttasksapp.Completion{Result: "unchanged"}); err != nil {
-				return nil, projecttasksapp.ReleaseAfterError(ctx, r, claims, err)
+			if err := r.tasks(r.database).Complete(ctx, c, taskcontracts.Completion{Result: "unchanged"}); err != nil {
+				return nil, taskcontracts.ReleaseAfterError(ctx, r, claims, err)
 			}
 			continue
 		}
@@ -130,7 +132,7 @@ func (r *Repository) Claim(ctx context.Context, model, pipeline string, size int
 	return jobs, nil
 }
 func (r *Repository) Fail(ctx context.Context, j indexing.IndexJob, delay time.Duration, reason string) error {
-	return projecttasksdb.NewRepository(r.database).Fail(ctx, j.Claim, time.Now().Add(delay), reason)
+	return r.tasks(r.database).Fail(ctx, j.Claim, time.Now().Add(delay), reason)
 }
 
 func (r *Repository) Publish(ctx context.Context, job indexing.IndexJob, vector []float32) error {
@@ -150,7 +152,7 @@ func (r *Repository) Publish(ctx context.Context, job indexing.IndexJob, vector 
 	if !public {
 		return nil
 	}
-	tasks := projecttasksdb.NewRepository(tx)
+	tasks := r.tasks(tx)
 	owned, err := tasks.Lock(ctx, job.Claim)
 	if err != nil || !owned {
 		return err
@@ -167,11 +169,11 @@ func (r *Repository) Publish(ctx context.Context, job indexing.IndexJob, vector 
 		}
 	}
 	if err != nil || hash != job.ContentHash {
-		if err := tasks.Request(ctx, job.ProjectID, projecttasksapp.Search); err != nil {
+		if err := tasks.Request(ctx, job.ProjectID, taskcontracts.Search); err != nil {
 			return err
 		}
 	}
-	if err := tasks.Complete(ctx, job.Claim, projecttasksapp.Completion{Result: "ready"}); err != nil {
+	if err := tasks.Complete(ctx, job.Claim, taskcontracts.Completion{Result: "ready"}); err != nil {
 		return err
 	}
 	return tx.Commit().Error

@@ -12,6 +12,7 @@ import (
 	"gitdaily/api/internal/contexts/catalog/application/importproject"
 	"gitdaily/api/internal/contexts/catalog/application/listprojects"
 	"gitdaily/api/internal/contexts/catalog/application/syncproject"
+	projecttasksdb "gitdaily/api/internal/scheduling/projecttasks/adapters/postgres"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -174,7 +175,7 @@ func TestPostgresRedisIntegration(t *testing.T) {
 	if err := cache.Invalidate(ctx); err != nil {
 		t.Fatal(err)
 	}
-	store := NewRepository(testutil.GORM(t, pool))
+	store := NewRepository(testutil.GORM(t, pool), projecttasksdb.NewStore)
 	calls := 0
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls++
@@ -483,7 +484,7 @@ func TestSavePreservesStoredVisibilityWhenGitHubOmitsIt(t *testing.T) {
 	}
 	subscribers := int64(0)
 	repo := githubapi.Repository{ID: 42, Name: "repo", FullName: "owner/repo", Topics: []string{}, SubscribersCount: &subscribers}
-	if err := NewRepository(db).Save(ctx, "owner/repo", repo); err != nil {
+	if err := NewRepository(db, projecttasksdb.NewStore).Save(ctx, "owner/repo", repo); err != nil {
 		t.Fatalf("unknown visibility must not fail the metadata update: %v", err)
 	}
 	var visibility string

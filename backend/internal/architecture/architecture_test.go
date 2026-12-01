@@ -84,8 +84,7 @@ func allowsImport(pkg, module, layer, imports string) bool {
 		return under(dep, "shared")
 	case "application":
 		return depLayer == "contracts" ||
-			(depModule == module && (depLayer == "application" || depLayer == "domain")) ||
-			dep == taskModule+"/application"
+			(depModule == module && (depLayer == "application" || depLayer == "domain"))
 	}
 	if strings.HasPrefix(layer, "adapters/") {
 		if depLayer == "contracts" ||
@@ -98,7 +97,7 @@ func allowsImport(pkg, module, layer, imports string) bool {
 		case "adapters/inbound/jobs":
 			return under(dep, "platform")
 		case "adapters/outbound/postgres", "adapters/postgres":
-			return under(dep, "platform/postgres") || dep == taskModule+"/adapters/postgres" || dep == taskModule+"/application"
+			return under(dep, "platform/postgres")
 		case "adapters/outbound/redis", "adapters/outbound/upstream":
 			return under(dep, "platform")
 		case "adapters/river":

@@ -4,8 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	projecttasksdb "gitdaily/api/internal/scheduling/projecttasks/adapters/postgres"
-	projecttasksapp "gitdaily/api/internal/scheduling/projecttasks/application"
+	taskcontracts "gitdaily/api/internal/scheduling/projecttasks/contracts"
 
 	"gitdaily/api/internal/contexts/readme/application/getreadme"
 	"gitdaily/api/internal/contexts/readme/application/renderreadmes"
@@ -21,15 +20,18 @@ type Repository struct {
 	database *gorm.DB
 	queries  *queries
 	renderer Renderer
+	tasks    TaskStoreFactory
 }
+
+type TaskStoreFactory func(*gorm.DB) taskcontracts.Store
 
 type Renderer interface {
 	Render(content, sourceURL string) (string, error)
 	Version() string
 }
 
-func NewRepository(database *gorm.DB, renderer Renderer) *Repository {
-	return &Repository{database: database, queries: newQueries(database), renderer: renderer}
+func NewRepository(database *gorm.DB, renderer Renderer, tasks TaskStoreFactory) *Repository {
+	return &Repository{database: database, queries: newQueries(database), renderer: renderer, tasks: tasks}
 }
 
 func (r *Repository) snapshot(ctx context.Context, projectID string) (projectReadmeRow, error) {
@@ -84,7 +86,7 @@ func (r *Repository) SaveChecked(ctx context.Context, projectID, sourceURL, comm
 func (r *Repository) SaveClaimed(ctx context.Context, c syncreadmes.SyncCandidate, sourceURL, commitSHA, hash, content string, checkedAt, nextCheckAt time.Time) error {
 	return r.saveChecked(ctx, c.ID, sourceURL, commitSHA, hash, content, checkedAt, nextCheckAt, &c.Claim)
 }
-func (r *Repository) saveChecked(ctx context.Context, projectID, sourceURL, commitSHA, hash, content string, checkedAt, nextCheckAt time.Time, claim *projecttasksapp.Claim) error {
+func (r *Repository) saveChecked(ctx context.Context, projectID, sourceURL, commitSHA, hash, content string, checkedAt, nextCheckAt time.Time, claim *taskcontracts.Claim) error {
 	tx := r.database.WithContext(ctx).Begin()
 	err := tx.Error
 	if err != nil {
@@ -98,7 +100,7 @@ func (r *Repository) saveChecked(ctx context.Context, projectID, sourceURL, comm
 	if !public {
 		return nil
 	}
-	tasks := projecttasksdb.NewRepository(tx)
+	tasks := r.tasks(tx)
 	if claim != nil {
 		owned, err := tasks.Lock(ctx, *claim)
 		if err != nil || !owned {
@@ -120,10 +122,10 @@ func (r *Repository) saveChecked(ctx context.Context, projectID, sourceURL, comm
 		}
 	}
 	if claim != nil {
-		if err := tasks.Complete(ctx, *claim, projecttasksapp.Completion{CheckedAt: checkedAt, Result: "ready", NextRunAt: &nextCheckAt}); err != nil {
+		if err := tasks.Complete(ctx, *claim, taskcontracts.Completion{CheckedAt: checkedAt, Result: "ready", NextRunAt: &nextCheckAt}); err != nil {
 			return err
 		}
-	} else if err := tasks.CompleteExternal(ctx, projectID, projecttasksapp.Readme, checkedAt, nextCheckAt); err != nil {
+	} else if err := tasks.CompleteExternal(ctx, projectID, taskcontracts.Readme, checkedAt, nextCheckAt); err != nil {
 		return err
 	}
 	return tx.Commit().Error
@@ -221,17 +223,17 @@ func (r *Repository) RenderCandidates(ctx context.Context) ([]renderreadmes.Rend
 	return items, err
 }
 
-func (r *Repository) Release(ctx context.Context, claims []projecttasksapp.Claim) error {
-	return projecttasksdb.NewRepository(r.database).Release(ctx, claims)
+func (r *Repository) Release(ctx context.Context, claims []taskcontracts.Claim) error {
+	return r.tasks(r.database).Release(ctx, claims)
 }
 func (r *Repository) Candidates(ctx context.Context, due time.Time, size int32, initial bool) ([]syncreadmes.SyncCandidate, error) {
-	claims, err := projecttasksdb.NewRepository(r.database).Claim(ctx, projecttasksapp.Readme, due, size, initial)
+	claims, err := r.tasks(r.database).Claim(ctx, taskcontracts.Readme, due, size, initial)
 	if err != nil {
 		return nil, err
 	}
 	var rows []readmeSyncProjectRow
 	if err := r.database.WithContext(ctx).Raw("SELECT id, COALESCE(NULLIF(github_full_name,''),id) AS repository FROM projects WHERE id IN ?", readmeClaimIDs(claims)).Scan(&rows).Error; err != nil {
-		return nil, projecttasksapp.ReleaseAfterError(ctx, r, claims, err)
+		return nil, taskcontracts.ReleaseAfterError(ctx, r, claims, err)
 	}
 	byID := make(map[string]string, len(rows))
 	for _, row := range rows {
@@ -241,14 +243,14 @@ func (r *Repository) Candidates(ctx context.Context, due time.Time, size int32, 
 	for _, c := range claims {
 		path, ok := byID[c.ProjectID]
 		if !ok {
-			return nil, projecttasksapp.ReleaseAfterError(ctx, r, claims, sql.ErrNoRows)
+			return nil, taskcontracts.ReleaseAfterError(ctx, r, claims, sql.ErrNoRows)
 		}
 		out = append(out, syncreadmes.SyncCandidate{Claim: c, ID: c.ProjectID, Repository: path, FailureCount: c.FailureCount})
 	}
 	return out, nil
 }
 
-func readmeClaimIDs(claims []projecttasksapp.Claim) []string {
+func readmeClaimIDs(claims []taskcontracts.Claim) []string {
 	ids := make([]string, len(claims))
 	for i, c := range claims {
 		ids[i] = c.ProjectID
@@ -256,9 +258,9 @@ func readmeClaimIDs(claims []projecttasksapp.Claim) []string {
 	return ids
 }
 func (r *Repository) CompleteClaim(ctx context.Context, c syncreadmes.SyncCandidate, status string, checked, next time.Time) error {
-	return projecttasksdb.NewRepository(r.database).Complete(ctx, c.Claim, projecttasksapp.Completion{CheckedAt: checked, Result: status, NextRunAt: &next})
+	return r.tasks(r.database).Complete(ctx, c.Claim, taskcontracts.Completion{CheckedAt: checked, Result: status, NextRunAt: &next})
 }
 
 func (r *Repository) FailClaim(ctx context.Context, c syncreadmes.SyncCandidate, next time.Time, reason string) error {
-	return projecttasksdb.NewRepository(r.database).Fail(ctx, c.Claim, next, reason)
+	return r.tasks(r.database).Fail(ctx, c.Claim, next, reason)
 }

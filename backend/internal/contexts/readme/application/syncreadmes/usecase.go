@@ -9,7 +9,7 @@ import (
 	"log/slog"
 	"time"
 
-	projecttasksapp "gitdaily/api/internal/scheduling/projecttasks/application"
+	taskcontracts "gitdaily/api/internal/scheduling/projecttasks/contracts"
 	"gitdaily/api/internal/shared/github"
 )
 
@@ -17,7 +17,7 @@ type Store interface {
 	TryLock(context.Context, int32) (func(), bool, error)
 	Candidates(context.Context, time.Time, int32, bool) ([]SyncCandidate, error)
 	CompleteClaim(context.Context, SyncCandidate, string, time.Time, time.Time) error
-	Release(context.Context, []projecttasksapp.Claim) error
+	Release(context.Context, []taskcontracts.Claim) error
 	FailClaim(context.Context, SyncCandidate, time.Time, string) error
 	SaveClaimed(context.Context, SyncCandidate, string, string, string, string, time.Time, time.Time) error
 }
@@ -27,7 +27,7 @@ type GitHubReader interface {
 }
 
 type SyncCandidate struct {
-	Claim        projecttasksapp.Claim
+	Claim        taskcontracts.Claim
 	ID           string
 	Repository   string
 	FailureCount int32
@@ -92,7 +92,7 @@ func (u *UseCase) syncBatch(ctx context.Context, initialOnly bool) (int, error) 
 	if err != nil {
 		return 0, err
 	}
-	claims := make([]projecttasksapp.Claim, len(candidates))
+	claims := make([]taskcontracts.Claim, len(candidates))
 	for i, c := range candidates {
 		claims[i] = c.Claim
 	}
@@ -165,6 +165,6 @@ func (u *UseCase) syncBatch(ctx context.Context, initialOnly bool) (int, error) 
 }
 
 func (u *UseCase) recordFailure(ctx context.Context, candidate SyncCandidate, checkedAt time.Time, reason string) error {
-	delay := projecttasksapp.RetryDelay(projecttasksapp.Readme, candidate.FailureCount+1)
+	delay := taskcontracts.RetryDelay(taskcontracts.Readme, candidate.FailureCount+1)
 	return u.store.FailClaim(ctx, candidate, checkedAt.Add(delay), reason)
 }

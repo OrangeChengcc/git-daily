@@ -36,7 +36,7 @@ func (r *Repository) Import(ctx context.Context, repo github.Repository, resolve
 		}
 	}
 	now := time.Now()
-	changed, err := saveCheckedMetadata(ctx, queries, id, repo, now, now.Add(r.checkInterval))
+	changed, err := r.saveCheckedMetadata(ctx, queries, id, repo, now, now.Add(r.checkInterval))
 	if err != nil {
 		return importproject.Result{}, err
 	}

@@ -4,7 +4,7 @@ import (
 	"context"
 	"errors"
 	"gitdaily/api/internal/adapters/outbound/githubapi"
-	projecttasksapp "gitdaily/api/internal/scheduling/projecttasks/application"
+	taskcontracts "gitdaily/api/internal/scheduling/projecttasks/contracts"
 
 	modulehttp "gitdaily/api/internal/contexts/catalog/adapters/inbound/http"
 
@@ -267,7 +267,7 @@ func TestHandlerDatabaseFailure(t *testing.T) {
 	}
 }
 
-func (s *fakeStore) Release(context.Context, []projecttasksapp.Claim) error { return nil }
+func (s *fakeStore) Release(context.Context, []taskcontracts.Claim) error { return nil }
 
 type revokedStore struct{ fakeStore }
 

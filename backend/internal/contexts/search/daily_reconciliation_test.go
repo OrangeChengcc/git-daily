@@ -4,6 +4,7 @@ import (
 	"context"
 
 	postgres "gitdaily/api/internal/contexts/search/adapters/outbound/postgres"
+	projecttasksdb "gitdaily/api/internal/scheduling/projecttasks/adapters/postgres"
 
 	"gitdaily/api/internal/contexts/search/application/indexprojects"
 	"gitdaily/api/internal/contexts/search/application/refreshindex"
@@ -37,7 +38,7 @@ func TestScanIndexesOnlyNewChangedOrOutdatedDocuments(t *testing.T) {
 		return value
 	}
 	embed := &countingEmbedder{}
-	store := postgres.NewRepository(db)
+	store := postgres.NewRepository(db, projecttasksdb.NewStore)
 	refresh := refreshindex.New(store, embed)
 	index := indexprojects.New(store, embed)
 	exec(`INSERT INTO projects(visibility,id,github_name,github_description,archived) VALUES('public','owner/browser','browser','Browser automation',false),('public','owner/os','os','Operating system',false),('public','owner/archived','archived','Archived browser',true)`)

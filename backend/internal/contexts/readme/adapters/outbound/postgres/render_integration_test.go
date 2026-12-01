@@ -9,6 +9,7 @@ import (
 	"gitdaily/api/internal/contexts/readme/adapters/outbound/renderer"
 	"gitdaily/api/internal/contexts/readme/application/renderreadmes"
 	"gitdaily/api/internal/contexts/readme/application/syncreadmes"
+	projecttasksdb "gitdaily/api/internal/scheduling/projecttasks/adapters/postgres"
 	"gitdaily/api/internal/testutil"
 	"os"
 	"strings"
@@ -88,7 +89,7 @@ func TestReadmeRenderPostgresIntegration(t *testing.T) {
 	if _, err := provider.Up(ctx); err != nil {
 		t.Fatal("repeated migration", err)
 	}
-	store := NewRepository(testutil.GORM(t, pool), renderer.New())
+	store := NewRepository(testutil.GORM(t, pool), renderer.New(), projecttasksdb.NewStore)
 	params := getProjectReadmeDetailParams{ProjectID: "owner/repo", RendererVersion: renderer.RendererVersion}
 	detail := func() getProjectReadmeDetailRow {
 		t.Helper()

@@ -7,7 +7,7 @@ import (
 	"regexp"
 	"strings"
 
-	projecttasksapp "gitdaily/api/internal/scheduling/projecttasks/application"
+	taskcontracts "gitdaily/api/internal/scheduling/projecttasks/contracts"
 )
 
 const Dimensions = 1024
@@ -36,7 +36,7 @@ type DocumentVersion struct {
 }
 
 type IndexJob struct {
-	Claim           projecttasksapp.Claim
+	Claim           taskcontracts.Claim
 	ProjectID       string
 	SearchText      string
 	ContentHash     string

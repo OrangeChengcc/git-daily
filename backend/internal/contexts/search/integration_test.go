@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	projectsdb "gitdaily/api/internal/contexts/catalog/adapters/outbound/postgres"
+	projecttasksdb "gitdaily/api/internal/scheduling/projecttasks/adapters/postgres"
 
 	http "gitdaily/api/internal/contexts/search/adapters/inbound/http"
 
@@ -88,8 +89,8 @@ func TestHybridSearchPostgres(t *testing.T) {
 		t.Fatal(err)
 	}
 	embed := &fakeEmbedder{}
-	store := postgres.NewRepository(testutil.GORM(t, pool))
-	search := searchprojects.New(store, embed, nil, projectsdb.NewRepository(testutil.GORM(t, pool)))
+	store := postgres.NewRepository(testutil.GORM(t, pool), projecttasksdb.NewStore)
+	search := searchprojects.New(store, embed, nil, projectsdb.NewRepository(testutil.GORM(t, pool), projecttasksdb.NewStore))
 	refresh := refreshindex.New(store, embed)
 	index := indexprojects.New(store, embed)
 	must := func(err error) {

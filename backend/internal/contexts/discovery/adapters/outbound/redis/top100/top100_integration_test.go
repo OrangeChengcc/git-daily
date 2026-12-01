@@ -7,6 +7,7 @@ import (
 	"gitdaily/api/internal/contexts/catalog/application/importproject"
 	postgres "gitdaily/api/internal/contexts/discovery/adapters/outbound/postgres/top100"
 	"gitdaily/api/internal/contexts/discovery/application/synctop100"
+	projecttasksdb "gitdaily/api/internal/scheduling/projecttasks/adapters/postgres"
 	"gitdaily/api/internal/testutil"
 	"os"
 	"testing"
@@ -69,7 +70,7 @@ func TestTop100RedisPostgresIntegration(t *testing.T) {
 	exec(`INSERT INTO projects(id,github_id,github_full_name,stars) VALUES ('stable/original',1,'old/path',3),('unlisted/popular',9999,'unlisted/popular',2000000)`)
 	exec(`UPDATE projects SET description='preserved introduction' WHERE id='stable/original'`)
 	db := testutil.GORM(t, pool)
-	catalog := catalogdb.NewRepository(db)
+	catalog := catalogdb.NewRepository(db, projecttasksdb.NewStore)
 	store := postgres.NewRepository(db, catalog)
 	client := &fakeTop100Client{result: top100Fixture()}
 	service := synctop100.New(store, importproject.New(catalog), client, boards, nil)

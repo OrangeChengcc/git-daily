@@ -9,6 +9,7 @@ import (
 	"gitdaily/api/internal/adapters/outbound/githubapi"
 	projectsdb "gitdaily/api/internal/contexts/catalog/adapters/outbound/postgres"
 	"gitdaily/api/internal/contexts/readme/adapters/outbound/renderer"
+	projecttasksdb "gitdaily/api/internal/scheduling/projecttasks/adapters/postgres"
 	"gitdaily/api/internal/shared/github"
 
 	modulehttp "gitdaily/api/internal/contexts/readme/adapters/inbound/http"
@@ -165,7 +166,7 @@ func TestReadmeSyncHTTPIntegration(t *testing.T) {
 		_ = json.NewEncoder(w).Encode(map[string]string{"name": "README.md", "path": "docs/README.md", "sha": "blob", "encoding": "base64", "content": base64.StdEncoding.EncodeToString([]byte(content))})
 	}))
 	defer upstream.Close()
-	store := NewRepository(testutil.GORM(t, pool), renderer.New())
+	store := NewRepository(testutil.GORM(t, pool), renderer.New(), projecttasksdb.NewStore)
 	service := syncreadmes.New(store, githubapi.NewClient(upstream.URL, ""))
 	service.Configure(2, 7*24*time.Hour)
 	now := time.Now().UTC().Add(time.Second)
@@ -294,7 +295,7 @@ func TestReadmeSyncHTTPIntegration(t *testing.T) {
 		t.Fatal("successful retry must clear failure count", got)
 	}
 	// Public detail endpoint exposes absence separately from pending/error.
-	handler := modulehttp.NewHandler(getreadme.New(store, projectsdb.NewRepository(testutil.GORM(t, pool))))
+	handler := modulehttp.NewHandler(getreadme.New(store, projectsdb.NewRepository(testutil.GORM(t, pool), projecttasksdb.NewStore)))
 	router := gin.New()
 	router.GET("/projects/:owner/:repo", handler.Detail)
 	rec := httptest.NewRecorder()
@@ -314,7 +315,7 @@ func TestReadmeSyncLockAndInitializationIntegration(t *testing.T) {
 	if _, err := pool.Exec(ctx, `INSERT INTO projects(visibility,id) VALUES('public','owner/one'),('public','owner/two')`); err != nil {
 		t.Fatal(err)
 	}
-	store := NewRepository(testutil.GORM(t, pool), renderer.New())
+	store := NewRepository(testutil.GORM(t, pool), renderer.New(), projecttasksdb.NewStore)
 	reader := &readmeReader{readme: githubapi.README{Content: "# Initial", CommitSHA: strings.Repeat("a", 40), Path: "README.md"}}
 	service := syncreadmes.New(store, reader)
 	initializer := initializereadmes.New(service)

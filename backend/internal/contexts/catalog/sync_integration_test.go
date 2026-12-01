@@ -8,6 +8,7 @@ import (
 	"gitdaily/api/internal/adapters/outbound/githubapi"
 	postgres "gitdaily/api/internal/contexts/catalog/adapters/outbound/postgres"
 	"gitdaily/api/internal/contexts/catalog/application/syncproject"
+	projecttasksdb "gitdaily/api/internal/scheduling/projecttasks/adapters/postgres"
 	"gitdaily/api/internal/shared/github"
 	"gitdaily/api/internal/testutil"
 	"net/http"
@@ -177,7 +178,7 @@ func TestProjectDailyHTTPIntegration(t *testing.T) {
 		})
 	}))
 	defer upstream.Close()
-	store := postgres.NewRepository(testutil.GORM(t, pool))
+	store := postgres.NewRepository(testutil.GORM(t, pool), projecttasksdb.NewStore)
 	cache := &fakeCache{}
 	service := syncproject.New(store, githubapi.NewClient(upstream.URL, ""), cache)
 	service.Configure(24 * time.Hour)

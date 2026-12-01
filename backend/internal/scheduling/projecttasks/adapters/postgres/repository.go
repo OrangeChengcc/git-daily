@@ -3,7 +3,7 @@ package postgres
 import (
 	"context"
 	"fmt"
-	application "gitdaily/api/internal/scheduling/projecttasks/application"
+	taskcontracts "gitdaily/api/internal/scheduling/projecttasks/contracts"
 	"strings"
 	"time"
 
@@ -14,19 +14,22 @@ type Repository struct{ db *gorm.DB }
 
 func NewRepository(db *gorm.DB) *Repository { return &Repository{db: db} }
 
-func (r *Repository) Claim(ctx context.Context, kind application.Kind, at time.Time, limit int32, initialOnly bool) ([]application.Claim, error) {
+// NewStore binds the task port to one database handle for dependency injection.
+func NewStore(db *gorm.DB) taskcontracts.Store { return NewRepository(db) }
+
+func (r *Repository) Claim(ctx context.Context, kind taskcontracts.Kind, at time.Time, limit int32, initialOnly bool) ([]taskcontracts.Claim, error) {
 	return r.claim(ctx, kind, at, limit, initialOnly, "")
 }
 
-func (r *Repository) ClaimProject(ctx context.Context, kind application.Kind, at time.Time, projectID string) ([]application.Claim, error) {
+func (r *Repository) ClaimProject(ctx context.Context, kind taskcontracts.Kind, at time.Time, projectID string) ([]taskcontracts.Claim, error) {
 	if projectID == "" {
 		return nil, fmt.Errorf("project ID required")
 	}
 	return r.claim(ctx, kind, at, 1, false, projectID)
 }
 
-func (r *Repository) claim(ctx context.Context, kind application.Kind, at time.Time, limit int32, initialOnly bool, projectID string) ([]application.Claim, error) {
-	if !application.ValidKind(kind) || limit < 1 {
+func (r *Repository) claim(ctx context.Context, kind taskcontracts.Kind, at time.Time, limit int32, initialOnly bool, projectID string) ([]taskcontracts.Claim, error) {
+	if !taskcontracts.ValidKind(kind) || limit < 1 {
 		return nil, fmt.Errorf("invalid project task claim")
 	}
 	// Leases outlive the longest batch deadline (README: 30 minutes). A graceful
@@ -51,15 +54,15 @@ func (r *Repository) claim(ctx context.Context, kind application.Kind, at time.T
 	if err := r.db.WithContext(ctx).Raw(q, kind, at, projectID, projectID, initialOnly, limit, kind).Scan(&rows).Error; err != nil {
 		return nil, err
 	}
-	out := make([]application.Claim, len(rows))
+	out := make([]taskcontracts.Claim, len(rows))
 	for i, v := range rows {
-		out[i] = application.Claim{ProjectID: v.ProjectID, Kind: application.Kind(v.TaskType), Token: v.ClaimToken, RequestedSeq: v.ClaimedSeq, FailureCount: v.FailureCount}
+		out[i] = taskcontracts.Claim{ProjectID: v.ProjectID, Kind: taskcontracts.Kind(v.TaskType), Token: v.ClaimToken, RequestedSeq: v.ClaimedSeq, FailureCount: v.FailureCount}
 	}
 	return out, nil
 }
 
 // Lock must run in the same transaction as publishing the business result.
-func (r *Repository) Lock(ctx context.Context, c application.Claim) (bool, error) {
+func (r *Repository) Lock(ctx context.Context, c taskcontracts.Claim) (bool, error) {
 	var row claimRow
 	result := r.db.WithContext(ctx).Raw(`SELECT project_id FROM project_tasks
  WHERE project_id=? AND task_type=? AND status='processing' AND claim_token=?
@@ -67,7 +70,7 @@ func (r *Repository) Lock(ctx context.Context, c application.Claim) (bool, error
 	return result.RowsAffected > 0, result.Error
 }
 
-func (r *Repository) Complete(ctx context.Context, c application.Claim, out application.Completion) error {
+func (r *Repository) Complete(ctx context.Context, c taskcontracts.Claim, out taskcontracts.Completion) error {
 	if out.CheckedAt.IsZero() {
 		out.CheckedAt = time.Now()
 	}
@@ -86,14 +89,14 @@ func (r *Repository) Complete(ctx context.Context, c application.Claim, out appl
 
 // CompleteExternal records full metadata obtained by an import/Trending path.
 // Callers already hold the Catalog metadata lock. Invalidate any prior lease.
-func (r *Repository) CompleteExternal(ctx context.Context, id string, kind application.Kind, checked time.Time, next time.Time) error {
+func (r *Repository) CompleteExternal(ctx context.Context, id string, kind taskcontracts.Kind, checked time.Time, next time.Time) error {
 	return r.db.WithContext(ctx).Exec(`UPDATE project_tasks SET status='ready',next_run_at=?,
  last_attempted_at=?,last_succeeded_at=?,failure_count=0,last_error=NULL,
  last_result='ready',lease_until=NULL,claim_token=claim_token+1,updated_at=now()
  WHERE project_id=? AND task_type=?`, next, checked, checked, id, kind).Error
 }
 
-func (r *Repository) Fail(ctx context.Context, c application.Claim, next time.Time, reason string) error {
+func (r *Repository) Fail(ctx context.Context, c taskcontracts.Claim, next time.Time, reason string) error {
 	message := []rune(reason)
 	if len(message) > 1000 {
 		message = message[:1000]
@@ -105,7 +108,7 @@ func (r *Repository) Fail(ctx context.Context, c application.Claim, next time.Ti
  WHERE project_id=? AND task_type=? AND status='processing' AND claim_token=? AND lease_until>now()`, next, next, string(message), c.ProjectID, c.Kind, c.Token).Error
 }
 
-func (r *Repository) Release(ctx context.Context, claims []application.Claim) error {
+func (r *Repository) Release(ctx context.Context, claims []taskcontracts.Claim) error {
 	if len(claims) == 0 {
 		return nil
 	}
@@ -123,8 +126,8 @@ func (r *Repository) Release(ctx context.Context, claims []application.Claim) er
 	return r.db.WithContext(ctx).Exec(query, args...).Error
 }
 
-func (r *Repository) Request(ctx context.Context, id string, kind application.Kind) error {
-	if !application.ValidKind(kind) {
+func (r *Repository) Request(ctx context.Context, id string, kind taskcontracts.Kind) error {
+	if !taskcontracts.ValidKind(kind) {
 		return fmt.Errorf("unknown project task type %q", kind)
 	}
 	return r.db.WithContext(ctx).Exec(`SELECT request_project_task(?, ?, now())`, id, kind).Error
@@ -132,8 +135,8 @@ func (r *Repository) Request(ctx context.Context, id string, kind application.Ki
 
 // RequestRefresh bypasses the nonempty-description guard for the periodic
 // input-hash reconciler. It never overwrites the description itself.
-func (r *Repository) RequestRefresh(ctx context.Context, id string, kind application.Kind) error {
-	if !application.ValidKind(kind) {
+func (r *Repository) RequestRefresh(ctx context.Context, id string, kind taskcontracts.Kind) error {
+	if !taskcontracts.ValidKind(kind) {
 		return fmt.Errorf("unknown project task type %q", kind)
 	}
 	return r.db.WithContext(ctx).Exec(`UPDATE project_tasks SET
@@ -142,7 +145,7 @@ func (r *Repository) RequestRefresh(ctx context.Context, id string, kind applica
  WHERE project_id=? AND task_type=?`, id, kind).Error
 }
 
-func (r *Repository) List(ctx context.Context, id string) ([]application.Task, error) {
+func (r *Repository) List(ctx context.Context, id string) ([]taskcontracts.Task, error) {
 	var rows []taskRow
 	q := r.db.WithContext(ctx).Table("project_tasks").Order("project_id, task_type")
 	if id != "" {
@@ -151,10 +154,10 @@ func (r *Repository) List(ctx context.Context, id string) ([]application.Task, e
 	if err := q.Find(&rows).Error; err != nil {
 		return nil, err
 	}
-	out := make([]application.Task, len(rows))
+	out := make([]taskcontracts.Task, len(rows))
 	for i, v := range rows {
-		out[i] = application.Task{ProjectID: v.ProjectID,
-			Kind:            application.Kind(v.TaskType),
+		out[i] = taskcontracts.Task{ProjectID: v.ProjectID,
+			Kind:            taskcontracts.Kind(v.TaskType),
 			Status:          v.Status,
 			NextRunAt:       v.NextRunAt,
 			LastAttemptedAt: v.LastAttemptedAt,
@@ -169,7 +172,7 @@ func (r *Repository) List(ctx context.Context, id string) ([]application.Task, e
 	return out, nil
 }
 
-func (r *Repository) IsCurrent(ctx context.Context, c application.Claim) (bool, error) {
+func (r *Repository) IsCurrent(ctx context.Context, c taskcontracts.Claim) (bool, error) {
 	var current bool
 	err := r.db.WithContext(ctx).Raw("SELECT requested_seq=? FROM project_tasks WHERE project_id=? AND task_type=?", c.RequestedSeq, c.ProjectID, c.Kind).Row().Scan(&current)
 	return current, err

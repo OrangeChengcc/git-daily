@@ -4,7 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	projecttasksapp "gitdaily/api/internal/scheduling/projecttasks/application"
+	taskcontracts "gitdaily/api/internal/scheduling/projecttasks/contracts"
 	"log/slog"
 	"strings"
 	"time"
@@ -19,7 +19,7 @@ func (u *UseCase) Execute(ctx context.Context) (int, error) {
 	if err != nil || len(jobs) == 0 {
 		return 0, err
 	}
-	claims := make([]projecttasksapp.Claim, len(jobs))
+	claims := make([]taskcontracts.Claim, len(jobs))
 	for i, j := range jobs {
 		claims[i] = j.Claim
 	}
@@ -46,7 +46,7 @@ func (u *UseCase) Execute(ctx context.Context) (int, error) {
 	results, generateErr := u.generator.Generate(ctx, eligible)
 	if generateErr != nil {
 		for _, job := range eligible {
-			if err := u.store.MarkDescriptionFailed(ctx, job, projecttasksapp.RetryDelay(projecttasksapp.Description, job.Attempts), generateErr.Error()); err != nil {
+			if err := u.store.MarkDescriptionFailed(ctx, job, taskcontracts.RetryDelay(taskcontracts.Description, job.Attempts), generateErr.Error()); err != nil {
 				return 0, errors.Join(generateErr, err)
 			}
 		}
@@ -60,7 +60,7 @@ func (u *UseCase) Execute(ctx context.Context) (int, error) {
 		if !ok {
 			err := fmt.Errorf("missing description result for %s", job.ProjectID)
 			failures = append(failures, err)
-			if markErr := u.store.MarkDescriptionFailed(ctx, job, projecttasksapp.RetryDelay(projecttasksapp.Description, job.Attempts), err.Error()); markErr != nil {
+			if markErr := u.store.MarkDescriptionFailed(ctx, job, taskcontracts.RetryDelay(taskcontracts.Description, job.Attempts), err.Error()); markErr != nil {
 				failures = append(failures, markErr)
 			}
 			continue
@@ -69,7 +69,7 @@ func (u *UseCase) Execute(ctx context.Context) (int, error) {
 		if description == "" {
 			err := fmt.Errorf("empty description result for %s", job.ProjectID)
 			failures = append(failures, err)
-			if markErr := u.store.MarkDescriptionFailed(ctx, job, projecttasksapp.RetryDelay(projecttasksapp.Description, job.Attempts), err.Error()); markErr != nil {
+			if markErr := u.store.MarkDescriptionFailed(ctx, job, taskcontracts.RetryDelay(taskcontracts.Description, job.Attempts), err.Error()); markErr != nil {
 				failures = append(failures, markErr)
 			}
 			continue
@@ -77,7 +77,7 @@ func (u *UseCase) Execute(ctx context.Context) (int, error) {
 		if !validDescription(description) {
 			err := fmt.Errorf("invalid description result for %s", job.ProjectID)
 			failures = append(failures, err)
-			if markErr := u.store.MarkDescriptionFailed(ctx, job, projecttasksapp.RetryDelay(projecttasksapp.Description, job.Attempts), err.Error()); markErr != nil {
+			if markErr := u.store.MarkDescriptionFailed(ctx, job, taskcontracts.RetryDelay(taskcontracts.Description, job.Attempts), err.Error()); markErr != nil {
 				failures = append(failures, markErr)
 			}
 			continue

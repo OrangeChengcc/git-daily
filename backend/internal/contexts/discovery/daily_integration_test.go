@@ -10,6 +10,7 @@ import (
 	"gitdaily/api/internal/contexts/discovery/application/generatedaily"
 	"gitdaily/api/internal/contexts/discovery/application/listdaily"
 	domain "gitdaily/api/internal/contexts/discovery/domain"
+	projecttasksdb "gitdaily/api/internal/scheduling/projecttasks/adapters/postgres"
 	"gitdaily/api/internal/testutil"
 	"os"
 	"reflect"
@@ -30,7 +31,7 @@ FROM (VALUES (0,1000),(1,10000),(2,20000),(3,30000),(4,50000)) AS tiers(tier,sta
 CROSS JOIN generate_series(1,100) AS n`).Error; err != nil {
 		t.Fatal(err)
 	}
-	store := postgres.NewRepository(db, catalogdb.NewRepository(db))
+	store := postgres.NewRepository(db, catalogdb.NewRepository(db, projecttasksdb.NewStore))
 	service := dailyTestService(store, nil)
 	var workers sync.WaitGroup
 	var created atomic.Int32
@@ -122,7 +123,7 @@ func TestDailyPostgresEligibilityCooldownAndAtomicity(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	store := postgres.NewRepository(db, catalogdb.NewRepository(db))
+	store := postgres.NewRepository(db, catalogdb.NewRepository(db, projecttasksdb.NewStore))
 	for _, invalid := range [][]string{{"pool/eligible", "pool/eligible"}, {"pool/old30"}, {"pool/not-found"}} {
 		if _, err := store.PublishDaily(ctx, "2026-11-06", func([]domain.DailyCandidate) []string { return invalid }); err == nil {
 			t.Fatal("invalid selection must roll back", invalid)

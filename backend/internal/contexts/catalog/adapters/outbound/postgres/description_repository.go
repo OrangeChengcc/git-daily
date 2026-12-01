@@ -5,8 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
-	projecttasksdb "gitdaily/api/internal/scheduling/projecttasks/adapters/postgres"
-	projecttasksapp "gitdaily/api/internal/scheduling/projecttasks/application"
+	taskcontracts "gitdaily/api/internal/scheduling/projecttasks/contracts"
 
 	"gitdaily/api/internal/contexts/catalog/application/generatedescriptions"
 	"strings"
@@ -38,7 +37,7 @@ func (r *Repository) ReconcileDescriptionInputs(ctx context.Context) error {
  WHERE p.visibility='public' ORDER BY p.id`).Scan(&rows).Error; err != nil {
 		return err
 	}
-	tasks := projecttasksdb.NewRepository(r.database)
+	tasks := r.tasks(r.database)
 	for _, row := range rows {
 		hash := DescriptionInputHash(row.Name, row.GitHubDescription, row.Topics)
 		if row.InputHash == "" {
@@ -48,7 +47,7 @@ func (r *Repository) ReconcileDescriptionInputs(ctx context.Context) error {
 				return err
 			}
 			if strings.TrimSpace(row.Description) == "" && row.SyncedAt.Valid && row.InputHash == "" {
-				if err := tasks.Request(ctx, row.ProjectID, projecttasksapp.Description); err != nil {
+				if err := tasks.Request(ctx, row.ProjectID, taskcontracts.Description); err != nil {
 					return err
 				}
 			}
@@ -60,7 +59,7 @@ func (r *Repository) ReconcileDescriptionInputs(ctx context.Context) error {
 		if err := r.database.WithContext(ctx).Exec(`UPDATE project_tasks SET input_hash=?,updated_at=now() WHERE project_id=? AND task_type='description'`, hash, row.ProjectID).Error; err != nil {
 			return err
 		}
-		if err := tasks.RequestRefresh(ctx, row.ProjectID, projecttasksapp.Description); err != nil {
+		if err := tasks.RequestRefresh(ctx, row.ProjectID, taskcontracts.Description); err != nil {
 			return err
 		}
 	}
@@ -68,14 +67,14 @@ func (r *Repository) ReconcileDescriptionInputs(ctx context.Context) error {
 }
 
 func (r *Repository) ClaimJobs(ctx context.Context, size int32) ([]generatedescriptions.Job, error) {
-	claims, err := projecttasksdb.NewRepository(r.database).Claim(ctx, projecttasksapp.Description, time.Now(), size, false)
+	claims, err := r.tasks(r.database).Claim(ctx, taskcontracts.Description, time.Now(), size, false)
 	if err != nil {
 		return nil, err
 	}
 	var rows []descriptionJobRow
 	if err := r.database.WithContext(ctx).Raw(`SELECT id AS project_id,COALESCE(github_name,'') AS name,
  COALESCE(github_description,'') AS github_description,COALESCE(topics,'{}') AS topics FROM projects WHERE visibility='public' AND id IN ?`, descriptionClaimIDs(claims)).Scan(&rows).Error; err != nil {
-		return nil, projecttasksapp.ReleaseAfterError(ctx, r, claims, err)
+		return nil, taskcontracts.ReleaseAfterError(ctx, r, claims, err)
 	}
 	byID := make(map[string]descriptionJobRow, len(rows))
 	for _, row := range rows {
@@ -85,14 +84,14 @@ func (r *Repository) ClaimJobs(ctx context.Context, size int32) ([]generatedescr
 	for _, c := range claims {
 		row, ok := byID[c.ProjectID]
 		if !ok {
-			return nil, projecttasksapp.ReleaseAfterError(ctx, r, claims, fmt.Errorf("project %s not found", c.ProjectID))
+			return nil, taskcontracts.ReleaseAfterError(ctx, r, claims, fmt.Errorf("project %s not found", c.ProjectID))
 		}
 		out = append(out, generatedescriptions.Job{Claim: c, ProjectID: c.ProjectID, Name: row.Name, GitHubDescription: row.GitHubDescription, Topics: append([]string{}, row.Topics...), Attempts: c.FailureCount + 1, InputHash: DescriptionInputHash(row.Name, row.GitHubDescription, row.Topics)})
 	}
 	return out, nil
 }
 
-func descriptionClaimIDs(claims []projecttasksapp.Claim) []string {
+func descriptionClaimIDs(claims []taskcontracts.Claim) []string {
 	ids := make([]string, len(claims))
 	for i, c := range claims {
 		ids[i] = c.ProjectID
@@ -112,7 +111,7 @@ func (r *Repository) MarkDescriptionReady(ctx context.Context, job generatedescr
 	if err := tx.Raw("SELECT id FROM projects WHERE id=? FOR UPDATE", job.ProjectID).Row().Scan(&id); err != nil {
 		return false, err
 	}
-	tasks := projecttasksdb.NewRepository(tx)
+	tasks := r.tasks(tx)
 	owned, err := tasks.Lock(ctx, job.Claim)
 	if err != nil || !owned {
 		return false, err
@@ -122,7 +121,7 @@ func (r *Repository) MarkDescriptionReady(ctx context.Context, job generatedescr
 		return false, err
 	}
 	if !current {
-		if err := tasks.Complete(ctx, job.Claim, projecttasksapp.Completion{Result: "superseded"}); err != nil {
+		if err := tasks.Complete(ctx, job.Claim, taskcontracts.Completion{Result: "superseded"}); err != nil {
 			return false, err
 		}
 		return false, tx.Commit().Error
@@ -141,16 +140,16 @@ func (r *Repository) MarkDescriptionReady(ctx context.Context, job generatedescr
 		if err := tx.Exec(`UPDATE project_tasks SET input_hash=?,updated_at=now() WHERE project_id=? AND task_type='description'`, currentHash, job.ProjectID).Error; err != nil {
 			return false, err
 		}
-		if err := projecttasksdb.NewRepository(tx).RequestRefresh(ctx, job.ProjectID, projecttasksapp.Description); err != nil {
+		if err := r.tasks(tx).RequestRefresh(ctx, job.ProjectID, taskcontracts.Description); err != nil {
 			return false, err
 		}
-		if err := tasks.Complete(ctx, job.Claim, projecttasksapp.Completion{Result: "superseded"}); err != nil {
+		if err := tasks.Complete(ctx, job.Claim, taskcontracts.Completion{Result: "superseded"}); err != nil {
 			return false, err
 		}
 		return false, tx.Commit().Error
 	}
 	hash := job.InputHash
-	if err := tasks.Complete(ctx, job.Claim, projecttasksapp.Completion{Result: "ready", InputHash: &hash}); err != nil {
+	if err := tasks.Complete(ctx, job.Claim, taskcontracts.Completion{Result: "ready", InputHash: &hash}); err != nil {
 		return false, err
 	}
 	result := tx.Table("projects").Where("id=? AND btrim(description)=''", job.ProjectID).Update("description", value)
@@ -160,10 +159,10 @@ func (r *Repository) MarkDescriptionReady(ctx context.Context, job generatedescr
 	return result.RowsAffected > 0, tx.Commit().Error
 }
 func (r *Repository) MarkDescriptionFailed(ctx context.Context, job generatedescriptions.Job, delay time.Duration, reason string) error {
-	return projecttasksdb.NewRepository(r.database).Fail(ctx, job.Claim, time.Now().Add(delay), reason)
+	return r.tasks(r.database).Fail(ctx, job.Claim, time.Now().Add(delay), reason)
 }
 func (r *Repository) MarkDescriptionSkipped(ctx context.Context, job generatedescriptions.Job, reason string) error {
-	return projecttasksdb.NewRepository(r.database).Complete(ctx, job.Claim, projecttasksapp.Completion{Status: "skipped", Result: reason})
+	return r.tasks(r.database).Complete(ctx, job.Claim, taskcontracts.Completion{Status: "skipped", Result: reason})
 }
 
 var _ generatedescriptions.Store = (*Repository)(nil)

@@ -4,7 +4,7 @@ import (
 	"context"
 	"fmt"
 	postgres "gitdaily/api/internal/scheduling/projecttasks/adapters/postgres"
-	application "gitdaily/api/internal/scheduling/projecttasks/application"
+	taskcontracts "gitdaily/api/internal/scheduling/projecttasks/contracts"
 	"gitdaily/api/internal/testutil"
 	"os"
 	"sync"
@@ -146,13 +146,13 @@ func TestClaimsAreFencedAndNewRequestsSurvive(t *testing.T) {
 	r := postgres.NewRepository(testutil.GORM(t, pool))
 	var wg sync.WaitGroup
 	var mu sync.Mutex
-	claims := []application.Claim{}
+	claims := []taskcontracts.Claim{}
 	errs := []error{}
 	for range 2 {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			rows, err := r.Claim(ctx, application.Metadata, time.Now(), 10, false)
+			rows, err := r.Claim(ctx, taskcontracts.Metadata, time.Now(), 10, false)
 			mu.Lock()
 			defer mu.Unlock()
 			claims = append(claims, rows...)
@@ -173,13 +173,13 @@ func TestClaimsAreFencedAndNewRequestsSurvive(t *testing.T) {
 		seen[c.ProjectID] = true
 	}
 	old := claims[0]
-	if err := r.Request(ctx, old.ProjectID, application.Metadata); err != nil {
+	if err := r.Request(ctx, old.ProjectID, taskcontracts.Metadata); err != nil {
 		t.Fatal(err)
 	}
-	if err := r.Complete(ctx, old, application.Completion{Result: "ready"}); err != nil {
+	if err := r.Complete(ctx, old, taskcontracts.Completion{Result: "ready"}); err != nil {
 		t.Fatal(err)
 	}
-	rows, err := r.Claim(ctx, application.Metadata, time.Now(), 1, false)
+	rows, err := r.Claim(ctx, taskcontracts.Metadata, time.Now(), 1, false)
 	if err != nil || len(rows) != 1 {
 		t.Fatal("new request lost", rows, err)
 	}
@@ -187,7 +187,7 @@ func TestClaimsAreFencedAndNewRequestsSurvive(t *testing.T) {
 	if current.ProjectID != old.ProjectID || current.Token <= old.Token {
 		t.Fatal("wrong claim", current)
 	}
-	if err := r.Complete(ctx, old, application.Completion{Result: "stale"}); err != nil {
+	if err := r.Complete(ctx, old, taskcontracts.Completion{Result: "stale"}); err != nil {
 		t.Fatal(err)
 	}
 	var status string
@@ -195,7 +195,7 @@ func TestClaimsAreFencedAndNewRequestsSurvive(t *testing.T) {
 		t.Fatal("old worker completed newer claim", status, err)
 	}
 	exec(fmt.Sprintf(`UPDATE project_tasks SET lease_until=now()-interval '1 second' WHERE project_id='%s' AND task_type='metadata'`, current.ProjectID))
-	rows, err = r.Claim(ctx, application.Metadata, time.Now(), 1, false)
+	rows, err = r.Claim(ctx, taskcontracts.Metadata, time.Now(), 1, false)
 	if err != nil || len(rows) != 1 || rows[0].Token <= current.Token {
 		t.Fatal("lease recovery", rows, err)
 	}
@@ -209,7 +209,7 @@ func TestClaimsAreFencedAndNewRequestsSurvive(t *testing.T) {
 	if err := r.Release(ctx, claims[1:]); err != nil {
 		t.Fatal(err)
 	}
-	if err := r.Request(ctx, rows[0].ProjectID, application.Metadata); err != nil {
+	if err := r.Request(ctx, rows[0].ProjectID, taskcontracts.Metadata); err != nil {
 		t.Fatal(err)
 	}
 	if err := r.Fail(ctx, rows[0], time.Now().Add(time.Hour), "old input failed"); err != nil {
@@ -219,14 +219,14 @@ func TestClaimsAreFencedAndNewRequestsSurvive(t *testing.T) {
 	if err := pool.QueryRow(ctx, `SELECT status='pending' AND next_run_at<=now() FROM project_tasks WHERE project_id=$1 AND task_type='metadata'`, rows[0].ProjectID).Scan(&pending); err != nil || !pending {
 		t.Fatal("new request was held behind an older failure", pending, err)
 	}
-	initial, err := r.Claim(ctx, application.Readme, time.Now(), 20, true)
+	initial, err := r.Claim(ctx, taskcontracts.Readme, time.Now(), 20, true)
 	if err != nil || len(initial) != 20 {
 		t.Fatal(initial, err)
 	}
 	if err := r.Release(ctx, initial); err != nil {
 		t.Fatal(err)
 	}
-	resumed, err := r.Claim(ctx, application.Readme, time.Now(), 20, true)
+	resumed, err := r.Claim(ctx, taskcontracts.Readme, time.Now(), 20, true)
 	if err != nil || len(resumed) != 20 {
 		t.Fatal("released initial work cannot be resumed", len(resumed), err)
 	}

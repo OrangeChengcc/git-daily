@@ -2,7 +2,7 @@ package projects
 
 import (
 	projecttasksdb "gitdaily/api/internal/scheduling/projecttasks/adapters/postgres"
-	projecttasksapp "gitdaily/api/internal/scheduling/projecttasks/application"
+	taskcontracts "gitdaily/api/internal/scheduling/projecttasks/contracts"
 
 	postgres "gitdaily/api/internal/contexts/catalog/adapters/outbound/postgres"
 
@@ -21,7 +21,7 @@ func TestDescriptionPublicationUsesCurrentInputsAndPreservesManualText(t *testin
 	}
 	exec := func(q string) { t.Helper(); must(db.WithContext(ctx).Exec(q).Error) }
 	exec(`INSERT INTO projects(visibility,id,github_name,synced_at) VALUES('public','owner/one','one',now()),('public','owner/waiting','waiting',NULL)`)
-	r := postgres.NewRepository(db)
+	r := postgres.NewRepository(db, projecttasksdb.NewStore)
 	claim := func() generatedescriptions.Job {
 		t.Helper()
 		jobs, err := r.ClaimJobs(ctx, 20)
@@ -48,7 +48,7 @@ func TestDescriptionPublicationUsesCurrentInputsAndPreservesManualText(t *testin
 	if written {
 		t.Fatal("overwrote a manual description")
 	}
-	must(projecttasksdb.NewRepository(db).Request(ctx, "owner/one", projecttasksapp.Description))
+	must(projecttasksdb.NewRepository(db).Request(ctx, "owner/one", taskcontracts.Description))
 	jobs, err := r.ClaimJobs(ctx, 20)
 	must(err)
 	if len(jobs) != 0 {
@@ -69,10 +69,10 @@ func TestDescriptionPublicationUsesCurrentInputsAndPreservesManualText(t *testin
 	tasks, err := projecttasksdb.NewRepository(db).List(ctx, "owner/one")
 	must(err)
 	for _, task := range tasks {
-		if task.Kind == projecttasksapp.Description && (task.Status != "ready" || task.NextRunAt != nil || task.LeaseUntil != nil) {
+		if task.Kind == taskcontracts.Description && (task.Status != "ready" || task.NextRunAt != nil || task.LeaseUntil != nil) {
 			t.Fatal(task)
 		}
-		if task.Kind == projecttasksapp.Search && (task.Status != "ready" || task.NextRunAt != nil) {
+		if task.Kind == taskcontracts.Search && (task.Status != "ready" || task.NextRunAt != nil) {
 			t.Fatal(task)
 		}
 	}
@@ -88,7 +88,7 @@ func TestDescriptionReconcilesInputHashWeeklyAndFencesChangedInputs(t *testing.T
 	}
 	exec := func(q string) { t.Helper(); must(db.WithContext(ctx).Exec(q).Error) }
 	exec(`INSERT INTO projects(visibility,id,github_name,github_description,topics,synced_at,description) VALUES('public','owner/hash','hash','Original purpose',ARRAY['tool'],now(),'原有简介')`)
-	r := postgres.NewRepository(db)
+	r := postgres.NewRepository(db, projecttasksdb.NewStore)
 	// First scan establishes a baseline and preserves the existing description.
 	must(r.ReconcileDescriptionInputs(ctx))
 	var hash string

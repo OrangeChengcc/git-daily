@@ -3,6 +3,7 @@ package favorites
 import (
 	projectsdb "gitdaily/api/internal/contexts/catalog/adapters/outbound/postgres"
 	favoritesapi "gitdaily/api/internal/contexts/favorites/contracts"
+	projecttasksdb "gitdaily/api/internal/scheduling/projecttasks/adapters/postgres"
 	"gitdaily/api/internal/shared/github"
 
 	postgres "gitdaily/api/internal/contexts/favorites/adapters/outbound/postgres"
@@ -35,7 +36,7 @@ func TestFavoriteProjectsCatalogIntegration(t *testing.T) {
 	if err := repo.AddSynced(ctx, bob, "other/project", time.Now()); err != nil {
 		t.Fatal(err)
 	}
-	service := listfavorites.New(repo, projectsdb.NewRepository(db))
+	service := listfavorites.New(repo, projectsdb.NewRepository(db, projecttasksdb.NewStore))
 	result, err := service.ListProjects(ctx, alice)
 	if err != nil || len(result.Projects) != 2 || result.Projects[0].ID != "saved/newer" || result.Projects[1].ID != "saved/older" || result.Projects[0].Description != "收藏资料" {
 		t.Fatal("favorite project scope, order or catalog hydration failed", result, err)

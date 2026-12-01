@@ -12,6 +12,7 @@ import (
 	projectscache "gitdaily/api/internal/contexts/catalog/adapters/outbound/redis"
 	"gitdaily/api/internal/contexts/catalog/application/importproject"
 	"gitdaily/api/internal/platform/postgres"
+	projecttasksdb "gitdaily/api/internal/scheduling/projecttasks/adapters/postgres"
 	"log/slog"
 	"os"
 	"os/signal"
@@ -84,7 +85,7 @@ func run() error {
 		return err
 	}
 	defer postgres.Close(pool)
-	store := projectsdb.NewRepository(pool)
+	store := projectsdb.NewRepository(pool, projecttasksdb.NewStore)
 	store.ConfigureCheckInterval(cfg.ProjectCheckInterval)
 	importer := importproject.New(store)
 	release, acquired, err := store.TrySyncLock(ctx)

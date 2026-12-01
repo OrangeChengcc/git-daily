@@ -8,7 +8,7 @@ import (
 	"fmt"
 	projecttasksdb "gitdaily/api/internal/scheduling/projecttasks/adapters/postgres"
 	riverjobs "gitdaily/api/internal/scheduling/projecttasks/adapters/river"
-	projecttasksapp "gitdaily/api/internal/scheduling/projecttasks/application"
+	taskcontracts "gitdaily/api/internal/scheduling/projecttasks/contracts"
 	"log/slog"
 	"os"
 	"os/signal"
@@ -40,8 +40,8 @@ func run() error {
 	if command != "list" && command != "request" && command != "run" {
 		return fmt.Errorf("use [--type TYPE] [--project ID] list|request|run")
 	}
-	kind := projecttasksapp.Kind(*kindArg)
-	if (command != "list" || kind != "") && !projecttasksapp.ValidKind(kind) {
+	kind := taskcontracts.Kind(*kindArg)
+	if (command != "list" || kind != "") && !taskcontracts.ValidKind(kind) {
 		return fmt.Errorf("--type must be metadata, readme, description or search")
 	}
 	if command == "request" && *project == "" {
@@ -69,11 +69,11 @@ func run() error {
 	}
 	repo := projecttasksdb.NewRepository(db)
 	if command == "run" {
-		trigger := map[projecttasksapp.Kind]riverjobs.Trigger{
-			projecttasksapp.Metadata:    riverjobs.TriggerMetadata,
-			projecttasksapp.Readme:      riverjobs.TriggerReadmeSync,
-			projecttasksapp.Description: riverjobs.TriggerDescription,
-			projecttasksapp.Search:      riverjobs.TriggerSearch,
+		trigger := map[taskcontracts.Kind]riverjobs.Trigger{
+			taskcontracts.Metadata:    riverjobs.TriggerMetadata,
+			taskcontracts.Readme:      riverjobs.TriggerReadmeSync,
+			taskcontracts.Description: riverjobs.TriggerDescription,
+			taskcontracts.Search:      riverjobs.TriggerSearch,
 		}[kind]
 		if err := riverjobs.EnqueueTrigger(ctx, sqlDB, trigger); err != nil {
 			return err

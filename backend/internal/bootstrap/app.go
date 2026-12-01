@@ -61,6 +61,7 @@ import (
 	statisticscache "gitdaily/api/internal/contexts/statistics/adapters/outbound/redis"
 	"gitdaily/api/internal/contexts/statistics/application/getstatistics"
 	"gitdaily/api/internal/contexts/statistics/application/recordvisit"
+	projecttasksdb "gitdaily/api/internal/scheduling/projecttasks/adapters/postgres"
 	riverjobs "gitdaily/api/internal/scheduling/projecttasks/adapters/river"
 	"log/slog"
 	"time"
@@ -118,7 +119,7 @@ func Run(ctx context.Context, cfg config.Config, mode Mode) error {
 		slog.Warn("Redis unavailable; HTTP quotas and writes will fail closed")
 	}
 	pingCancel()
-	repository := projectsdb.NewRepository(pool)
+	repository := projectsdb.NewRepository(pool, projecttasksdb.NewStore)
 	repository.ConfigureCheckInterval(cfg.ProjectCheckInterval)
 	client := githubapi.NewClient(cfg.GitHubAPIURL, cfg.GitHubToken)
 	projectCache := projectscache.NewCache(redis, cfg.CacheTTL)
@@ -135,7 +136,7 @@ func Run(ctx context.Context, cfg config.Config, mode Mode) error {
 	descriptionService.Configure(cfg.DescriptionBatchSize)
 	top100Repository := top100db.NewRepository(pool, repository)
 	limiter := ratelimit.New(redis)
-	searchRepository := searchdb.NewRepository(pool)
+	searchRepository := searchdb.NewRepository(pool, projecttasksdb.NewStore)
 	searchEmbedder := searchclient.NewClient(cfg.EmbeddingAPIURL, cfg.EmbeddingAPIKey, cfg.EmbeddingModel)
 	searchService := searchprojects.New(searchRepository, searchEmbedder, searchcache.NewCache(redis), repository)
 	searchService.UseEmbeddingBudget(limiter)
@@ -176,7 +177,7 @@ func Run(ctx context.Context, cfg config.Config, mode Mode) error {
 	trendingRepository := trendingdb.NewRepository(pool, repository)
 	trendingQuery := listtrending.New(trendingRepository, trendingCache, cfg.SyncInterval)
 	official := synctrending.New(trendingQuery, trendingRepository, importer, client, webClient, trendingCache, projectCache)
-	readmeRepository := readmedb.NewRepository(pool, renderer.New())
+	readmeRepository := readmedb.NewRepository(pool, renderer.New(), projecttasksdb.NewStore)
 	readmeSync := syncreadmes.New(readmeRepository, client)
 	readmeSync.Configure(cfg.ReadmeBatchSize, cfg.ReadmeCheckInterval)
 	configureGitHubPause(client, service, readmeSync, official, top100)
@@ -293,7 +294,7 @@ func Run(ctx context.Context, cfg config.Config, mode Mode) error {
 		}
 	}
 	workerStars := githubstars.New(workerTokenRepository, oauth, starClient)
-	workerCatalog := projectsdb.NewRepository(workerPool)
+	workerCatalog := projectsdb.NewRepository(workerPool, projecttasksdb.NewStore)
 	workerCatalog.ConfigureCheckInterval(cfg.ProjectCheckInterval)
 	workerMetadata := syncproject.New(workerCatalog, client, projectCache)
 	workerMetadata.Configure(cfg.ProjectCheckInterval)
@@ -301,7 +302,7 @@ func Run(ctx context.Context, cfg config.Config, mode Mode) error {
 	workerDescription := generatedescriptions.New(workerCatalog, descriptionGenerator, projectCache)
 	workerDescription.Configure(cfg.DescriptionBatchSize)
 	workerTop100 := synctop100.New(top100db.NewRepository(workerPool, workerCatalog), workerImporter, client, top100cache.NewRedisStore(redis), projectCache)
-	workerSearchRepository := searchdb.NewRepository(workerPool)
+	workerSearchRepository := searchdb.NewRepository(workerPool, projecttasksdb.NewStore)
 	workerSearchEmbedder := searchclient.NewClient(cfg.EmbeddingAPIURL, cfg.EmbeddingAPIKey, cfg.EmbeddingModel)
 	workerSearchRefresh := refreshindex.New(workerSearchRepository, workerSearchEmbedder)
 	workerSearchIndex := indexprojects.New(workerSearchRepository, workerSearchEmbedder)
@@ -309,7 +310,7 @@ func Run(ctx context.Context, cfg config.Config, mode Mode) error {
 	workerTrendingRepository := trendingdb.NewRepository(workerPool, workerCatalog)
 	workerTrendingQuery := listtrending.New(workerTrendingRepository, trendingCache, cfg.SyncInterval)
 	workerOfficial := synctrending.New(workerTrendingQuery, workerTrendingRepository, workerImporter, client, webClient, trendingCache, projectCache)
-	workerReadmeRepository := readmedb.NewRepository(workerPool, renderer.New())
+	workerReadmeRepository := readmedb.NewRepository(workerPool, renderer.New(), projecttasksdb.NewStore)
 	workerReadmes := syncreadmes.New(workerReadmeRepository, client)
 	workerReadmes.Configure(cfg.ReadmeBatchSize, cfg.ReadmeCheckInterval)
 	workerReadmeRender := renderreadmes.New(workerReadmeRepository, renderer.RenderHTML)

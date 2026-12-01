@@ -2,12 +2,12 @@ package generatedescriptions
 
 import (
 	"context"
-	projecttasksapp "gitdaily/api/internal/scheduling/projecttasks/application"
+	taskcontracts "gitdaily/api/internal/scheduling/projecttasks/contracts"
 	"time"
 )
 
 type Store interface {
-	Release(context.Context, []projecttasksapp.Claim) error
+	Release(context.Context, []taskcontracts.Claim) error
 	ClaimJobs(context.Context, int32) ([]Job, error)
 	MarkDescriptionReady(context.Context, Job, string) (bool, error)
 	MarkDescriptionFailed(context.Context, Job, time.Duration, string) error

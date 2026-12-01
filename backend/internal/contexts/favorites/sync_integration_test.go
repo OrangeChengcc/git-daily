@@ -6,6 +6,7 @@ import (
 	"gitdaily/api/internal/adapters/outbound/githubapi"
 	projectsdb "gitdaily/api/internal/contexts/catalog/adapters/outbound/postgres"
 	"gitdaily/api/internal/contexts/catalog/application/importproject"
+	projecttasksdb "gitdaily/api/internal/scheduling/projecttasks/adapters/postgres"
 
 	postgres "gitdaily/api/internal/contexts/favorites/adapters/outbound/postgres"
 
@@ -65,7 +66,7 @@ func TestFavoritesImportReusesExistingMetadataIntegration(t *testing.T) {
 	repo := githubapi.Repository{ID: 42, FullName: "owner/repo", Name: "repo", Topics: []string{}, Visibility: "public"}
 	stars, forks, subscribers := int64(500), int64(10), int64(7)
 	repo.Stars, repo.Forks, repo.SubscribersCount = &stars, &forks, &subscribers
-	projectRepo := projectsdb.NewRepository(testutil.GORM(t, pool))
+	projectRepo := projectsdb.NewRepository(testutil.GORM(t, pool), projecttasksdb.NewStore)
 	if _, err := importproject.New(projectRepo).Execute(ctx, repo); err != nil {
 		t.Fatal(err)
 	}

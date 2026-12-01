@@ -7,11 +7,11 @@ import (
 	"time"
 
 	"gitdaily/api/internal/contexts/search/application/indexing"
-	projecttasksapp "gitdaily/api/internal/scheduling/projecttasks/application"
+	taskcontracts "gitdaily/api/internal/scheduling/projecttasks/contracts"
 )
 
 type Store interface {
-	Release(context.Context, []projecttasksapp.Claim) error
+	Release(context.Context, []taskcontracts.Claim) error
 	Claim(context.Context, string, string, int32) ([]indexing.IndexJob, error)
 	Fail(context.Context, indexing.IndexJob, time.Duration, string) error
 	Publish(context.Context, indexing.IndexJob, []float32) error
@@ -36,7 +36,7 @@ func (u *UseCase) Execute(ctx context.Context) (int, error) {
 	if err != nil || len(jobs) == 0 {
 		return 0, err
 	}
-	claims := make([]projecttasksapp.Claim, len(jobs))
+	claims := make([]taskcontracts.Claim, len(jobs))
 	for i, j := range jobs {
 		claims[i] = j.Claim
 	}
@@ -54,7 +54,7 @@ func (u *UseCase) Execute(ctx context.Context) (int, error) {
 	vectors, embedErr := u.embed.Embed(ctx, inputs)
 	if embedErr != nil {
 		for _, j := range jobs {
-			delay := projecttasksapp.RetryDelay(projecttasksapp.Search, j.Attempts)
+			delay := taskcontracts.RetryDelay(taskcontracts.Search, j.Attempts)
 			if err := u.store.Fail(ctx, j, delay, embedErr.Error()); err != nil {
 				return 0, err
 			}

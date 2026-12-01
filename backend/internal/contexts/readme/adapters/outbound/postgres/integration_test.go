@@ -8,6 +8,7 @@ import (
 	"fmt"
 	projectsdb "gitdaily/api/internal/contexts/catalog/adapters/outbound/postgres"
 	"gitdaily/api/internal/contexts/readme/adapters/outbound/renderer"
+	projecttasksdb "gitdaily/api/internal/scheduling/projecttasks/adapters/postgres"
 
 	modulehttp "gitdaily/api/internal/contexts/readme/adapters/inbound/http"
 
@@ -83,8 +84,8 @@ func TestProjectDetailPostgresIntegration(t *testing.T) {
 	if _, err := provider.Up(ctx); err != nil {
 		t.Fatal(err)
 	}
-	store := NewRepository(testutil.GORM(t, pool), renderer.New())
-	handler := modulehttp.NewHandler(getreadme.New(store, projectsdb.NewRepository(testutil.GORM(t, pool))))
+	store := NewRepository(testutil.GORM(t, pool), renderer.New(), projecttasksdb.NewStore)
+	handler := modulehttp.NewHandler(getreadme.New(store, projectsdb.NewRepository(testutil.GORM(t, pool), projecttasksdb.NewStore)))
 	router := gin.New()
 	router.GET("/projects/:owner/:repo", handler.Detail)
 	request := func(path string, status int) modulehttp.DetailResponse {

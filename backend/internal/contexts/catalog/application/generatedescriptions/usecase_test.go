@@ -2,7 +2,7 @@ package generatedescriptions
 
 import (
 	"context"
-	projecttasksapp "gitdaily/api/internal/scheduling/projecttasks/application"
+	taskcontracts "gitdaily/api/internal/scheduling/projecttasks/contracts"
 	"reflect"
 	"testing"
 	"time"
@@ -17,7 +17,7 @@ type fakeStore struct {
 	invalidated int
 }
 
-func (f *fakeStore) Release(context.Context, []projecttasksapp.Claim) error {
+func (f *fakeStore) Release(context.Context, []taskcontracts.Claim) error {
 	f.released = true
 	return nil
 }

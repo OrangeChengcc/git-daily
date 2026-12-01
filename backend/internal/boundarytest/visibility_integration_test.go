@@ -8,7 +8,7 @@ import (
 	"gitdaily/api/internal/contexts/readme/adapters/outbound/renderer"
 	searchdb "gitdaily/api/internal/contexts/search/adapters/outbound/postgres"
 	projecttasksdb "gitdaily/api/internal/scheduling/projecttasks/adapters/postgres"
-	projecttasksapp "gitdaily/api/internal/scheduling/projecttasks/application"
+	taskcontracts "gitdaily/api/internal/scheduling/projecttasks/contracts"
 	"gitdaily/api/internal/testutil"
 	"strings"
 	"testing"
@@ -26,7 +26,7 @@ func TestVisibilityRevokesContentAndOutstandingClaims(t *testing.T) {
 	exec(`INSERT INTO projects(id,visibility,github_description,synced_at) VALUES
  ('audit/public','public','securityneedle',now()),('audit/private','private','securityneedle',now()),
  ('audit/internal','internal','securityneedle',now()),('audit/unknown',NULL,'securityneedle',now())`)
-	catalog := projectsdb.NewRepository(db)
+	catalog := projectsdb.NewRepository(db, projecttasksdb.NewStore)
 	list, err := catalog.ListProjects(ctx)
 	if err != nil || len(list) != 1 || list[0].Project.ID != "audit/public" {
 		t.Fatal("public list boundary", list, err)
@@ -36,7 +36,7 @@ func TestVisibilityRevokesContentAndOutstandingClaims(t *testing.T) {
 			t.Fatal("hidden detail", id, err)
 		}
 	}
-	index := searchdb.NewRepository(db)
+	index := searchdb.NewRepository(db, projecttasksdb.NewStore)
 	hits, err := index.Keywords(ctx, "securityneedle")
 	if err != nil || len(hits) != 1 {
 		t.Fatal("keyword boundary", hits, err)
@@ -45,12 +45,12 @@ func TestVisibilityRevokesContentAndOutstandingClaims(t *testing.T) {
 	if err != nil || len(sources) != 1 {
 		t.Fatal("external model boundary", sources, err)
 	}
-	reads := readmedb.NewRepository(db, renderer.New())
+	reads := readmedb.NewRepository(db, renderer.New(), projecttasksdb.NewStore)
 	if err := reads.Save(ctx, "audit/public", "https://github.com/audit/public/blob/main/README.md", "", strings.Repeat("a", 64), "# secret README"); err != nil {
 		t.Fatal(err)
 	}
 	tasks := projecttasksdb.NewRepository(db)
-	claims, err := tasks.Claim(ctx, projecttasksapp.Readme, time.Now().Add(time.Hour), 20, false)
+	claims, err := tasks.Claim(ctx, taskcontracts.Readme, time.Now().Add(time.Hour), 20, false)
 	if err != nil || len(claims) != 1 {
 		t.Fatal("only public tasks can be claimed", claims, err)
 	}
@@ -80,7 +80,7 @@ func TestVisibilityRevokesContentAndOutstandingClaims(t *testing.T) {
 		t.Fatal("DB accepted a nonpublic snapshot")
 	}
 	exec("UPDATE projects SET visibility='public' WHERE id='audit/public'")
-	claims, err = tasks.Claim(ctx, projecttasksapp.Readme, time.Now().Add(time.Hour), 20, false)
+	claims, err = tasks.Claim(ctx, taskcontracts.Readme, time.Now().Add(time.Hour), 20, false)
 	if err != nil || len(claims) != 1 {
 		t.Fatal("public transition must request a fresh snapshot", claims, err)
 	}

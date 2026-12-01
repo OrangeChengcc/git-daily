@@ -7,6 +7,7 @@ import (
 	"gitdaily/api/internal/adapters/outbound/githubapi"
 	projectsdb "gitdaily/api/internal/contexts/catalog/adapters/outbound/postgres"
 	"gitdaily/api/internal/contexts/readme/adapters/outbound/renderer"
+	projecttasksdb "gitdaily/api/internal/scheduling/projecttasks/adapters/postgres"
 
 	modulehttp "gitdaily/api/internal/contexts/readme/adapters/inbound/http"
 
@@ -82,7 +83,7 @@ Install the package and start the server.
 		_ = json.NewEncoder(w).Encode(map[string]string{"name": "README.md", "path": "README.md", "sha": "blob", "encoding": "base64", "content": base64.StdEncoding.EncodeToString([]byte(markdown))})
 	}))
 	defer upstream.Close()
-	store := NewRepository(testutil.GORM(t, pool), renderer.New())
+	store := NewRepository(testutil.GORM(t, pool), renderer.New(), projecttasksdb.NewStore)
 	service := syncreadmes.New(store, githubapi.NewClient(upstream.URL, ""))
 	if err := service.Execute(ctx); err == nil {
 		t.Fatal("fixture should include a failed fetch")
@@ -97,7 +98,7 @@ Install the package and start the server.
 			t.Fatalf("fixture %s: want %s, got %s (%v)", id, want, state.Status, err)
 		}
 	}
-	handler := modulehttp.NewHandler(getreadme.New(store, projectsdb.NewRepository(testutil.GORM(t, pool))))
+	handler := modulehttp.NewHandler(getreadme.New(store, projectsdb.NewRepository(testutil.GORM(t, pool), projecttasksdb.NewStore)))
 	router := gin.New()
 	router.GET("/api/v1/projects/:owner/:repo", handler.Detail)
 	done := make(chan struct{}, 1)

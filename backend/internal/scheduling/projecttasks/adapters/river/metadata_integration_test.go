@@ -17,7 +17,7 @@ import (
 	"gitdaily/api/internal/contexts/catalog/application/syncproject"
 	taskdb "gitdaily/api/internal/scheduling/projecttasks/adapters/postgres"
 	riverjobs "gitdaily/api/internal/scheduling/projecttasks/adapters/river"
-	taskapp "gitdaily/api/internal/scheduling/projecttasks/application"
+	taskcontracts "gitdaily/api/internal/scheduling/projecttasks/contracts"
 	"gitdaily/api/internal/shared/github"
 	"gitdaily/api/internal/testutil"
 )
@@ -35,7 +35,7 @@ func TestRiverMetadataLifecycle(t *testing.T) {
 		}
 	}
 	const projectID = "owner/original"
-	store := projectdb.NewRepository(db)
+	store := projectdb.NewRepository(db, taskdb.NewStore)
 	tasks := taskdb.NewRepository(db)
 	firstRequest := make(chan struct{})
 	proceed := make(chan struct{})
@@ -98,7 +98,7 @@ func TestRiverMetadataLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 	enqueue(0)
-	if err := tasks.Request(ctx, projectID, taskapp.Metadata); err != nil {
+	if err := tasks.Request(ctx, projectID, taskcontracts.Metadata); err != nil {
 		t.Fatal(err)
 	}
 	enqueue(1)
@@ -130,7 +130,7 @@ func TestRiverMetadataLifecycle(t *testing.T) {
 	case <-time.After(10 * time.Second):
 		t.Fatal("worker did not call GitHub")
 	}
-	if err := tasks.Request(ctx, projectID, taskapp.Metadata); err != nil {
+	if err := tasks.Request(ctx, projectID, taskcontracts.Metadata); err != nil {
 		t.Fatal(err)
 	}
 	close(proceed)
@@ -154,7 +154,7 @@ func TestRiverMetadataLifecycle(t *testing.T) {
 	enqueue(0)
 
 	status.Store(http.StatusTooManyRequests)
-	if err := tasks.Request(ctx, projectID, taskapp.Metadata); err != nil {
+	if err := tasks.Request(ctx, projectID, taskcontracts.Metadata); err != nil {
 		t.Fatal(err)
 	}
 	enqueue(1)

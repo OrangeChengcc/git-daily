@@ -7,6 +7,7 @@ import (
 	catalogapi "gitdaily/api/internal/contexts/catalog/contracts"
 	"gitdaily/api/internal/contexts/catalog/domain"
 	"gitdaily/api/internal/platform/postgres"
+	taskcontracts "gitdaily/api/internal/scheduling/projecttasks/contracts"
 	"gitdaily/api/internal/shared/github"
 	"time"
 
@@ -18,10 +19,13 @@ type Repository struct {
 	database      *gorm.DB
 	queries       *queries
 	checkInterval time.Duration
+	tasks         TaskStoreFactory
 }
 
-func NewRepository(database *gorm.DB) *Repository {
-	return &Repository{database: database, queries: newQueries(database), checkInterval: 24 * time.Hour}
+type TaskStoreFactory func(*gorm.DB) taskcontracts.Store
+
+func NewRepository(database *gorm.DB, tasks TaskStoreFactory) *Repository {
+	return &Repository{database: database, queries: newQueries(database), checkInterval: 24 * time.Hour, tasks: tasks}
 }
 
 func (r *Repository) ListProjects(ctx context.Context) ([]catalogapi.ProjectRecord, error) {
@@ -77,7 +81,7 @@ func (r *Repository) Save(ctx context.Context, id string, repo github.Repository
 		}
 	case change.SaveMetadata:
 		now := time.Now()
-		if _, err := saveCheckedMetadata(ctx, r.queries.WithTx(tx), id, repo, now, now.Add(r.checkInterval)); err != nil {
+		if _, err := r.saveCheckedMetadata(ctx, r.queries.WithTx(tx), id, repo, now, now.Add(r.checkInterval)); err != nil {
 			return err
 		}
 	}

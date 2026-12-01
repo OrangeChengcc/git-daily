@@ -8,12 +8,12 @@ import (
 	"log/slog"
 	"time"
 
-	projecttasksapp "gitdaily/api/internal/scheduling/projecttasks/application"
+	taskcontracts "gitdaily/api/internal/scheduling/projecttasks/contracts"
 	"gitdaily/api/internal/shared/github"
 )
 
 type Candidate struct {
-	Claim        projecttasksapp.Claim
+	Claim        taskcontracts.Claim
 	ID           string
 	GitHubID     int64
 	Repository   string
@@ -23,7 +23,7 @@ type Candidate struct {
 type Store interface {
 	SaveClaimed(context.Context, Candidate, github.Repository, time.Time, time.Time) (bool, error)
 	FailClaimed(context.Context, Candidate, time.Time, time.Time, string) (bool, error)
-	Release(context.Context, []projecttasksapp.Claim) error
+	Release(context.Context, []taskcontracts.Claim) error
 	TrySyncLock(context.Context) (func(), bool, error)
 }
 
@@ -69,7 +69,7 @@ func (u *UseCase) Execute(ctx context.Context, id string, claim func(context.Con
 		return err
 	}
 	row := rows[0]
-	defer u.releaseClaims(ctx, []projecttasksapp.Claim{row.Claim})
+	defer u.releaseClaims(ctx, []taskcontracts.Claim{row.Claim})
 	changed, recorded, err := u.syncClaimed(ctx, row)
 	u.invalidateAfterSync(ctx, changed)
 	if recorded {
@@ -126,12 +126,12 @@ func (u *UseCase) syncClaimed(ctx context.Context, row Candidate) (changed, fail
 		u.pause.Extend(resume)
 		return changed, false, &github.RateLimitError{RetryAt: resume}
 	}
-	delay := projecttasksapp.RetryDelay(projecttasksapp.Metadata, row.FailureCount+1)
+	delay := taskcontracts.RetryDelay(taskcontracts.Metadata, row.FailureCount+1)
 	marked, markErr := u.store.FailClaimed(ctx, row, checkedAt, checkedAt.Add(delay), err.Error())
 	return changed || marked, markErr == nil, errors.Join(fmt.Errorf("sync %s: %w", row.ID, err), markErr)
 }
 
-func (u *UseCase) releaseClaims(ctx context.Context, claims []projecttasksapp.Claim) {
+func (u *UseCase) releaseClaims(ctx context.Context, claims []taskcontracts.Claim) {
 	releaseCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
 	if err := u.store.Release(releaseCtx, claims); err != nil {
