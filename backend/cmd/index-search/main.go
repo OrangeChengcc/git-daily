@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"gitdaily/api/internal/config"
 	"gitdaily/api/internal/platform/postgres"
-	riverjobs "gitdaily/api/internal/process/projecttasks/adapters/river"
+	riverjobs "gitdaily/api/internal/scheduling/projecttasks/adapters/river"
 	"log/slog"
 	"os"
 	"os/signal"

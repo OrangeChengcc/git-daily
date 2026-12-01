@@ -4,7 +4,7 @@ import (
 	"context"
 	"errors"
 	"gitdaily/api/internal/adapters/outbound/githubapi"
-	projecttasksapp "gitdaily/api/internal/process/projecttasks/application"
+	projecttasksapp "gitdaily/api/internal/scheduling/projecttasks/application"
 
 	modulehttp "gitdaily/api/internal/contexts/catalog/adapters/inbound/http"
 

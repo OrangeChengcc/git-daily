@@ -15,9 +15,9 @@ import (
 	projectdb "gitdaily/api/internal/contexts/catalog/adapters/outbound/postgres"
 	"gitdaily/api/internal/contexts/catalog/application/usecases/importproject"
 	"gitdaily/api/internal/contexts/catalog/application/usecases/syncproject"
-	taskdb "gitdaily/api/internal/process/projecttasks/adapters/postgres"
-	riverjobs "gitdaily/api/internal/process/projecttasks/adapters/river"
-	taskapp "gitdaily/api/internal/process/projecttasks/application"
+	taskdb "gitdaily/api/internal/scheduling/projecttasks/adapters/postgres"
+	riverjobs "gitdaily/api/internal/scheduling/projecttasks/adapters/river"
+	taskapp "gitdaily/api/internal/scheduling/projecttasks/application"
 	"gitdaily/api/internal/shared/github"
 	"gitdaily/api/internal/testutil"
 )

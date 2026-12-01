@@ -4,7 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	projecttasksapp "gitdaily/api/internal/process/projecttasks/application"
+	projecttasksapp "gitdaily/api/internal/scheduling/projecttasks/application"
 	"log/slog"
 	"strings"
 	"time"

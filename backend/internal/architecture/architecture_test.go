@@ -16,7 +16,7 @@ import (
 
 const (
 	internalPrefix = "gitdaily/api/internal/"
-	taskModule     = "process/projecttasks"
+	taskModule     = "scheduling/projecttasks"
 	projectView    = "adapters/inbound/http/projectview"
 )
 

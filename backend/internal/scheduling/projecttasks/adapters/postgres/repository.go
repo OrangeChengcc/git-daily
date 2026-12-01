@@ -3,7 +3,7 @@ package postgres
 import (
 	"context"
 	"fmt"
-	application "gitdaily/api/internal/process/projecttasks/application"
+	application "gitdaily/api/internal/scheduling/projecttasks/application"
 	"strings"
 	"time"
 

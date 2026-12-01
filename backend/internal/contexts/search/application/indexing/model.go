@@ -7,7 +7,7 @@ import (
 	"regexp"
 	"strings"
 
-	projecttasksapp "gitdaily/api/internal/process/projecttasks/application"
+	projecttasksapp "gitdaily/api/internal/scheduling/projecttasks/application"
 )
 
 const Dimensions = 1024

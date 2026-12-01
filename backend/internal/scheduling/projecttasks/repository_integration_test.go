@@ -3,8 +3,8 @@ package projecttasks
 import (
 	"context"
 	"fmt"
-	postgres "gitdaily/api/internal/process/projecttasks/adapters/postgres"
-	application "gitdaily/api/internal/process/projecttasks/application"
+	postgres "gitdaily/api/internal/scheduling/projecttasks/adapters/postgres"
+	application "gitdaily/api/internal/scheduling/projecttasks/application"
 	"gitdaily/api/internal/testutil"
 	"os"
 	"sync"

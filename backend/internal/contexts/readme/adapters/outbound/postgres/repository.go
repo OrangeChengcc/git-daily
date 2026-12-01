@@ -4,8 +4,8 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	projecttasksdb "gitdaily/api/internal/process/projecttasks/adapters/postgres"
-	projecttasksapp "gitdaily/api/internal/process/projecttasks/application"
+	projecttasksdb "gitdaily/api/internal/scheduling/projecttasks/adapters/postgres"
+	projecttasksapp "gitdaily/api/internal/scheduling/projecttasks/application"
 
 	"gitdaily/api/internal/contexts/readme/application/getreadme"
 	"gitdaily/api/internal/contexts/readme/application/renderreadmes"

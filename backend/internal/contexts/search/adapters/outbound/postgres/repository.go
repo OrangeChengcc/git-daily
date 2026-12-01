@@ -4,8 +4,8 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
-	projecttasksdb "gitdaily/api/internal/process/projecttasks/adapters/postgres"
-	projecttasksapp "gitdaily/api/internal/process/projecttasks/application"
+	projecttasksdb "gitdaily/api/internal/scheduling/projecttasks/adapters/postgres"
+	projecttasksapp "gitdaily/api/internal/scheduling/projecttasks/application"
 
 	"gitdaily/api/internal/contexts/search/application/indexing"
 	"gitdaily/api/internal/contexts/search/application/searchprojects"

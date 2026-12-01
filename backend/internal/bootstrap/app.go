@@ -61,7 +61,7 @@ import (
 	statisticscache "gitdaily/api/internal/contexts/statistics/adapters/outbound/redis"
 	"gitdaily/api/internal/contexts/statistics/application/getstatistics"
 	"gitdaily/api/internal/contexts/statistics/application/recordvisit"
-	riverjobs "gitdaily/api/internal/process/projecttasks/adapters/river"
+	riverjobs "gitdaily/api/internal/scheduling/projecttasks/adapters/river"
 	"log/slog"
 	"time"
 

@@ -11,7 +11,7 @@ import (
 	"time"
 
 	"gitdaily/api/internal/config"
-	riverjobs "gitdaily/api/internal/process/projecttasks/adapters/river"
+	riverjobs "gitdaily/api/internal/scheduling/projecttasks/adapters/river"
 
 	_ "github.com/jackc/pgx/v5/stdlib"
 	"github.com/pressly/goose/v3"

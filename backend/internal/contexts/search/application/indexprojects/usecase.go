@@ -7,7 +7,7 @@ import (
 	"time"
 
 	"gitdaily/api/internal/contexts/search/application/indexing"
-	projecttasksapp "gitdaily/api/internal/process/projecttasks/application"
+	projecttasksapp "gitdaily/api/internal/scheduling/projecttasks/application"
 )
 
 type Store interface {

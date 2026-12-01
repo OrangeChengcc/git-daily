@@ -2,7 +2,7 @@ package generatedescriptions
 
 import (
 	"context"
-	projecttasksapp "gitdaily/api/internal/process/projecttasks/application"
+	projecttasksapp "gitdaily/api/internal/scheduling/projecttasks/application"
 	"reflect"
 	"testing"
 	"time"

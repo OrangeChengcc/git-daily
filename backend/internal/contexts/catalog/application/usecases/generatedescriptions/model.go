@@ -1,6 +1,6 @@
 package generatedescriptions
 
-import projecttasks "gitdaily/api/internal/process/projecttasks/application"
+import projecttasks "gitdaily/api/internal/scheduling/projecttasks/application"
 
 // Job is the current project metadata snapshot used by one
 // description generation attempt.

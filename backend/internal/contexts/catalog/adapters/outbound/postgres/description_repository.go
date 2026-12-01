@@ -5,8 +5,8 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
-	projecttasksdb "gitdaily/api/internal/process/projecttasks/adapters/postgres"
-	projecttasksapp "gitdaily/api/internal/process/projecttasks/application"
+	projecttasksdb "gitdaily/api/internal/scheduling/projecttasks/adapters/postgres"
+	projecttasksapp "gitdaily/api/internal/scheduling/projecttasks/application"
 
 	generatedescriptions "gitdaily/api/internal/contexts/catalog/application/usecases/generatedescriptions"
 	"strings"

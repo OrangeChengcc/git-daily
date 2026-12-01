@@ -9,7 +9,7 @@ import (
 	"log/slog"
 	"time"
 
-	projecttasksapp "gitdaily/api/internal/process/projecttasks/application"
+	projecttasksapp "gitdaily/api/internal/scheduling/projecttasks/application"
 	"gitdaily/api/internal/shared/github"
 )
 
