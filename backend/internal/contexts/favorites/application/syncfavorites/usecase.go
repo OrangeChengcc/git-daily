@@ -8,7 +8,6 @@ import (
 
 	identityapi "gitdaily/api/internal/contexts/auth/contracts"
 	"gitdaily/api/internal/contexts/favorites/application/favoriteerr"
-	"gitdaily/api/internal/contexts/favorites/application/userlock"
 	favoritesapi "gitdaily/api/internal/contexts/favorites/contracts"
 	"gitdaily/api/internal/shared/github"
 )
@@ -40,6 +39,10 @@ type ProjectWriter interface {
 
 type ProjectInvalidator interface{ Invalidate(context.Context) error }
 
+type Locker interface {
+	Lock(context.Context, string) (func(), error)
+}
+
 // ResolvedProject links a GitHub Star payload to the stable local project ID.
 type ResolvedProject struct {
 	GitHubID       int64
@@ -58,10 +61,10 @@ type UseCase struct {
 	stars        Stars
 	projectRepo  ProjectWriter
 	projectCache ProjectInvalidator
-	locker       *userlock.Locker
+	locker       Locker
 }
 
-func New(store Store, stars Stars, projectRepo ProjectWriter, projectCache ProjectInvalidator, locker *userlock.Locker) *UseCase {
+func New(store Store, stars Stars, projectRepo ProjectWriter, projectCache ProjectInvalidator, locker Locker) *UseCase {
 	return &UseCase{store: store, stars: stars, projectRepo: projectRepo, projectCache: projectCache, locker: locker}
 }
 

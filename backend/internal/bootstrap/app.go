@@ -41,7 +41,6 @@ import (
 	"gitdaily/api/internal/contexts/favorites/application/listfavorites"
 	"gitdaily/api/internal/contexts/favorites/application/removefavorite"
 	"gitdaily/api/internal/contexts/favorites/application/syncfavorites"
-	"gitdaily/api/internal/contexts/favorites/application/userlock"
 	readmehttp "gitdaily/api/internal/contexts/readme/adapters/inbound/http"
 	readmedb "gitdaily/api/internal/contexts/readme/adapters/outbound/postgres"
 	"gitdaily/api/internal/contexts/readme/adapters/outbound/renderer"
@@ -267,13 +266,12 @@ func Run(ctx context.Context, cfg config.Config, mode Mode) error {
 		return err
 	}
 	favoriteRepository := favoritesdb.NewRepository(pool)
-	locker := &userlock.Locker{}
 	starService := githubstars.New(tokenRepository, oauth, starClient)
-	favoriteSync := syncfavorites.New(favoriteRepository, starService, repository, projectCache, locker)
+	favoriteSync := syncfavorites.New(favoriteRepository, starService, repository, projectCache, favoriteRepository)
 	favoriteHandler := favoriteshttp.NewHandler(
 		listfavorites.New(favoriteRepository, repository),
-		addfavorite.New(favoriteRepository, starService, locker),
-		removefavorite.New(favoriteRepository, starService, locker),
+		addfavorite.New(favoriteRepository, starService, favoriteRepository),
+		removefavorite.New(favoriteRepository, starService, favoriteRepository),
 		favoriteSync,
 		login,
 		cfg.AppBaseURL,
@@ -315,8 +313,13 @@ func Run(ctx context.Context, cfg config.Config, mode Mode) error {
 	workerReadmes.Configure(cfg.ReadmeBatchSize, cfg.ReadmeCheckInterval)
 	workerReadmeRender := renderreadmes.New(workerReadmeRepository, renderer.RenderHTML)
 	workerReadmeInitialize := initializereadmes.New(workerReadmes)
-	workerFavorites := syncfavorites.New(favoritesdb.NewRepository(workerPool), workerStars, workerCatalog, projectCache, &userlock.Locker{})
+	workerFavoriteRepository := favoritesdb.NewRepository(workerPool)
+	workerFavorites := syncfavorites.New(workerFavoriteRepository, workerStars, workerCatalog, projectCache, workerFavoriteRepository)
 	configureGitHubPause(client, workerMetadata, workerReadmes, workerOfficial, workerTop100)
+	var favoriteUserIDs func(context.Context) ([]string, error)
+	if cfg.GitHubOAuthClientID != "" {
+		favoriteUserIDs = workerStars.UserIDs
+	}
 
 	if err := pool.WithContext(ctx).Exec("SELECT 1 FROM daily_recommendations LIMIT 0").Error; err != nil {
 		return fmt.Errorf("daily recommendation schema unavailable; run make db-migrate")
@@ -327,7 +330,8 @@ func Run(ctx context.Context, cfg config.Config, mode Mode) error {
 	}
 	initialTrendingDone := make(chan struct{})
 	projectTasks, err := riverjobs.NewProjectTaskRuntime(workerSQL, riverjobs.ProjectTaskRuntimeOptions{
-		Ready: initialTrendingDone,
+		Ready:               initialTrendingDone,
+		InitialTrendingDone: initialTrendingDone,
 		MetadataSync: func(ctx context.Context, projectID string) error {
 			return workerMetadata.Execute(ctx, projectID, workerCatalog.ClaimSyncProject)
 		},
@@ -345,6 +349,19 @@ func Run(ctx context.Context, cfg config.Config, mode Mode) error {
 		MetadataBatchSize:    cfg.ProjectBatchSize,
 		DescriptionEnabled:   cfg.DescriptionAPIKey != "",
 		SearchEnabled:        cfg.EmbeddingAPIKey != "",
+		TrendingSync:         workerOfficial.Sync,
+		TrendingInterval:     cfg.SyncInterval,
+		Top100Sync:           workerTop100.Sync,
+		Top100Interval:       time.Hour,
+		DailyGenerate: func(ctx context.Context) (int, error) {
+			result, err := workerDaily.GenerateToday(ctx)
+			return result.Count, err
+		},
+		DailyNow:          time.Now,
+		DailySchedule:     func(now time.Time) (bool, time.Time) { return dailySchedule(now, cfg.DailyStartDate) },
+		FavoriteUserIDs:   favoriteUserIDs,
+		FavoriteSyncUser:  workerFavorites.SyncUser,
+		FavoritesInterval: cfg.SyncInterval,
 	})
 	if err != nil {
 		return fmt.Errorf("configure River project task runtime: %w", err)
@@ -357,8 +374,6 @@ func Run(ctx context.Context, cfg config.Config, mode Mode) error {
 			slog.Warn("stop River project task runtime failed", "error", err)
 		}
 	}()
-	stopJobs := startJobs(ctx, cfg, initialTrendingDone, workerOfficial, workerFavorites, workerTop100, workerDaily)
-	defer stopJobs()
 	handlers := server.Handlers{
 		Projects:   projectshttp.NewHandler(listQuery),
 		Trending:   trendinghttp.NewTrendingHandler(trendingQuery),

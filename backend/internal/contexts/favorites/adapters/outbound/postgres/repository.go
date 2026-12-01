@@ -22,6 +22,18 @@ func NewRepository(database *gorm.DB) *Repository {
 	return &Repository{queries: newQueries(database)}
 }
 
+func (r *Repository) Lock(ctx context.Context, userID string) (func(), error) {
+	tx := r.queries.db.WithContext(ctx).Begin()
+	if tx.Error != nil {
+		return nil, tx.Error
+	}
+	if err := tx.Exec("SELECT pg_advisory_xact_lock(hashtext(current_schema()), hashtext(?))", "favorites:"+userID).Error; err != nil {
+		_ = tx.Rollback().Error
+		return nil, err
+	}
+	return func() { _ = tx.Rollback().Error }, nil
+}
+
 func (r *Repository) List(ctx context.Context, userID string) ([]string, error) {
 	id, err := uuid(userID)
 	if err != nil {

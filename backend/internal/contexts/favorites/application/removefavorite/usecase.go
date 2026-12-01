@@ -6,7 +6,6 @@ import (
 
 	identityapi "gitdaily/api/internal/contexts/auth/contracts"
 	"gitdaily/api/internal/contexts/favorites/application/favoriteerr"
-	"gitdaily/api/internal/contexts/favorites/application/userlock"
 )
 
 type Store interface {
@@ -18,13 +17,17 @@ type Stars interface {
 	Remove(context.Context, string, string) error
 }
 
+type Locker interface {
+	Lock(context.Context, string) (func(), error)
+}
+
 type UseCase struct {
 	store  Store
 	stars  Stars
-	locker *userlock.Locker
+	locker Locker
 }
 
-func New(store Store, stars Stars, locker *userlock.Locker) *UseCase {
+func New(store Store, stars Stars, locker Locker) *UseCase {
 	return &UseCase{store: store, stars: stars, locker: locker}
 }
 

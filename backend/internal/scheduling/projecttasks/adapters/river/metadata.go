@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	stdsync "sync"
 	"time"
 
 	"gitdaily/api/internal/shared/github"
@@ -26,6 +27,11 @@ const (
 	descriptionBatchKind     = "project_description_batch"
 	searchReconcileKind      = "project_search_reconcile"
 	searchBatchKind          = "project_search_batch"
+	trendingKind             = "discovery_trending_sync"
+	top100Kind               = "discovery_top100_sync"
+	dailyKind                = "discovery_daily_generate"
+	favoritesDispatchKind    = "favorites_sync_dispatch"
+	favoritesUserKind        = "favorites_sync_user"
 )
 
 type metadataArgs struct {
@@ -66,10 +72,93 @@ type searchBatchArgs struct{}
 
 func (searchBatchArgs) Kind() string { return searchBatchKind }
 
+type trendingArgs struct{}
+
+func (trendingArgs) Kind() string { return trendingKind }
+
+type top100Args struct{}
+
+func (top100Args) Kind() string { return top100Kind }
+
+type dailyArgs struct{}
+
+func (dailyArgs) Kind() string { return dailyKind }
+
+type favoritesDispatchArgs struct{}
+
+func (favoritesDispatchArgs) Kind() string { return favoritesDispatchKind }
+
+type favoritesUserArgs struct {
+	UserID string `json:"user_id"`
+}
+
+func (favoritesUserArgs) Kind() string { return favoritesUserKind }
+
 type metadataWorker struct {
 	river.WorkerDefaults[metadataArgs]
 	ready <-chan struct{}
 	sync  func(context.Context, string) error
+}
+
+type trendingWorker struct {
+	river.WorkerDefaults[trendingArgs]
+	ready  chan struct{}
+	once   *stdsync.Once
+	syncFn func(context.Context) error
+}
+
+func (w *trendingWorker) Work(ctx context.Context, _ *river.Job[trendingArgs]) error {
+	var err error
+	if w.syncFn == nil {
+		err = errors.New("trending sync callback is not configured")
+	} else {
+		err = w.syncFn(ctx)
+	}
+	if w.ready != nil {
+		w.once.Do(func() { close(w.ready) })
+	}
+	return snoozeRateLimit(err)
+}
+
+type dailyWorker struct {
+	river.WorkerDefaults[dailyArgs]
+	generate func(context.Context) (int, error)
+	now      func() time.Time
+	schedule func(time.Time) (bool, time.Time)
+}
+
+func (w *dailyWorker) Work(ctx context.Context, _ *river.Job[dailyArgs]) error {
+	now := w.now()
+	if w.schedule != nil {
+		due, next := w.schedule(now)
+		if !due {
+			return snoozeUntil(next, now)
+		}
+	}
+	if w.generate == nil {
+		return errors.New("daily generation callback is not configured")
+	}
+	count, err := w.generate(ctx)
+	if err != nil || count == 0 {
+		return river.JobSnooze(5 * time.Minute)
+	}
+	if w.schedule == nil {
+		return nil
+	}
+	_, next := w.schedule(w.now())
+	return snoozeUntil(next, w.now())
+}
+
+type favoritesUserWorker struct {
+	river.WorkerDefaults[favoritesUserArgs]
+	syncUser func(context.Context, string) error
+}
+
+func (w *favoritesUserWorker) Work(ctx context.Context, job *river.Job[favoritesUserArgs]) error {
+	if w.syncUser == nil {
+		return errors.New("favorites sync callback is not configured")
+	}
+	return snoozeRateLimit(w.syncUser(ctx, job.Args.UserID))
 }
 
 func (w *metadataWorker) Work(ctx context.Context, job *river.Job[metadataArgs]) error {
@@ -94,6 +183,7 @@ func (w *metadataWorker) Work(ctx context.Context, job *river.Job[metadataArgs])
 // business retry state. River only schedules and executes these entry points.
 type ProjectTaskRuntimeOptions struct {
 	Ready                <-chan struct{}
+	InitialTrendingDone  chan struct{}
 	MetadataSync         func(context.Context, string) error
 	EnqueueMetadata      func(context.Context, int32) (int, error)
 	ReadmeSync           func(context.Context) error
@@ -110,6 +200,16 @@ type ProjectTaskRuntimeOptions struct {
 	SearchInterval       time.Duration
 	DescriptionEnabled   bool
 	SearchEnabled        bool
+	TrendingSync         func(context.Context) error
+	TrendingInterval     time.Duration
+	Top100Sync           func(context.Context, bool) error
+	Top100Interval       time.Duration
+	DailyGenerate        func(context.Context) (int, error)
+	DailyNow             func() time.Time
+	DailySchedule        func(time.Time) (bool, time.Time)
+	FavoriteUserIDs      func(context.Context) ([]string, error)
+	FavoriteSyncUser     func(context.Context, string) error
+	FavoritesInterval    time.Duration
 }
 
 type ProjectTaskRuntime struct {
@@ -131,7 +231,17 @@ func (w *readmeSyncWorker) Work(ctx context.Context, _ *river.Job[readmeSyncArgs
 	if w.work == nil {
 		return nil
 	}
-	err := w.work(ctx)
+	return snoozeRateLimit(w.work(ctx))
+}
+
+func (w *callbackWorker[T]) Work(ctx context.Context, _ *river.Job[T]) error {
+	if w.work == nil {
+		return nil
+	}
+	return snoozeRateLimit(w.work(ctx))
+}
+
+func snoozeRateLimit(err error) error {
 	var limited *github.RateLimitError
 	if errors.As(err, &limited) {
 		return river.JobSnooze(max(time.Second, time.Until(limited.RetryAt)))
@@ -139,11 +249,8 @@ func (w *readmeSyncWorker) Work(ctx context.Context, _ *river.Job[readmeSyncArgs
 	return err
 }
 
-func (w *callbackWorker[T]) Work(ctx context.Context, _ *river.Job[T]) error {
-	if w.work == nil {
-		return nil
-	}
-	return w.work(ctx)
+func snoozeUntil(next, now time.Time) error {
+	return river.JobSnooze(max(time.Second, next.Sub(now)))
 }
 
 func NewProjectTaskRuntime(db *sql.DB, opts ProjectTaskRuntimeOptions) (*ProjectTaskRuntime, error) {
@@ -195,6 +302,35 @@ func NewProjectTaskRuntime(db *sql.DB, opts ProjectTaskRuntimeOptions) (*Project
 			return err
 		}})
 	}
+	if opts.TrendingSync != nil {
+		ready := opts.InitialTrendingDone
+		trendingOnce := &stdsync.Once{}
+		river.AddWorker(workers, &trendingWorker{ready: ready, once: trendingOnce, syncFn: opts.TrendingSync})
+	}
+	if opts.Top100Sync != nil {
+		river.AddWorker(workers, &callbackWorker[top100Args]{work: func(ctx context.Context) error {
+			return opts.Top100Sync(ctx, false)
+		}})
+	}
+	if opts.DailyGenerate != nil {
+		now := opts.DailyNow
+		if now == nil {
+			now = time.Now
+		}
+		river.AddWorker(workers, &dailyWorker{generate: opts.DailyGenerate, now: now, schedule: opts.DailySchedule})
+	}
+	if opts.FavoriteUserIDs != nil {
+		river.AddWorker(workers, &callbackWorker[favoritesDispatchArgs]{work: func(ctx context.Context) error {
+			ids, err := opts.FavoriteUserIDs(ctx)
+			if err != nil {
+				return err
+			}
+			return runtime.enqueueFavoriteUsers(ctx, ids)
+		}})
+	}
+	if opts.FavoriteSyncUser != nil {
+		river.AddWorker(workers, &favoritesUserWorker{syncUser: opts.FavoriteSyncUser})
+	}
 
 	queues := map[string]river.QueueConfig{
 		metadataQueue:            {MaxWorkers: 1},
@@ -206,6 +342,11 @@ func NewProjectTaskRuntime(db *sql.DB, opts ProjectTaskRuntimeOptions) (*Project
 		descriptionBatchKind:     {MaxWorkers: 1},
 		searchReconcileKind:      {MaxWorkers: 1},
 		searchBatchKind:          {MaxWorkers: 1},
+		trendingKind:             {MaxWorkers: 1},
+		top100Kind:               {MaxWorkers: 1},
+		dailyKind:                {MaxWorkers: 1},
+		favoritesDispatchKind:    {MaxWorkers: 1},
+		favoritesUserKind:        {MaxWorkers: 4},
 	}
 	periodicJobs := []*river.PeriodicJob{
 		periodic(metadataDispatchKind, opts.MetadataInterval, func() river.JobArgs { return metadataDispatchArgs{} }),
@@ -223,6 +364,18 @@ func NewProjectTaskRuntime(db *sql.DB, opts ProjectTaskRuntimeOptions) (*Project
 			periodic(searchReconcileKind, 24*time.Hour, func() river.JobArgs { return searchReconcileArgs{} }),
 			periodic(searchBatchKind, opts.SearchInterval, func() river.JobArgs { return searchBatchArgs{} }),
 		)
+	}
+	if opts.TrendingSync != nil {
+		periodicJobs = append(periodicJobs, periodic(trendingKind, opts.TrendingInterval, func() river.JobArgs { return trendingArgs{} }))
+	}
+	if opts.Top100Sync != nil {
+		periodicJobs = append(periodicJobs, periodic(top100Kind, opts.Top100Interval, func() river.JobArgs { return top100Args{} }))
+	}
+	if opts.DailyGenerate != nil {
+		periodicJobs = append(periodicJobs, periodic(dailyKind, 24*time.Hour, func() river.JobArgs { return dailyArgs{} }))
+	}
+	if opts.FavoriteUserIDs != nil {
+		periodicJobs = append(periodicJobs, periodic(favoritesDispatchKind, opts.FavoritesInterval, func() river.JobArgs { return favoritesDispatchArgs{} }))
 	}
 	client, err := river.NewClient(riverdatabasesql.New(db), &river.Config{
 		PollOnly:          true,
@@ -270,6 +423,27 @@ func (r *ProjectTaskRuntime) Start(ctx context.Context) error {
 }
 
 func (r *ProjectTaskRuntime) Stop(ctx context.Context) error { return r.client.StopAndCancel(ctx) }
+
+func (r *ProjectTaskRuntime) enqueueFavoriteUsers(ctx context.Context, ids []string) error {
+	if len(ids) == 0 {
+		return nil
+	}
+	opts := &river.InsertOpts{Queue: favoritesUserKind, UniqueOpts: river.UniqueOpts{ByArgs: true, ByState: []rivertype.JobState{
+		rivertype.JobStateAvailable, rivertype.JobStatePending, rivertype.JobStateRunning,
+		rivertype.JobStateRetryable, rivertype.JobStateScheduled,
+	}}}
+	params := make([]river.InsertManyParams, 0, len(ids))
+	for _, id := range ids {
+		if id != "" {
+			params = append(params, river.InsertManyParams{Args: favoritesUserArgs{UserID: id}, InsertOpts: opts})
+		}
+	}
+	if len(params) == 0 {
+		return nil
+	}
+	_, err := r.client.InsertMany(ctx, params)
+	return err
+}
 
 // Trigger identifies a manually submitted project task. CLI and operator
 // commands use this API to enqueue work while the long-running application
