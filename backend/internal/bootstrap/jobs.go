@@ -4,14 +4,14 @@ import (
 	dailyjobs "gitdaily/api/internal/contexts/discovery/adapters/inbound/jobs/daily"
 	top100jobs "gitdaily/api/internal/contexts/discovery/adapters/inbound/jobs/top100"
 	trendingjobs "gitdaily/api/internal/contexts/discovery/adapters/inbound/jobs/trending"
-	"gitdaily/api/internal/contexts/discovery/application/usecases/synctop100"
-	"gitdaily/api/internal/contexts/discovery/application/usecases/synctrending"
+	"gitdaily/api/internal/contexts/discovery/application/synctop100"
+	"gitdaily/api/internal/contexts/discovery/application/synctrending"
 	favoritesjobs "gitdaily/api/internal/contexts/favorites/adapters/inbound/jobs"
 
 	"context"
 	"gitdaily/api/internal/config"
-	"gitdaily/api/internal/contexts/discovery/application/usecases/generatedaily"
-	"gitdaily/api/internal/contexts/favorites/application/usecases/syncfavorites"
+	"gitdaily/api/internal/contexts/discovery/application/generatedaily"
+	"gitdaily/api/internal/contexts/favorites/application/syncfavorites"
 	"sync"
 	"time"
 )

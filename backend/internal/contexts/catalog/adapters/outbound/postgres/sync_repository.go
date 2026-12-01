@@ -8,7 +8,7 @@ import (
 	projecttasksapp "gitdaily/api/internal/scheduling/projecttasks/application"
 	"gitdaily/api/internal/shared/github"
 
-	"gitdaily/api/internal/contexts/catalog/application/usecases/syncproject"
+	"gitdaily/api/internal/contexts/catalog/application/syncproject"
 	catalogapi "gitdaily/api/internal/contexts/catalog/contracts"
 	"time"
 

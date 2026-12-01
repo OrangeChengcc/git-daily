@@ -8,7 +8,7 @@ import (
 	projecttasksdb "gitdaily/api/internal/scheduling/projecttasks/adapters/postgres"
 	projecttasksapp "gitdaily/api/internal/scheduling/projecttasks/application"
 
-	generatedescriptions "gitdaily/api/internal/contexts/catalog/application/usecases/generatedescriptions"
+	"gitdaily/api/internal/contexts/catalog/application/generatedescriptions"
 	"strings"
 	"time"
 )

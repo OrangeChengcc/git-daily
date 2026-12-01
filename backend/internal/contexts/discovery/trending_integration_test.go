@@ -4,7 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	trendinghttp "gitdaily/api/internal/contexts/discovery/adapters/inbound/http/trending"
-	"gitdaily/api/internal/contexts/discovery/application/queries/listtrending"
+	"gitdaily/api/internal/contexts/discovery/application/listtrending"
 	"net/http"
 	"net/http/httptest"
 	"testing"

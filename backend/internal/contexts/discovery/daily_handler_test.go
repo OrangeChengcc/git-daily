@@ -4,7 +4,7 @@ import (
 	"context"
 	"errors"
 	http "gitdaily/api/internal/contexts/discovery/adapters/inbound/http/daily"
-	listdaily "gitdaily/api/internal/contexts/discovery/application/queries/listdaily"
+	"gitdaily/api/internal/contexts/discovery/application/listdaily"
 	"gitdaily/api/internal/testutil"
 	"net/http/httptest"
 	"sync/atomic"

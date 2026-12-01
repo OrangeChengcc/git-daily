@@ -4,7 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"gitdaily/api/internal/contexts/catalog/application/queries/listprojects"
+	"gitdaily/api/internal/contexts/catalog/application/listprojects"
 	catalogapi "gitdaily/api/internal/contexts/catalog/contracts"
 	"time"
 

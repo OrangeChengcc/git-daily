@@ -7,8 +7,8 @@ import (
 
 	postgres "gitdaily/api/internal/contexts/favorites/adapters/outbound/postgres"
 
-	"gitdaily/api/internal/contexts/favorites/application/queries/listfavorites"
-	"gitdaily/api/internal/contexts/favorites/application/usecases/syncfavorites"
+	"gitdaily/api/internal/contexts/favorites/application/listfavorites"
+	"gitdaily/api/internal/contexts/favorites/application/syncfavorites"
 	"gitdaily/api/internal/testutil"
 	"testing"
 	"time"

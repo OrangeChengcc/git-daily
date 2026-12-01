@@ -8,7 +8,7 @@ import (
 	"time"
 
 	catalogapi "gitdaily/api/internal/contexts/catalog/contracts"
-	"gitdaily/api/internal/contexts/discovery/application/queries/listtrending"
+	"gitdaily/api/internal/contexts/discovery/application/listtrending"
 	discoveryapi "gitdaily/api/internal/contexts/discovery/contracts"
 	"gitdaily/api/internal/shared/github"
 )

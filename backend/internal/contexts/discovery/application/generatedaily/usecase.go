@@ -6,7 +6,7 @@ import (
 	"math/rand/v2"
 	"time"
 
-	"gitdaily/api/internal/contexts/discovery/application/queries/listdaily"
+	"gitdaily/api/internal/contexts/discovery/application/listdaily"
 	"gitdaily/api/internal/contexts/discovery/domain"
 )
 

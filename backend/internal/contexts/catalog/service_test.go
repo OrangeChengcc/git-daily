@@ -9,8 +9,8 @@ import (
 	modulehttp "gitdaily/api/internal/contexts/catalog/adapters/inbound/http"
 
 	application "gitdaily/api/internal/contexts/catalog/application"
-	"gitdaily/api/internal/contexts/catalog/application/queries/listprojects"
-	"gitdaily/api/internal/contexts/catalog/application/usecases/syncproject"
+	"gitdaily/api/internal/contexts/catalog/application/listprojects"
+	"gitdaily/api/internal/contexts/catalog/application/syncproject"
 	"gitdaily/api/internal/testutil"
 	"net/http"
 	"net/http/httptest"

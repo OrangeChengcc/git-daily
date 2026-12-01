@@ -2,8 +2,8 @@ package jobs
 
 import (
 	"context"
-	"gitdaily/api/internal/contexts/discovery/application/queries/listdaily"
-	"gitdaily/api/internal/contexts/discovery/application/usecases/generatedaily"
+	"gitdaily/api/internal/contexts/discovery/application/generatedaily"
+	"gitdaily/api/internal/contexts/discovery/application/listdaily"
 	"log/slog"
 	"time"
 )

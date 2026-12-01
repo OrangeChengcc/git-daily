@@ -13,8 +13,8 @@ import (
 
 	ghclient "gitdaily/api/internal/adapters/outbound/githubapi"
 	projectdb "gitdaily/api/internal/contexts/catalog/adapters/outbound/postgres"
-	"gitdaily/api/internal/contexts/catalog/application/usecases/importproject"
-	"gitdaily/api/internal/contexts/catalog/application/usecases/syncproject"
+	"gitdaily/api/internal/contexts/catalog/application/importproject"
+	"gitdaily/api/internal/contexts/catalog/application/syncproject"
 	taskdb "gitdaily/api/internal/scheduling/projecttasks/adapters/postgres"
 	riverjobs "gitdaily/api/internal/scheduling/projecttasks/adapters/river"
 	taskapp "gitdaily/api/internal/scheduling/projecttasks/application"

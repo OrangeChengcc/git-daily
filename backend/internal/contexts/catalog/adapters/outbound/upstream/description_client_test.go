@@ -3,7 +3,7 @@ package upstream
 import (
 	"context"
 	"encoding/json"
-	generatedescriptions "gitdaily/api/internal/contexts/catalog/application/usecases/generatedescriptions"
+	"gitdaily/api/internal/contexts/catalog/application/generatedescriptions"
 	"net/http"
 	"net/http/httptest"
 	"reflect"

@@ -6,7 +6,7 @@ import (
 
 	postgres "gitdaily/api/internal/contexts/catalog/adapters/outbound/postgres"
 
-	generatedescriptions "gitdaily/api/internal/contexts/catalog/application/usecases/generatedescriptions"
+	"gitdaily/api/internal/contexts/catalog/application/generatedescriptions"
 	"gitdaily/api/internal/testutil"
 	"testing"
 )

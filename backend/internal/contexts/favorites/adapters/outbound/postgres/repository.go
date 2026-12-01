@@ -5,7 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"gitdaily/api/internal/contexts/favorites/application/favoriteerr"
-	"gitdaily/api/internal/contexts/favorites/application/usecases/syncfavorites"
+	"gitdaily/api/internal/contexts/favorites/application/syncfavorites"
 	favoritesapi "gitdaily/api/internal/contexts/favorites/contracts"
 	"gitdaily/api/internal/shared/github"
 	"time"

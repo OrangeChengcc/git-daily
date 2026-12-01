@@ -11,8 +11,8 @@ import (
 
 	modulehttp "gitdaily/api/internal/contexts/discovery/adapters/inbound/http/top100"
 
-	listtop100 "gitdaily/api/internal/contexts/discovery/application/queries/listtop100"
-	synctop100 "gitdaily/api/internal/contexts/discovery/application/usecases/synctop100"
+	"gitdaily/api/internal/contexts/discovery/application/listtop100"
+	"gitdaily/api/internal/contexts/discovery/application/synctop100"
 	"gitdaily/api/internal/testutil"
 	"net/http"
 	"net/http/httptest"

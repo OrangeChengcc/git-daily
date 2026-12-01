@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"gitdaily/api/internal/contexts/favorites/application/usecases/addfavorite"
+	"gitdaily/api/internal/contexts/favorites/application/addfavorite"
 	"gitdaily/api/internal/contexts/favorites/application/userlock"
 	favoritesapi "gitdaily/api/internal/contexts/favorites/contracts"
 	"gitdaily/api/internal/shared/github"

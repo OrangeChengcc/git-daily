@@ -3,8 +3,8 @@ package postgres
 import (
 	"context"
 
-	"gitdaily/api/internal/contexts/discovery/application/queries/listtop100"
-	"gitdaily/api/internal/contexts/discovery/application/usecases/synctop100"
+	"gitdaily/api/internal/contexts/discovery/application/listtop100"
+	"gitdaily/api/internal/contexts/discovery/application/synctop100"
 
 	catalogapi "gitdaily/api/internal/contexts/catalog/contracts"
 	"gitdaily/api/internal/platform/postgres"

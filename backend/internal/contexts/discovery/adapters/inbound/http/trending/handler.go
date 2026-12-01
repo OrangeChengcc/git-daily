@@ -4,7 +4,7 @@ import (
 	"encoding/json"
 	"gitdaily/api/internal/adapters/inbound/http/projectview"
 
-	"gitdaily/api/internal/contexts/discovery/application/queries/listtrending"
+	"gitdaily/api/internal/contexts/discovery/application/listtrending"
 	"net/http"
 	"time"
 

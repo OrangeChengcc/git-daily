@@ -9,9 +9,9 @@ import (
 
 	"gitdaily/api/internal/adapters/inbound/http/projectview"
 	moduleredis "gitdaily/api/internal/contexts/catalog/adapters/outbound/redis"
-	"gitdaily/api/internal/contexts/catalog/application/queries/listprojects"
-	"gitdaily/api/internal/contexts/catalog/application/usecases/importproject"
-	"gitdaily/api/internal/contexts/catalog/application/usecases/syncproject"
+	"gitdaily/api/internal/contexts/catalog/application/importproject"
+	"gitdaily/api/internal/contexts/catalog/application/listprojects"
+	"gitdaily/api/internal/contexts/catalog/application/syncproject"
 	"net/http"
 	"net/http/httptest"
 	"os"

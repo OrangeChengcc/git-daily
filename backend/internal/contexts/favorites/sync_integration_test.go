@@ -5,11 +5,11 @@ import (
 	"fmt"
 	"gitdaily/api/internal/adapters/outbound/githubapi"
 	projectsdb "gitdaily/api/internal/contexts/catalog/adapters/outbound/postgres"
-	"gitdaily/api/internal/contexts/catalog/application/usecases/importproject"
+	"gitdaily/api/internal/contexts/catalog/application/importproject"
 
 	postgres "gitdaily/api/internal/contexts/favorites/adapters/outbound/postgres"
 
-	"gitdaily/api/internal/contexts/favorites/application/usecases/syncfavorites"
+	"gitdaily/api/internal/contexts/favorites/application/syncfavorites"
 	"gitdaily/api/internal/contexts/favorites/application/userlock"
 	"gitdaily/api/internal/testutil"
 	"os"

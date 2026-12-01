@@ -5,7 +5,7 @@ import (
 	"errors"
 	"gitdaily/api/internal/adapters/inbound/http/projectview"
 
-	"gitdaily/api/internal/contexts/discovery/application/queries/listdaily"
+	"gitdaily/api/internal/contexts/discovery/application/listdaily"
 	"log/slog"
 	"net/http"
 

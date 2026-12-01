@@ -4,7 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"gitdaily/api/internal/contexts/discovery/application/queries/listdaily"
+	"gitdaily/api/internal/contexts/discovery/application/listdaily"
 	"time"
 
 	"github.com/redis/go-redis/v9"

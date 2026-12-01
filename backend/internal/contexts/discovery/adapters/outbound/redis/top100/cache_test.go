@@ -4,7 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	listtop100 "gitdaily/api/internal/contexts/discovery/application/queries/listtop100"
+	"gitdaily/api/internal/contexts/discovery/application/listtop100"
 	"os"
 	"reflect"
 	"testing"

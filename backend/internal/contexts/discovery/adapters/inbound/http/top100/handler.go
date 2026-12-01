@@ -4,7 +4,7 @@ import (
 	"encoding/json"
 	"gitdaily/api/internal/adapters/inbound/http/projectview"
 
-	"gitdaily/api/internal/contexts/discovery/application/queries/listtop100"
+	"gitdaily/api/internal/contexts/discovery/application/listtop100"
 	"log/slog"
 	"net/http"
 	"strconv"

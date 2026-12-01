@@ -8,7 +8,7 @@ import (
 
 	modulehttp "gitdaily/api/internal/contexts/favorites/adapters/inbound/http"
 
-	"gitdaily/api/internal/contexts/favorites/application/queries/listfavorites"
+	"gitdaily/api/internal/contexts/favorites/application/listfavorites"
 	"net/http"
 	"net/http/httptest"
 	"reflect"

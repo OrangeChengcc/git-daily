@@ -6,7 +6,7 @@ import (
 	"errors"
 	"time"
 
-	"gitdaily/api/internal/contexts/catalog/application/usecases/importproject"
+	"gitdaily/api/internal/contexts/catalog/application/importproject"
 	"gitdaily/api/internal/shared/github"
 )
 

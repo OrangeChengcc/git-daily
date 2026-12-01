@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"gitdaily/api/internal/adapters/outbound/githubapi"
 	postgres "gitdaily/api/internal/contexts/catalog/adapters/outbound/postgres"
-	"gitdaily/api/internal/contexts/catalog/application/usecases/syncproject"
+	"gitdaily/api/internal/contexts/catalog/application/syncproject"
 	"gitdaily/api/internal/shared/github"
 	"gitdaily/api/internal/testutil"
 	"net/http"

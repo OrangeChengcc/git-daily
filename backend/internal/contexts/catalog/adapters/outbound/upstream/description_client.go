@@ -5,7 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	generatedescriptions "gitdaily/api/internal/contexts/catalog/application/usecases/generatedescriptions"
+	"gitdaily/api/internal/contexts/catalog/application/generatedescriptions"
 	"io"
 	"net/http"
 	"strings"

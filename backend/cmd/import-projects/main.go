@@ -10,7 +10,7 @@ import (
 	"gitdaily/api/internal/config"
 	projectsdb "gitdaily/api/internal/contexts/catalog/adapters/outbound/postgres"
 	projectscache "gitdaily/api/internal/contexts/catalog/adapters/outbound/redis"
-	"gitdaily/api/internal/contexts/catalog/application/usecases/importproject"
+	"gitdaily/api/internal/contexts/catalog/application/importproject"
 	"gitdaily/api/internal/platform/postgres"
 	"log/slog"
 	"os"

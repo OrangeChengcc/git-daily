@@ -4,8 +4,8 @@ import (
 	"context"
 	"fmt"
 
-	"gitdaily/api/internal/contexts/discovery/application/queries/listdaily"
-	"gitdaily/api/internal/contexts/discovery/application/usecases/generatedaily"
+	"gitdaily/api/internal/contexts/discovery/application/generatedaily"
+	"gitdaily/api/internal/contexts/discovery/application/listdaily"
 
 	"gitdaily/api/internal/contexts/discovery/domain"
 	"time"

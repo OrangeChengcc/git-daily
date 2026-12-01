@@ -3,7 +3,7 @@ package http
 import (
 	"encoding/json"
 	"gitdaily/api/internal/adapters/inbound/http/projectview"
-	"gitdaily/api/internal/contexts/catalog/application/queries/listprojects"
+	"gitdaily/api/internal/contexts/catalog/application/listprojects"
 	"log/slog"
 	"net/http"
 

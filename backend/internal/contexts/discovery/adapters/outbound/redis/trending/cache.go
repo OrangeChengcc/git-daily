@@ -3,7 +3,7 @@ package redis
 import (
 	"context"
 	"encoding/json"
-	"gitdaily/api/internal/contexts/discovery/application/queries/listtrending"
+	"gitdaily/api/internal/contexts/discovery/application/listtrending"
 	"time"
 
 	"github.com/redis/go-redis/v9"
