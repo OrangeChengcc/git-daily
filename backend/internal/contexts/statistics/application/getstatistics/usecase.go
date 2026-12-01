@@ -31,6 +31,12 @@ func (u *UseCase) Execute(ctx context.Context) (Totals, error) {
 			return totals, nil
 		}
 	}
+	return u.Refresh(ctx)
+}
+
+// Refresh bypasses the cached snapshot after a committed write so the writer
+// sees its own visit and later reads observe the fresh totals.
+func (u *UseCase) Refresh(ctx context.Context) (Totals, error) {
 	totals, err := u.store.Get(ctx)
 	if err != nil {
 		return Totals{}, err

@@ -159,7 +159,7 @@ func (u *UseCase) Sync(ctx context.Context, force bool) (syncErr error) {
 		if err != nil {
 			return err
 		}
-		if repo.ID != candidate.ID || repo.Visibility != "public" || repo.Disabled {
+		if repo.ID != candidate.ID || !github.Visibility(repo.Visibility).IsPublic() || repo.Disabled {
 			return fmt.Errorf("Top100 candidate identity or availability changed")
 		}
 		if _, err := u.importer.Execute(ctx, repo); err != nil {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	source "gitdaily/api/internal/shared/github"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -11,7 +12,7 @@ import (
 )
 
 func (c *Client) GetRepository(ctx context.Context, id string) (Repository, error) {
-	if !repositoryID.MatchString(id) {
+	if !source.RepositoryRef(id).Valid() {
 		return Repository{}, fmt.Errorf("invalid repository identifier")
 	}
 	repo, err := c.getRepository(ctx, "/repos/"+id)
@@ -67,7 +68,7 @@ func (c *Client) getRepository(ctx context.Context, path string) (Repository, er
 	if err := c.getJSON(ctx, path, &repo, 2<<20); err != nil {
 		return Repository{}, err
 	}
-	if repo.ID <= 0 || repo.Stars == nil || repo.Forks == nil || *repo.Stars < 0 || *repo.Forks < 0 || repo.OpenIssues < 0 || repo.Name == "" || !repositoryID.MatchString(repo.FullName) || repo.HTMLURL == "" || repo.CloneURL == "" || repo.SSHURL == "" || repo.SubscribersCount == nil || *repo.SubscribersCount < 0 || (repo.Visibility != "public" && repo.Visibility != "private" && repo.Visibility != "internal") || repo.CreatedAt.IsZero() || repo.UpdatedAt.IsZero() {
+	if repo.ID <= 0 || repo.Stars == nil || repo.Forks == nil || *repo.Stars < 0 || *repo.Forks < 0 || repo.OpenIssues < 0 || repo.Name == "" || !source.RepositoryRef(repo.FullName).Valid() || repo.HTMLURL == "" || repo.CloneURL == "" || repo.SSHURL == "" || repo.SubscribersCount == nil || *repo.SubscribersCount < 0 || !source.Visibility(repo.Visibility).Valid() || repo.CreatedAt.IsZero() || repo.UpdatedAt.IsZero() {
 		return Repository{}, fmt.Errorf("incomplete GitHub repository data")
 	}
 	if repo.Topics == nil {

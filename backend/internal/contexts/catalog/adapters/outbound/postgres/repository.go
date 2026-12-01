@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	catalogapi "gitdaily/api/internal/contexts/catalog/contracts"
+	"gitdaily/api/internal/contexts/catalog/domain"
 	"gitdaily/api/internal/platform/postgres"
 	"gitdaily/api/internal/shared/github"
 	"time"
@@ -51,34 +52,36 @@ func (r *Repository) MarkSyncFailed(ctx context.Context, id string) error {
 func (r *Repository) ConfigureCheckInterval(interval time.Duration) { r.checkInterval = interval }
 
 func (r *Repository) Save(ctx context.Context, id string, repo github.Repository) error {
-	// A private Star payload must revoke public access even when details are sparse.
-	if repo.Visibility == "private" || repo.Visibility == "internal" {
-		return r.database.WithContext(ctx).Table("projects").Where("id=?", id).Update("visibility", repo.Visibility).Error
+	tx := r.database.WithContext(ctx).Begin()
+	if tx.Error != nil {
+		return tx.Error
 	}
-	// Star-list payloads can omit full-detail fields. New projects may show a
-	// preview, but stay due for their first complete metadata check.
-	if repo.SubscribersCount == nil {
-		tx := r.database.WithContext(ctx).Begin()
-		err := tx.Error
-		if err != nil {
+	defer tx.Rollback()
+	var synced pgtype.Timestamptz
+	if err := tx.Raw("SELECT synced_at FROM projects WHERE id=? FOR UPDATE", id).Row().Scan(&synced); err != nil {
+		return err
+	}
+	change := domain.MetadataUpdate{
+		Visibility:       github.Visibility(repo.Visibility),
+		SubscribersCount: repo.SubscribersCount,
+		Synced:           synced.Valid,
+	}.Apply()
+	switch {
+	case change.RevokePublicAccess:
+		if err := tx.Table("projects").Where("id=?", id).Update("visibility", repo.Visibility).Error; err != nil {
 			return err
 		}
-		defer tx.Rollback()
-		var synced pgtype.Timestamptz
-		if err := tx.Raw("SELECT synced_at FROM projects WHERE id=? FOR UPDATE", id).Row().Scan(&synced); err != nil {
-			return err
-		}
-		if synced.Valid {
-			return nil
-		}
+	case change.SavePreview:
 		if _, err := r.queries.WithTx(tx).SaveGitHubMetadata(ctx, githubMetadataParams(id, repo)); err != nil {
 			return err
 		}
-		return tx.Commit().Error
+	case change.SaveMetadata:
+		now := time.Now()
+		if _, err := saveCheckedMetadata(ctx, r.queries.WithTx(tx), id, repo, now, now.Add(r.checkInterval)); err != nil {
+			return err
+		}
 	}
-	now := time.Now()
-	_, err := r.SaveChecked(ctx, id, repo, now, now.Add(r.checkInterval))
-	return err
+	return tx.Commit().Error
 }
 
 func githubMetadataParams(id string, repo github.Repository) saveGitHubMetadataParams {

@@ -3,6 +3,7 @@ package githubapi
 import (
 	"context"
 	"fmt"
+	source "gitdaily/api/internal/shared/github"
 	"net/url"
 	"strconv"
 )
@@ -21,7 +22,7 @@ func (c *Client) SearchRepositories(ctx context.Context, query string, page int)
 		return SearchResult{}, fmt.Errorf("GitHub search returned incomplete results")
 	}
 	for _, repo := range result.Items {
-		if repo.ID <= 0 || !repositoryID.MatchString(repo.FullName) {
+		if repo.ID <= 0 || !source.RepositoryRef(repo.FullName).Valid() {
 			return SearchResult{}, fmt.Errorf("invalid repository in GitHub search")
 		}
 	}

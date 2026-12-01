@@ -5,6 +5,7 @@ import (
 	"fmt"
 	discoveryapi "gitdaily/api/internal/contexts/discovery/contracts"
 	"gitdaily/api/internal/platform/githubhttp"
+	source "gitdaily/api/internal/shared/github"
 	"io"
 	"net/http"
 	"regexp"
@@ -77,7 +78,7 @@ func parseTrending(reader io.Reader, period string) ([]TrendingEntry, error) {
 					for child := n.FirstChild; child != nil; child = child.NextSibling {
 						if child.Type == html.ElementNode && child.Data == "a" {
 							path := strings.TrimPrefix(attribute(child, "href"), "/")
-							if repositoryID.MatchString(path) {
+							if source.RepositoryRef(path).Valid() {
 								repository = path
 								return
 							}

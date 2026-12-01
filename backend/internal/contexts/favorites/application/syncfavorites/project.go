@@ -5,11 +5,11 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"strings"
 	"time"
 
 	"gitdaily/api/internal/contexts/favorites/application/favoriteerr"
 	favoritesapi "gitdaily/api/internal/contexts/favorites/contracts"
+	"gitdaily/api/internal/contexts/favorites/domain"
 	"gitdaily/api/internal/shared/github"
 )
 
@@ -18,31 +18,32 @@ func (u *UseCase) syncUserBatch(ctx context.Context, userID string, items []favo
 	if err != nil {
 		return err
 	}
-	byGitHubID := make(map[int64]string, len(resolvedRows))
-	byPath := make(map[string]string, len(resolvedRows))
-	for _, row := range resolvedRows {
-		if row.GitHubID > 0 {
-			byGitHubID[row.GitHubID] = row.ProjectID
-		}
-		if row.RepositoryPath != "" {
-			byPath[strings.ToLower(row.RepositoryPath)] = row.ProjectID
-		}
-	}
-	favorites := make([]SyncedFavorite, 0, len(items))
-	imported := false
+	stars := make([]domain.Star, 0, len(items))
+	byGitHubID := make(map[int64]github.Repository, len(items))
 	for _, item := range items {
-		projectID := byGitHubID[item.Repository.ID]
+		stars = append(stars, domain.Star{
+			GitHubID: item.Repository.ID, Path: item.Repository.FullName,
+			Visibility: github.Visibility(item.Repository.Visibility), StarredAt: item.StarredAt,
+		})
+		byGitHubID[item.Repository.ID] = item.Repository
+	}
+	known := make([]domain.ResolvedProject, 0, len(resolvedRows))
+	for _, row := range resolvedRows {
+		known = append(known, domain.ResolvedProject{GitHubID: row.GitHubID, Path: row.RepositoryPath, ID: row.ProjectID})
+	}
+	plan := domain.PlanSync(stars, known)
+	favorites := make([]SyncedFavorite, 0, len(plan.Favorites))
+	imported := false
+	for _, favorite := range plan.Favorites {
+		projectID := favorite.ProjectID
 		if projectID == "" {
-			projectID = byPath[strings.ToLower(item.Repository.FullName)]
-		}
-		if projectID == "" {
-			projectID, err = u.ensureProjectWithoutInvalidation(ctx, item.Repository)
+			projectID, err = u.ensureProjectWithoutInvalidation(ctx, byGitHubID[favorite.Star.GitHubID])
 			if err != nil {
 				return err
 			}
 			imported = true
 		}
-		favorites = append(favorites, SyncedFavorite{ProjectID: projectID, StarredAt: item.StarredAt})
+		favorites = append(favorites, SyncedFavorite{ProjectID: projectID, StarredAt: favorite.Star.StarredAt})
 	}
 	if err := store.AddSyncedBatch(ctx, userID, favorites); err != nil {
 		return err
@@ -64,7 +65,7 @@ func (u *UseCase) ensureProjectWithoutInvalidation(ctx context.Context, repo git
 }
 
 func (u *UseCase) ensureProjectWithInvalidation(ctx context.Context, repo github.Repository, invalidate bool) (string, error) {
-	if repo.Visibility != "public" {
+	if !github.Visibility(repo.Visibility).IsPublic() {
 		return "", favoriteerr.ErrProjectNotFound
 	}
 	if u.projectRepo == nil {

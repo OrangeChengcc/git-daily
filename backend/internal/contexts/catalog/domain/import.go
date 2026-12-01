@@ -1,6 +1,10 @@
 package domain
 
-import "errors"
+import (
+	"errors"
+
+	"gitdaily/api/internal/shared/github"
+)
 
 var (
 	ErrIncompleteMetadata = errors.New("full repository metadata is required for import")
@@ -20,7 +24,7 @@ type ImportCandidate struct {
 }
 
 func (c ImportCandidate) ValidateMetadata() error {
-	if c.GitHubID <= 0 || c.Name == "" || c.FullName == "" || c.Stars == nil || c.Forks == nil || c.Subscribers == nil {
+	if c.GitHubID <= 0 || c.Name == "" || !github.RepositoryRef(c.FullName).Valid() || c.Stars == nil || c.Forks == nil || c.Subscribers == nil {
 		return ErrIncompleteMetadata
 	}
 	return nil
@@ -30,7 +34,7 @@ func (c ImportCandidate) ValidateMetadata() error {
 // or its visibility changed. A new ID is issued only for a public repository.
 func (c ImportCandidate) ResolveID(existingID string, existingGitHubID *int64) (string, error) {
 	if existingID == "" {
-		if c.Visibility != "public" {
+		if !github.Visibility(c.Visibility).IsPublic() {
 			return "", ErrPrivateImport
 		}
 		return c.FullName, nil

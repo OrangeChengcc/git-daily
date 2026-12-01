@@ -31,8 +31,7 @@ type README = source.README
 var ErrNoREADME = source.ErrNoREADME
 
 var (
-	repositoryID = regexp.MustCompile(`^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$`)
-	commitID     = regexp.MustCompile(`^[0-9a-f]{40}$`)
+	commitID = regexp.MustCompile(`^[0-9a-f]{40}$`)
 )
 
 type Client struct {

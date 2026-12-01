@@ -5,11 +5,12 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	source "gitdaily/api/internal/shared/github"
 	"net/http"
 )
 
 func (c *Client) GetREADME(ctx context.Context, id string) (README, error) {
-	if !repositoryID.MatchString(id) {
+	if !source.RepositoryRef(id).Valid() {
 		return README{}, fmt.Errorf("invalid repository identifier")
 	}
 	// Pin the snapshot to a repository commit. The README response's sha is a

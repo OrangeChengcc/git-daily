@@ -82,26 +82,30 @@ func (u *UseCase) SyncUser(ctx context.Context, userID string) error {
 		}
 		return err
 	}
-	publicItems := make([]favoritesapi.StarredRepository, 0, len(items))
-	for _, item := range items {
-		if item.Repository.Visibility == "public" {
-			publicItems = append(publicItems, item)
-		} else if u.projectRepo != nil && (item.Repository.Visibility == "private" || item.Repository.Visibility == "internal") {
+	if u.projectRepo != nil {
+		for _, item := range items {
+			if !github.Visibility(item.Repository.Visibility).RevokesPublicAccess() {
+				continue
+			}
 			id, err := u.store.FindProject(ctx, item.Repository.ID, item.Repository.FullName)
-			if err == nil {
-				if err := u.projectRepo.Save(ctx, id, item.Repository); err != nil {
-					return err
-				}
-			} else if !errors.Is(err, favoriteerr.ErrProjectNotFound) {
+			if errors.Is(err, favoriteerr.ErrProjectNotFound) {
+				continue
+			}
+			if err != nil {
+				return err
+			}
+			if err := u.projectRepo.Save(ctx, id, item.Repository); err != nil {
 				return err
 			}
 		}
 	}
-	items = publicItems
 	if batchStore, ok := u.store.(BatchSyncStore); ok && u.projectRepo != nil {
 		return u.syncUserBatch(ctx, userID, items, started, batchStore)
 	}
 	for _, item := range items {
+		if !github.Visibility(item.Repository.Visibility).IsPublic() {
+			continue
+		}
 		projectID, err := u.EnsureProject(ctx, item.Repository)
 		if err != nil {
 			return err

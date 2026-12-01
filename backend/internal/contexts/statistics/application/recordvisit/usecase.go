@@ -35,6 +35,9 @@ type VisitDeduplicator interface {
 
 type TotalsReader interface {
 	Execute(context.Context) (getstatistics.Totals, error)
+	// Refresh bypasses the cached snapshot so a committed visit is visible to
+	// its own writer and replaces the stale public snapshot.
+	Refresh(context.Context) (getstatistics.Totals, error)
 }
 
 type UseCase struct {
@@ -72,5 +75,5 @@ func (u *UseCase) Execute(ctx context.Context, id string) (getstatistics.Totals,
 	}
 	// The increment succeeded, so a failure while reading totals must retain the
 	// claim and avoid counting the same visit again on an ambiguous retry.
-	return u.totals.Execute(ctx)
+	return u.totals.Refresh(ctx)
 }

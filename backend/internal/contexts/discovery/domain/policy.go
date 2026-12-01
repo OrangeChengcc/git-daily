@@ -6,7 +6,7 @@ import (
 
 func StarTier(stars int64) int {
 	switch {
-	case stars < 1000:
+	case stars < MinDailyStars:
 		return -1
 	case stars < 10000:
 		return 0
@@ -29,7 +29,7 @@ func SelectCandidates(candidates []DailyCandidate, count int, shuffle func(int, 
 	seen := make(map[string]bool, len(candidates))
 	for _, candidate := range candidates {
 		tier := StarTier(candidate.Stars)
-		if tier >= 0 && !seen[candidate.ProjectID] {
+		if candidate.Eligible() && tier >= 0 && !seen[candidate.ProjectID] {
 			pools[tier] = append(pools[tier], candidate.ProjectID)
 			seen[candidate.ProjectID] = true
 		}

@@ -4,10 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"regexp"
 	"time"
 
 	catalogapi "gitdaily/api/internal/contexts/catalog/contracts"
+	"gitdaily/api/internal/shared/github"
 )
 
 var (
@@ -15,8 +15,6 @@ var (
 	ErrProjectNotFound   = errors.New("project not found")
 	ErrReadmeUnavailable = errors.New("README unavailable")
 )
-
-var projectIDPattern = regexp.MustCompile(`^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$`)
 
 type Store interface {
 	ReadDetail(context.Context, string, DetailOptions) (*ReadmeDetail, string, error)
@@ -56,7 +54,7 @@ type ReadmeDetail struct {
 }
 
 func (u *UseCase) Detail(ctx context.Context, id string, options DetailOptions) (DetailResult, error) {
-	if !projectIDPattern.MatchString(id) {
+	if !github.RepositoryRef(id).Valid() {
 		return DetailResult{}, ErrInvalidProjectID
 	}
 	project, err := u.projects.GetProject(ctx, id)
