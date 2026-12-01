@@ -473,3 +473,24 @@ func (f *metadataFixture) GetRepositoryByID(context.Context, int64) (githubapi.R
 	f.calls++
 	return githubapi.Repository{}, f.err
 }
+
+// GitHub may omit visibility on some payloads; an unknown value must not fail
+// the update or overwrite the stored visibility, which would revoke access.
+func TestSavePreservesStoredVisibilityWhenGitHubOmitsIt(t *testing.T) {
+	ctx, db := testutil.Database(t)
+	if err := db.Exec(`INSERT INTO projects(id, visibility) VALUES ('owner/repo', 'public')`).Error; err != nil {
+		t.Fatal(err)
+	}
+	subscribers := int64(0)
+	repo := githubapi.Repository{ID: 42, Name: "repo", FullName: "owner/repo", Topics: []string{}, SubscribersCount: &subscribers}
+	if err := NewRepository(db).Save(ctx, "owner/repo", repo); err != nil {
+		t.Fatalf("unknown visibility must not fail the metadata update: %v", err)
+	}
+	var visibility string
+	if err := db.Raw("SELECT visibility FROM projects WHERE id = ?", "owner/repo").Scan(&visibility).Error; err != nil {
+		t.Fatal(err)
+	}
+	if visibility != "public" {
+		t.Fatalf("stored visibility must be preserved, got %q", visibility)
+	}
+}
