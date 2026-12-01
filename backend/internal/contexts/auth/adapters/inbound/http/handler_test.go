@@ -6,7 +6,11 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
-	application "gitdaily/api/internal/contexts/auth/application"
+	"gitdaily/api/internal/contexts/auth/application/beginlogin"
+	"gitdaily/api/internal/contexts/auth/application/completelogin"
+	"gitdaily/api/internal/contexts/auth/application/currentuser"
+	"gitdaily/api/internal/contexts/auth/application/identity"
+	"gitdaily/api/internal/contexts/auth/application/logout"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -16,8 +20,8 @@ import (
 )
 
 type memoryStore struct {
-	flows      map[string]application.Flow
-	sessions   map[string]application.Session
+	flows      map[string]identity.Flow
+	sessions   map[string]identity.Session
 	fail       bool
 	sessionErr error
 	limitRetry time.Duration
@@ -28,7 +32,7 @@ func (s *memoryStore) AllowLogin(_ context.Context, _, _ string) (time.Duration,
 	return s.limitRetry, s.limitErr
 }
 
-func (s *memoryStore) SaveFlow(_ context.Context, state, browser string, flow application.Flow) error {
+func (s *memoryStore) SaveFlow(_ context.Context, state, browser string, flow identity.Flow) error {
 	if s.fail {
 		return errors.New("unavailable")
 	}
@@ -36,19 +40,19 @@ func (s *memoryStore) SaveFlow(_ context.Context, state, browser string, flow ap
 	return nil
 }
 
-func (s *memoryStore) ConsumeFlow(_ context.Context, state, browser string) (application.Flow, error) {
+func (s *memoryStore) ConsumeFlow(_ context.Context, state, browser string) (identity.Flow, error) {
 	if s.fail {
-		return application.Flow{}, errors.New("unavailable")
+		return identity.Flow{}, errors.New("unavailable")
 	}
 	flow, ok := s.flows[state+browser]
 	if !ok {
-		return application.Flow{}, application.ErrNotFound
+		return identity.Flow{}, identity.ErrNotFound
 	}
 	delete(s.flows, state+browser)
 	return flow, nil
 }
 
-func (s *memoryStore) SaveSession(_ context.Context, token string, session application.Session, _ time.Duration) error {
+func (s *memoryStore) SaveSession(_ context.Context, token string, session identity.Session, _ time.Duration) error {
 	if s.fail {
 		return errors.New("unavailable")
 	}
@@ -59,7 +63,7 @@ func (s *memoryStore) SaveSession(_ context.Context, token string, session appli
 	return nil
 }
 
-func (s *memoryStore) ReplaceSession(ctx context.Context, previous, token string, session application.Session, ttl time.Duration) error {
+func (s *memoryStore) ReplaceSession(ctx context.Context, previous, token string, session identity.Session, ttl time.Duration) error {
 	if err := s.SaveSession(ctx, token, session, ttl); err != nil {
 		return err
 	}
@@ -67,13 +71,13 @@ func (s *memoryStore) ReplaceSession(ctx context.Context, previous, token string
 	return nil
 }
 
-func (s *memoryStore) GetSession(_ context.Context, token string) (application.Session, error) {
+func (s *memoryStore) GetSession(_ context.Context, token string) (identity.Session, error) {
 	if s.fail {
-		return application.Session{}, errors.New("unavailable")
+		return identity.Session{}, errors.New("unavailable")
 	}
 	session, ok := s.sessions[token]
 	if !ok {
-		return application.Session{}, application.ErrNotFound
+		return identity.Session{}, identity.ErrNotFound
 	}
 	return session, nil
 }
@@ -87,27 +91,27 @@ func (s *memoryStore) DeleteSession(_ context.Context, token string) error {
 }
 
 type fakeUsers struct {
-	user    application.User
+	user    identity.User
 	saves   int
 	fail    bool
 	missing bool
 }
 
-func (u *fakeUsers) Upsert(_ context.Context, p application.Profile) (application.User, error) {
+func (u *fakeUsers) Upsert(_ context.Context, p identity.Profile) (identity.User, error) {
 	if u.fail {
-		return application.User{}, errors.New("unavailable")
+		return identity.User{}, errors.New("unavailable")
 	}
 	u.saves++
 	u.user.GitHubID, u.user.GitHubLogin = p.ID, p.Login
 	return u.user, nil
 }
 
-func (u *fakeUsers) Get(_ context.Context, _ string) (application.User, error) {
+func (u *fakeUsers) Get(_ context.Context, _ string) (identity.User, error) {
 	if u.fail {
-		return application.User{}, errors.New("unavailable")
+		return identity.User{}, errors.New("unavailable")
 	}
 	if u.missing {
-		return application.User{}, application.ErrNotFound
+		return identity.User{}, identity.ErrNotFound
 	}
 	return u.user, nil
 }
@@ -123,23 +127,51 @@ func (o *fakeOAuth) AuthorizationURL(state, challenge string) string {
 	return "https://github.com/login/oauth/authorize?" + url.Values{"state": {state}, "code_challenge": {challenge}}.Encode()
 }
 
-func (o *fakeOAuth) Authenticate(_ context.Context, code, verifier string) (application.Profile, error) {
+func (o *fakeOAuth) Authenticate(_ context.Context, code, verifier string) (identity.Profile, error) {
 	o.calls++
 	o.verifier = verifier
 	if o.err != nil {
-		return application.Profile{}, o.err
+		return identity.Profile{}, o.err
 	}
 	if o.fail || code != "test-code" {
-		return application.Profile{}, errors.New("rejected")
+		return identity.Profile{}, errors.New("rejected")
 	}
-	return application.Profile{ID: 123, Login: "octocat"}, nil
+	return identity.Profile{ID: 123, Login: "octocat"}, nil
 }
 
 func testHandler() (*Handler, *memoryStore, *fakeUsers, *fakeOAuth) {
-	s := &memoryStore{flows: map[string]application.Flow{}, sessions: map[string]application.Session{}}
-	u := &fakeUsers{user: application.User{ID: "eef10808-a52f-4826-bac0-d8552c58da50", RegistrationNumber: 1}}
+	s := &memoryStore{flows: map[string]identity.Flow{}, sessions: map[string]identity.Session{}}
+	u := &fakeUsers{user: identity.User{ID: "eef10808-a52f-4826-bac0-d8552c58da50", RegistrationNumber: 1}}
 	o := &fakeOAuth{}
-	return NewHandler(application.NewService(u, s, o, nil, 7*24*time.Hour), Options{AppBaseURL: "http://127.0.0.1:8766", SessionTTL: 7 * 24 * time.Hour, Enabled: true}), s, u, o
+	return NewHandler(newServices(u, s, o, nil, 7*24*time.Hour), Options{AppBaseURL: "http://127.0.0.1:8766", SessionTTL: 7 * 24 * time.Hour, Enabled: true}), s, u, o
+}
+
+type testAuthStore interface {
+	LoginRateLimiter
+	beginlogin.Store
+	completelogin.Store
+	currentuser.Store
+	logout.Store
+}
+
+type testAuthUsers interface {
+	completelogin.Users
+	currentuser.Users
+}
+
+type testAuthOAuth interface {
+	beginlogin.OAuth
+	completelogin.OAuth
+}
+
+func newServices(users testAuthUsers, store testAuthStore, oauth testAuthOAuth, tokens identity.TokenStore, ttl time.Duration) Services {
+	return Services{
+		AllowLogin:    store,
+		BeginLogin:    beginlogin.New(store, oauth),
+		CompleteLogin: completelogin.New(users, store, oauth, tokens, ttl),
+		CurrentUser:   currentuser.New(users, store),
+		Logout:        logout.New(store),
+	}
 }
 
 func request(h http.Handler, method, path string, cookies ...*http.Cookie) *httptest.ResponseRecorder {
@@ -185,7 +217,7 @@ func TestLoginSessionAndLogout(t *testing.T) {
 	state, browser := begin(t, h, "/trending?period=weekly")
 	flow := store.flows[state+browser.Value]
 	startURL, _ := url.Parse(oauth.AuthorizationURL(state, "unused"))
-	if !application.ValidToken(state) || !application.ValidToken(browser.Value) || !application.ValidToken(flow.Verifier) || startURL.Query().Get("state") != state {
+	if !identity.ValidToken(state) || !identity.ValidToken(browser.Value) || !identity.ValidToken(flow.Verifier) || startURL.Query().Get("state") != state {
 		t.Fatal("login secrets must use independent cryptographic random values")
 	}
 	if state == browser.Value || state == flow.Verifier {
@@ -194,8 +226,8 @@ func TestLoginSessionAndLogout(t *testing.T) {
 	if !browser.HttpOnly || browser.Secure || browser.SameSite != http.SameSiteLaxMode || browser.MaxAge != 600 {
 		t.Fatal("incorrect local flow cookie", browser)
 	}
-	oldToken := application.RandomToken()
-	store.sessions[oldToken] = application.Session{UserID: users.user.ID, ExpiresAt: time.Now().Add(time.Hour)}
+	oldToken := identity.RandomToken()
+	store.sessions[oldToken] = identity.Session{UserID: users.user.ID, ExpiresAt: time.Now().Add(time.Hour)}
 	w := request(h.Routes(), "GET", "/github/callback?code=test-code&state="+state, browser, &http.Cookie{Name: h.sessionName, Value: oldToken})
 	if w.Code != 302 || w.Header().Get("Location") != h.options.AppBaseURL+"/trending?period=weekly" {
 		t.Fatal("callback failed", w.Code, w.Header())
@@ -215,8 +247,8 @@ func TestLoginSessionAndLogout(t *testing.T) {
 	}
 	w = request(h.Routes(), "GET", "/me", cookie)
 	var body struct {
-		User    *application.User `json:"user"`
-		Enabled bool              `json:"loginEnabled"`
+		User    *identity.User `json:"user"`
+		Enabled bool           `json:"loginEnabled"`
 	}
 	if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil || body.User == nil || body.User.GitHubLogin != "octocat" || !body.Enabled {
 		t.Fatal("me", w.Body.String(), err)
@@ -245,8 +277,8 @@ func TestLoginSessionAndLogout(t *testing.T) {
 
 func TestCallbackSessionWriteFailurePreservesPreviousLogin(t *testing.T) {
 	h, store, users, _ := testHandler()
-	previous := application.RandomToken()
-	store.sessions[previous] = application.Session{UserID: users.user.ID, ExpiresAt: time.Now().Add(time.Hour)}
+	previous := identity.RandomToken()
+	store.sessions[previous] = identity.Session{UserID: users.user.ID, ExpiresAt: time.Now().Add(time.Hour)}
 	state, browser := begin(t, h, "/trending")
 	store.sessionErr = errors.New("session write rejected")
 	cookie := &http.Cookie{Name: h.sessionName, Value: previous}
@@ -273,7 +305,7 @@ func TestCallbackBrowserBindingAndReplay(t *testing.T) {
 	h, store, users, oauth := testHandler()
 	state, browser := begin(t, h, "/")
 	path := "/github/callback?code=test-code&state=" + state
-	wrong := &http.Cookie{Name: h.flowName, Value: application.RandomToken()}
+	wrong := &http.Cookie{Name: h.flowName, Value: identity.RandomToken()}
 	for _, cookies := range [][]*http.Cookie{nil, {wrong}} {
 		w := request(h.Routes(), "GET", path, cookies...)
 		if !strings.HasSuffix(w.Header().Get("Location"), "error=expired") {
@@ -320,13 +352,13 @@ func TestExpiredSessionsAndStorageOutages(t *testing.T) {
 	for _, mode := range []string{"missing", "expired", "deleted-user", "redis", "database"} {
 		t.Run(mode, func(t *testing.T) {
 			h, store, users, _ := testHandler()
-			token := application.RandomToken()
-			store.sessions[token] = application.Session{UserID: users.user.ID, ExpiresAt: time.Now().Add(time.Hour)}
+			token := identity.RandomToken()
+			store.sessions[token] = identity.Session{UserID: users.user.ID, ExpiresAt: time.Now().Add(time.Hour)}
 			switch mode {
 			case "missing":
 				delete(store.sessions, token)
 			case "expired":
-				store.sessions[token] = application.Session{ExpiresAt: time.Now().Add(-time.Hour)}
+				store.sessions[token] = identity.Session{ExpiresAt: time.Now().Add(-time.Hour)}
 			case "deleted-user":
 				users.missing = true
 			case "redis":
@@ -361,7 +393,7 @@ func TestLogoutRejectsCrossSiteAndPreservesFailedSession(t *testing.T) {
 	store.fail = true
 	r := httptest.NewRequest("POST", "/logout", nil)
 	r.Header.Set("Origin", h.options.AppBaseURL)
-	r.AddCookie(&http.Cookie{Name: h.sessionName, Value: application.RandomToken()})
+	r.AddCookie(&http.Cookie{Name: h.sessionName, Value: identity.RandomToken()})
 	w := httptest.NewRecorder()
 	h.Routes().ServeHTTP(w, r)
 	if w.Code != 503 || len(w.Result().Cookies()) != 0 {
@@ -371,7 +403,7 @@ func TestLogoutRejectsCrossSiteAndPreservesFailedSession(t *testing.T) {
 
 func TestSecureCookiesAndDisabledLogin(t *testing.T) {
 	_, store, users, oauth := testHandler()
-	h := NewHandler(application.NewService(users, store, oauth, nil, time.Hour), Options{AppBaseURL: "https://gitdaily.example", SessionTTL: time.Hour, Enabled: true})
+	h := NewHandler(newServices(users, store, oauth, nil, time.Hour), Options{AppBaseURL: "https://gitdaily.example", SessionTTL: time.Hour, Enabled: true})
 	_, cookie := begin(t, h, "/")
 	if !cookie.Secure || !strings.HasPrefix(cookie.Name, "__Host-") || cookie.Domain != "" || cookie.Path != "/" {
 		t.Fatal("HTTPS cookies must be host bound", cookie)
@@ -400,11 +432,11 @@ func TestPKCEChallenge(t *testing.T) {
 
 func TestSafeReturnTo(t *testing.T) {
 	for _, value := range []string{"", "https://evil.example", "//evil.example", "/\\evil.example", "/%5cevil.example", "/%2fevil.example", "/%0d%0aLocation:evil", "/api/auth/logout", "/login", "javascript:alert(1)", "////evil.example"} {
-		if got := application.SafeReturnTo(value); got != "/" {
+		if got := identity.SafeReturnTo(value); got != "/" {
 			t.Errorf("unsafe return path %q => %q", value, got)
 		}
 	}
-	if got := application.SafeReturnTo("/trending?period=weekly"); got != "/trending?period=weekly" {
+	if got := identity.SafeReturnTo("/trending?period=weekly"); got != "/trending?period=weekly" {
 		t.Fatal("lost valid return path", got)
 	}
 }

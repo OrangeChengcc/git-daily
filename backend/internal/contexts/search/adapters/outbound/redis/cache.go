@@ -3,7 +3,7 @@ package redis
 import (
 	"context"
 	"encoding/json"
-	application "gitdaily/api/internal/contexts/search/application"
+	"gitdaily/api/internal/contexts/search/application/indexing"
 	"time"
 
 	"github.com/redis/go-redis/v9"
@@ -28,7 +28,7 @@ func (c *Cache) Get(ctx context.Context, key string) ([]float32, bool) {
 		return nil, false
 	}
 	var v []float32
-	if json.Unmarshal(data, &v) != nil || !application.ValidVector(v) {
+	if json.Unmarshal(data, &v) != nil || !indexing.ValidVector(v) {
 		return nil, false
 	}
 	return v, true

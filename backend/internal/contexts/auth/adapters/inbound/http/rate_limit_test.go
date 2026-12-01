@@ -2,7 +2,7 @@ package http
 
 import (
 	"errors"
-	application "gitdaily/api/internal/contexts/auth/application"
+	"gitdaily/api/internal/contexts/auth/application/identity"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
@@ -51,8 +51,8 @@ func TestLoginLimiterOutageFailsClosedWithoutBlockingLogout(t *testing.T) {
 	}
 	// The login budget must not prevent checking or revoking an existing session.
 	store.limitRetry = time.Minute
-	token := application.RandomToken()
-	store.sessions[token] = application.Session{UserID: users.user.ID, ExpiresAt: time.Now().Add(time.Hour)}
+	token := identity.RandomToken()
+	store.sessions[token] = identity.Session{UserID: users.user.ID, ExpiresAt: time.Now().Add(time.Hour)}
 	cookie := &http.Cookie{Name: h.sessionName, Value: token}
 	if w := request(h.Routes(), "GET", "/me", cookie); w.Code != 200 {
 		t.Fatal("login limiter blocked session lookup", w.Code)

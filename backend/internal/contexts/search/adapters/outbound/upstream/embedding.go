@@ -5,7 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	application "gitdaily/api/internal/contexts/search/application"
+	"gitdaily/api/internal/contexts/search/application/indexing"
 	"io"
 	"net/http"
 	"strings"
@@ -27,7 +27,7 @@ func (c *Client) Embed(ctx context.Context, inputs []string) ([][]float32, error
 	if c.key == "" {
 		return nil, fmt.Errorf("embedding credentials are not configured")
 	}
-	payload, _ := json.Marshal(map[string]any{"model": c.model, "input": inputs, "dimensions": application.Dimensions, "encoding_format": "float"})
+	payload, _ := json.Marshal(map[string]any{"model": c.model, "input": inputs, "dimensions": indexing.Dimensions, "encoding_format": "float"})
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.endpoint, bytes.NewReader(payload))
 	if err != nil {
 		return nil, fmt.Errorf("invalid embedding endpoint")
@@ -57,7 +57,7 @@ func (c *Client) Embed(ctx context.Context, inputs []string) ([][]float32, error
 	}
 	out := make([][]float32, len(inputs))
 	for _, item := range result.Data {
-		if item.Index < 0 || item.Index >= len(out) || out[item.Index] != nil || !application.ValidVector(item.Embedding) {
+		if item.Index < 0 || item.Index >= len(out) || out[item.Index] != nil || !indexing.ValidVector(item.Embedding) {
 			return nil, fmt.Errorf("invalid embedding vector")
 		}
 		out[item.Index] = item.Embedding

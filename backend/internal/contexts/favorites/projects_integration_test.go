@@ -1,12 +1,13 @@
 package favorites
 
 import (
-	"gitdaily/api/internal/adapters/outbound/github"
 	projectsdb "gitdaily/api/internal/contexts/catalog/adapters/outbound/postgres"
+	"gitdaily/api/internal/contracts/github"
 
 	postgres "gitdaily/api/internal/contexts/favorites/adapters/outbound/postgres"
 
-	application "gitdaily/api/internal/contexts/favorites/application"
+	"gitdaily/api/internal/contexts/favorites/application/queries/listfavorites"
+	"gitdaily/api/internal/contexts/favorites/application/usecases/syncfavorites"
 	"gitdaily/api/internal/testutil"
 	"testing"
 	"time"
@@ -33,7 +34,7 @@ func TestFavoriteProjectsCatalogIntegration(t *testing.T) {
 	if err := repo.AddSynced(ctx, bob, "other/project", time.Now()); err != nil {
 		t.Fatal(err)
 	}
-	service := application.NewService(repo, nil, projectsdb.NewRepository(db))
+	service := listfavorites.New(repo, projectsdb.NewRepository(db))
 	result, err := service.ListProjects(ctx, alice)
 	if err != nil || len(result.Projects) != 2 || result.Projects[0].ID != "saved/newer" || result.Projects[1].ID != "saved/older" || result.Projects[0].Description != "收藏资料" {
 		t.Fatal("favorite project scope, order or catalog hydration failed", result, err)
@@ -58,7 +59,7 @@ func TestBatchFavoriteSyncRepository(t *testing.T) {
 	if err != nil || len(resolved) != 2 {
 		t.Fatal("batch project resolution failed", resolved, err)
 	}
-	if err := repo.AddSyncedBatch(ctx, userID, []application.SyncedFavorite{{ProjectID: "batch/one", StarredAt: items[0].StarredAt}, {ProjectID: "batch/two", StarredAt: items[1].StarredAt}}); err != nil {
+	if err := repo.AddSyncedBatch(ctx, userID, []syncfavorites.SyncedFavorite{{ProjectID: "batch/one", StarredAt: items[0].StarredAt}, {ProjectID: "batch/two", StarredAt: items[1].StarredAt}}); err != nil {
 		t.Fatal("batch favorite upsert failed", err)
 	}
 	var count int64

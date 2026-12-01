@@ -2,11 +2,11 @@ package search
 
 import (
 	"context"
-	projectsdb "gitdaily/api/internal/contexts/catalog/adapters/outbound/postgres"
 
 	postgres "gitdaily/api/internal/contexts/search/adapters/outbound/postgres"
 
-	application "gitdaily/api/internal/contexts/search/application"
+	"gitdaily/api/internal/contexts/search/application/indexprojects"
+	"gitdaily/api/internal/contexts/search/application/refreshindex"
 	"gitdaily/api/internal/testutil"
 	"testing"
 )
@@ -37,20 +37,22 @@ func TestScanIndexesOnlyNewChangedOrOutdatedDocuments(t *testing.T) {
 		return value
 	}
 	embed := &countingEmbedder{}
-	s := application.NewService(postgres.NewRepository(db), embed, nil, projectsdb.NewRepository(db))
+	store := postgres.NewRepository(db)
+	refresh := refreshindex.New(store, embed)
+	index := indexprojects.New(store, embed)
 	exec(`INSERT INTO projects(visibility,id,github_name,github_description,archived) VALUES('public','owner/browser','browser','Browser automation',false),('public','owner/os','os','Operating system',false),('public','owner/archived','archived','Archived browser',true)`)
 	if scalar(`SELECT count(*)::text FROM project_tasks WHERE task_type='search' AND next_run_at IS NOT NULL`) != "0" {
 		t.Fatal("new projects queued before a scan")
 	}
-	must(s.Refresh(ctx))
-	n, err := s.ProcessBatch(ctx)
+	must(refresh.Execute(ctx))
+	n, err := index.Execute(ctx)
 	must(err)
 	if n != 2 || len(embed.batches) != 1 || embed.batches[0] != 2 {
 		t.Fatal("scan did not batch only eligible new projects", n, embed.batches)
 	}
 	unchangedDocument := scalar(`SELECT to_jsonb(d)::text FROM project_search_documents d WHERE project_id='owner/os'`)
-	must(s.Refresh(ctx))
-	n, err = s.ProcessBatch(ctx)
+	must(refresh.Execute(ctx))
+	n, err = index.Execute(ctx)
 	must(err)
 	if n != 0 || len(embed.batches) != 1 {
 		t.Fatal("unchanged scan called embedding", n, embed.batches)
@@ -60,15 +62,15 @@ func TestScanIndexesOnlyNewChangedOrOutdatedDocuments(t *testing.T) {
  INSERT INTO project_readmes(project_id,source_url,content_hash,content,content_bytes,fetched_at)
  VALUES('owner/browser','https://example.com/README.md',repeat('a',64),'Browser README',14,now());
  INSERT INTO projects(visibility,id,github_name,github_description) VALUES('public','owner/new','new','New repository')`)
-	n, err = s.ProcessBatch(ctx)
+	n, err = index.Execute(ctx)
 	must(err)
 	if n != 0 || len(embed.batches) != 1 {
 		t.Fatal("content change called embedding before reconciliation")
 	}
-	must(s.Refresh(ctx))
+	must(refresh.Execute(ctx))
 	// A repeated scan must not duplicate pending requests.
-	must(s.Refresh(ctx))
-	n, err = s.ProcessBatch(ctx)
+	must(refresh.Execute(ctx))
+	n, err = index.Execute(ctx)
 	must(err)
 	if n != 2 || len(embed.batches) != 2 || embed.batches[1] != 2 {
 		t.Fatal("scan did not coalesce changes with the new project", n, embed.batches)
@@ -85,8 +87,8 @@ func TestScanIndexesOnlyNewChangedOrOutdatedDocuments(t *testing.T) {
 	exec(`UPDATE project_search_documents SET pipeline_version='old-pipeline' WHERE project_id='owner/browser';
  UPDATE project_search_documents SET embedding_model='old-model' WHERE project_id='owner/os';
  DELETE FROM project_tasks WHERE project_id='owner/browser' AND task_type='search'`)
-	must(s.Refresh(ctx))
-	n, err = s.ProcessBatch(ctx)
+	must(refresh.Execute(ctx))
+	n, err = index.Execute(ctx)
 	must(err)
 	if n != 2 || len(embed.batches) != 3 || embed.batches[2] != 2 {
 		t.Fatal("scan missed changed versions or a missing task", n, embed.batches)
@@ -95,26 +97,26 @@ func TestScanIndexesOnlyNewChangedOrOutdatedDocuments(t *testing.T) {
 	// scan must not reset the failure state or immediately repeat the API call.
 	lastGood := scalar(`SELECT to_jsonb(d)::text FROM project_search_documents d WHERE project_id='owner/browser'`)
 	exec(`UPDATE projects SET github_description='Browser next generation' WHERE id='owner/browser'`)
-	must(s.Refresh(ctx))
+	must(refresh.Execute(ctx))
 	embed.fail = true
-	_, err = s.ProcessBatch(ctx)
+	_, err = index.Execute(ctx)
 	if err == nil || len(embed.batches) != 4 {
 		t.Fatal("expected provider failure", err, embed.batches)
 	}
 	failedTask := scalar(`SELECT to_jsonb(t)::text FROM project_tasks t WHERE project_id='owner/browser' AND task_type='search'`)
-	must(s.Refresh(ctx))
+	must(refresh.Execute(ctx))
 	if failedTask != scalar(`SELECT to_jsonb(t)::text FROM project_tasks t WHERE project_id='owner/browser' AND task_type='search'`) ||
 		lastGood != scalar(`SELECT to_jsonb(d)::text FROM project_search_documents d WHERE project_id='owner/browser'`) {
 		t.Fatal("scan reset failure backoff or lost the last good vector")
 	}
 	embed.fail = false
-	n, err = s.ProcessBatch(ctx)
+	n, err = index.Execute(ctx)
 	must(err)
 	if n != 0 || len(embed.batches) != 4 {
 		t.Fatal("failed request retried before its backoff expired")
 	}
 	exec(`UPDATE project_tasks SET next_run_at=now() WHERE project_id='owner/browser' AND task_type='search'`)
-	n, err = s.ProcessBatch(ctx)
+	n, err = index.Execute(ctx)
 	must(err)
 	if n != 1 || len(embed.batches) != 5 || scalar(`SELECT failure_count::text FROM project_tasks WHERE project_id='owner/browser' AND task_type='search'`) != "0" {
 		t.Fatal("failed task did not recover", n, embed.batches)

@@ -7,7 +7,8 @@ import (
 	"fmt"
 	"gitdaily/api/internal/adapters/outbound/github"
 	"gitdaily/api/internal/contexts/readme/adapters/outbound/renderer"
-	application "gitdaily/api/internal/contexts/readme/application"
+	"gitdaily/api/internal/contexts/readme/application/renderreadmes"
+	"gitdaily/api/internal/contexts/readme/application/syncreadmes"
 	"gitdaily/api/internal/testutil"
 	"os"
 	"strings"
@@ -100,15 +101,15 @@ func TestReadmeRenderPostgresIntegration(t *testing.T) {
 	if row := detail(); row.Html.Valid || row.Content != content {
 		t.Fatal("migration must preserve raw content and leave render pending", row)
 	}
-	service := application.NewService(store, nil, nil, renderer.RenderHTML)
-	if err := service.RenderReadmes(ctx); err != nil {
+	service := renderreadmes.New(store, renderer.RenderHTML)
+	if err := service.Execute(ctx); err != nil {
 		t.Fatal(err)
 	}
 	first := detail()
 	if !first.Html.Valid || !strings.Contains(first.Html.String, "<h1") || !strings.Contains(first.Html.String, "/docs/demo.png") {
 		t.Fatal("saved Markdown was not backfilled", first)
 	}
-	if err := service.RenderReadmes(ctx); err != nil {
+	if err := service.Execute(ctx); err != nil {
 		t.Fatal(err)
 	}
 	if !detail().RenderedAt.Time.Equal(first.RenderedAt.Time) {
@@ -127,7 +128,7 @@ func TestReadmeRenderPostgresIntegration(t *testing.T) {
 		t.Fatal(candidates, err)
 	}
 	stale := candidates[0]
-	if err := service.RenderReadmes(ctx); err != nil {
+	if err := service.Execute(ctx); err != nil {
 		t.Fatal(err)
 	}
 	if strings.Contains(detail().Html.String, "<script") {
@@ -136,24 +137,24 @@ func TestReadmeRenderPostgresIntegration(t *testing.T) {
 
 	// Unchanged Markdown on a new commit must update media URLs and fetched_at.
 	reader := &readmeReader{readme: github.README{Content: content, CommitSHA: strings.Repeat("b", 40), Path: "docs/README.md"}}
-	sync := application.NewService(store, reader, nil, renderer.RenderHTML)
+	sync := syncreadmes.New(store, reader)
 	if _, err := pool.Exec(ctx, `UPDATE project_tasks SET next_run_at=now()-interval '1 hour' WHERE task_type='readme'`); err != nil {
 		t.Fatal(err)
 	}
-	if err := sync.SyncReadmes(ctx); err != nil {
+	if err := sync.Execute(ctx); err != nil {
 		t.Fatal(err)
 	}
 	updated := detail()
 	if reader.calls != 1 || !strings.Contains(updated.Html.String, strings.Repeat("b", 40)+"/docs/demo.png") || !updated.FetchedAt.Time.After(first.FetchedAt.Time) {
 		t.Fatal("commit-only update was skipped", updated)
 	}
-	if err := store.SaveRender(ctx, application.RenderCandidate{ProjectID: stale.ProjectID, SourceURL: stale.SourceUrl, ContentHash: stale.ContentHash, Content: stale.Content}, "stale output"); err != nil {
+	if err := store.SaveRender(ctx, renderreadmes.RenderCandidate{ProjectID: stale.ProjectID, SourceURL: stale.SourceUrl, ContentHash: stale.ContentHash, Content: stale.Content}, "stale output"); err != nil {
 		t.Fatal(err)
 	}
 	if detail().Html.String != updated.Html.String {
 		t.Fatal("outdated backfill overwrote a newer snapshot")
 	}
-	if err := sync.SyncReadmes(ctx); err != nil {
+	if err := sync.Execute(ctx); err != nil {
 		t.Fatal(err)
 	}
 	assertReadmeSummaryTablesRemoved(t, ctx, pool)
@@ -173,7 +174,7 @@ func TestReadmeRenderPostgresIntegration(t *testing.T) {
 	if _, err := provider.Up(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if err := service.RenderReadmes(ctx); err != nil {
+	if err := service.Execute(ctx); err != nil {
 		t.Fatal("reupgrade/backfill", err)
 	}
 }

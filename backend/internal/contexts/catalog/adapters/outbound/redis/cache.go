@@ -4,8 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	application "gitdaily/api/internal/contexts/catalog/application"
 	"gitdaily/api/internal/contexts/catalog/application/queries/listprojects"
+	catalogapi "gitdaily/api/internal/contexts/catalog/contracts"
 	"time"
 
 	"github.com/redis/go-redis/v9"
@@ -81,9 +81,9 @@ func listToCache(value listprojects.Result) listCacheRecord {
 }
 
 func (value listCacheRecord) result() listprojects.Result {
-	var items []application.Project
+	var items []catalogapi.Project
 	if value.Projects != nil {
-		items = make([]application.Project, len(value.Projects))
+		items = make([]catalogapi.Project, len(value.Projects))
 		for i, p := range value.Projects {
 			items[i] = projectFromCache(p)
 		}
@@ -128,7 +128,7 @@ type projectCacheRecord struct {
 	SyncedAt          *time.Time        `json:"syncedAt,omitempty"`
 }
 
-func projectToCache(p application.Project) projectCacheRecord {
+func projectToCache(p catalogapi.Project) projectCacheRecord {
 	result := projectCacheRecord{
 		License:           p.License,
 		GitHubID:          p.GitHubID,
@@ -165,8 +165,8 @@ func projectToCache(p application.Project) projectCacheRecord {
 	return result
 }
 
-func projectFromCache(p projectCacheRecord) application.Project {
-	result := application.Project{
+func projectFromCache(p projectCacheRecord) catalogapi.Project {
+	result := catalogapi.Project{
 		License:           p.License,
 		GitHubID:          p.GitHubID,
 		GitHubName:        p.GitHubName,
@@ -197,7 +197,7 @@ func projectFromCache(p projectCacheRecord) application.Project {
 		SyncedAt:          p.SyncedAt,
 	}
 	if p.Owner != nil {
-		result.Owner = &application.Owner{Login: p.Owner.Login, AvatarURL: p.Owner.AvatarURL}
+		result.Owner = &catalogapi.Owner{Login: p.Owner.Login, AvatarURL: p.Owner.AvatarURL}
 	}
 	return result
 }

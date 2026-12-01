@@ -5,10 +5,12 @@ import (
 	"fmt"
 	"gitdaily/api/internal/adapters/outbound/github"
 	projectsdb "gitdaily/api/internal/contexts/catalog/adapters/outbound/postgres"
+	"gitdaily/api/internal/contexts/catalog/application/usecases/importproject"
 
 	postgres "gitdaily/api/internal/contexts/favorites/adapters/outbound/postgres"
 
-	application "gitdaily/api/internal/contexts/favorites/application"
+	"gitdaily/api/internal/contexts/favorites/application/usecases/syncfavorites"
+	"gitdaily/api/internal/contexts/favorites/application/userlock"
 	"gitdaily/api/internal/testutil"
 	"os"
 	"testing"
@@ -64,10 +66,10 @@ func TestFavoritesImportReusesExistingMetadataIntegration(t *testing.T) {
 	stars, forks, subscribers := int64(500), int64(10), int64(7)
 	repo.Stars, repo.Forks, repo.SubscribersCount = &stars, &forks, &subscribers
 	projectRepo := projectsdb.NewRepository(testutil.GORM(t, pool))
-	if _, err := projectRepo.ImportRepository(ctx, repo); err != nil {
+	if _, err := importproject.New(projectRepo).Execute(ctx, repo); err != nil {
 		t.Fatal(err)
 	}
-	syncer := application.NewSyncService(postgres.NewRepository(testutil.GORM(t, pool)), nil, projectRepo, nil)
+	syncer := syncfavorites.New(postgres.NewRepository(testutil.GORM(t, pool)), nil, projectRepo, nil, &userlock.Locker{})
 	var before string
 	if err := pool.QueryRow(ctx, "SELECT xmin::text FROM projects WHERE id='owner/repo'").Scan(&before); err != nil {
 		t.Fatal(err)

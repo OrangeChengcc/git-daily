@@ -10,6 +10,7 @@ import (
 	"gitdaily/api/internal/adapters/inbound/http/projectview"
 	moduleredis "gitdaily/api/internal/contexts/catalog/adapters/outbound/redis"
 	"gitdaily/api/internal/contexts/catalog/application/queries/listprojects"
+	"gitdaily/api/internal/contexts/catalog/application/usecases/importproject"
 	"gitdaily/api/internal/contexts/catalog/application/usecases/syncproject"
 	"net/http"
 	"net/http/httptest"
@@ -401,16 +402,17 @@ func TestPostgresRedisIntegration(t *testing.T) {
 
 	imported := payload
 	imported.ID, imported.Name, imported.FullName = 10001, "imported", "test/imported"
-	inserted, err := store.ImportRepository(ctx, imported)
-	if err != nil || !inserted {
+	importer := importproject.New(store)
+	result, err := importer.Execute(ctx, imported)
+	if err != nil || !result.Inserted {
 		t.Fatal("new import must atomically insert full metadata", err)
 	}
 	if _, err := pool.Exec(ctx, `UPDATE projects SET description='AI 中文总结' WHERE id='test/imported'`); err != nil {
 		t.Fatal(err)
 	}
 	imported.FullName, imported.Name = "renamed/imported", "renamed"
-	inserted, err = store.ImportRepository(ctx, imported)
-	if err != nil || inserted {
+	result, err = importer.Execute(ctx, imported)
+	if err != nil || result.Inserted {
 		t.Fatal("GitHub numeric ID must deduplicate renamed repositories", err)
 	}
 	var savedID, savedDescription, savedPath string
@@ -419,7 +421,7 @@ func TestPostgresRedisIntegration(t *testing.T) {
 		t.Fatal("reimport must preserve stable ID, Chinese summary while refreshing metadata", err)
 	}
 	imported.ID, imported.FullName = 10002, "test/imported"
-	if _, err := store.ImportRepository(ctx, imported); err == nil {
+	if _, err := importer.Execute(ctx, imported); err == nil {
 		t.Fatal("path reuse by a different GitHub ID must not overwrite the old project")
 	}
 	var duplicateCount int

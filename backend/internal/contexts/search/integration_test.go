@@ -9,7 +9,10 @@ import (
 
 	postgres "gitdaily/api/internal/contexts/search/adapters/outbound/postgres"
 
-	application "gitdaily/api/internal/contexts/search/application"
+	"gitdaily/api/internal/contexts/search/application/indexing"
+	"gitdaily/api/internal/contexts/search/application/indexprojects"
+	"gitdaily/api/internal/contexts/search/application/refreshindex"
+	"gitdaily/api/internal/contexts/search/application/searchprojects"
 	"gitdaily/api/internal/testutil"
 	"net/http/httptest"
 	"os"
@@ -86,7 +89,9 @@ func TestHybridSearchPostgres(t *testing.T) {
 	}
 	embed := &fakeEmbedder{}
 	store := postgres.NewRepository(testutil.GORM(t, pool))
-	s := application.NewService(store, embed, nil, projectsdb.NewRepository(testutil.GORM(t, pool)))
+	search := searchprojects.New(store, embed, nil, projectsdb.NewRepository(testutil.GORM(t, pool)))
+	refresh := refreshindex.New(store, embed)
+	index := indexprojects.New(store, embed)
 	must := func(err error) {
 		t.Helper()
 		if err != nil {
@@ -97,15 +102,15 @@ func TestHybridSearchPostgres(t *testing.T) {
 	_, err = pool.Exec(ctx, `INSERT INTO project_search_documents(project_id,search_text,embedding,content_hash,embedding_model,pipeline_version)
  VALUES('microsoft/playwright','介绍: 旧站内简介',$1::text::public.vector,repeat('a',64),$2,'qwen3-search-v2')`, postgres.VectorText(integrationTestVector(1)), embed.Model())
 	must(err)
-	legacyResult, err := s.Search(ctx, "浏览器")
+	legacyResult, err := search.Search(ctx, "浏览器")
 	must(err)
 	if !legacyResult.Degraded || legacyResult.IndexedProjects != 0 {
 		t.Fatal("legacy embeddings were used before rebuilding", legacyResult)
 	}
-	must(s.Refresh(ctx))
+	must(refresh.Execute(ctx))
 	_, err = pool.Exec(ctx, "UPDATE project_tasks SET next_run_at=now() WHERE task_type='search' AND status<>'processing' AND next_run_at IS NOT NULL")
 	must(err)
-	must(s.Refresh(ctx))
+	must(refresh.Execute(ctx))
 	_, err = pool.Exec(ctx, "UPDATE project_tasks SET next_run_at=now() WHERE task_type='search' AND status<>'processing' AND next_run_at IS NOT NULL")
 	must(err)
 	var count int
@@ -113,12 +118,12 @@ func TestHybridSearchPostgres(t *testing.T) {
 	if count != 2 {
 		t.Fatal("duplicate tasks", count)
 	}
-	jobs, err := store.Claim(ctx, embed.Model(), application.Pipeline, 2)
+	jobs, err := store.Claim(ctx, embed.Model(), indexing.Pipeline, 2)
 	must(err)
 	if len(jobs) != 2 {
 		t.Fatal("jobs not claimed")
 	}
-	must(s.Refresh(ctx))
+	must(refresh.Execute(ctx))
 	_, err = pool.Exec(ctx, "UPDATE project_tasks SET next_run_at=now() WHERE task_type='search' AND status<>'processing' AND next_run_at IS NOT NULL")
 	must(err)
 	var state string
@@ -131,9 +136,9 @@ func TestHybridSearchPostgres(t *testing.T) {
 		if j.ProjectID == "microsoft/playwright" {
 			axis = 0
 		}
-		must(s.PublishIndexJob(ctx, j, integrationTestVector(axis)))
+		must(index.Publish(ctx, j, integrationTestVector(axis)))
 	}
-	result, err := s.Search(ctx, "我想做浏览器自动化")
+	result, err := search.Search(ctx, "我想做浏览器自动化")
 	must(err)
 	if result.Mode != "hybrid" || result.Degraded || len(result.Projects) != 1 || result.Projects[0].ID != "microsoft/playwright" {
 		t.Fatalf("semantic search failed: %+v", result)
@@ -141,7 +146,7 @@ func TestHybridSearchPostgres(t *testing.T) {
 	if result.Projects[0].Description != "" || result.Projects[0].GitHubDescription == nil || *result.Projects[0].GitHubDescription != "Browser automation and testing" {
 		t.Fatal("search must keep localized and GitHub descriptions separate", result.Projects[0])
 	}
-	result, err = s.Search(ctx, "playwright")
+	result, err = search.Search(ctx, "playwright")
 	must(err)
 	if len(result.Projects) == 0 || result.Projects[0].ID != "microsoft/playwright" {
 		t.Fatal("exact lookup failed", result)
@@ -152,7 +157,7 @@ func TestHybridSearchPostgres(t *testing.T) {
 	must(pool.QueryRow(ctx, "SELECT requested_seq FROM project_tasks WHERE project_id='microsoft/playwright' AND task_type='search'").Scan(&beforeSeq))
 	_, err = pool.Exec(ctx, "UPDATE projects SET description='自动化浏览器工具' WHERE id='microsoft/playwright'")
 	must(err)
-	must(s.Refresh(ctx))
+	must(refresh.Execute(ctx))
 	var afterSeq int64
 	must(pool.QueryRow(ctx, "SELECT requested_seq FROM project_tasks WHERE project_id='microsoft/playwright' AND task_type='search'").Scan(&afterSeq))
 	if beforeSeq != afterSeq {
@@ -163,18 +168,18 @@ func TestHybridSearchPostgres(t *testing.T) {
 	if strings.Contains(searchText, "介绍:") || strings.Contains(searchText, "自动化浏览器工具") || !strings.Contains(searchText, "Browser automation and testing") {
 		t.Fatal("embedding source includes local description or lost GitHub description", searchText)
 	}
-	jobs, err = store.Claim(ctx, embed.Model(), application.Pipeline, 2)
+	jobs, err = store.Claim(ctx, embed.Model(), indexing.Pipeline, 2)
 	must(err)
 	if len(jobs) != 0 {
 		t.Fatal("localized description requires re-embedding")
 	}
 	embed.fail = true
-	result, err = s.Search(ctx, "自动化浏览器工具")
+	result, err = search.Search(ctx, "自动化浏览器工具")
 	must(err)
 	if len(result.Projects) != 1 || result.Projects[0].Description != "自动化浏览器工具" {
 		t.Fatal("localized description lost keyword matching or display", result)
 	}
-	result, err = s.Search(ctx, "playwright")
+	result, err = search.Search(ctx, "playwright")
 	must(err)
 	if !result.Degraded || result.Mode != "keyword" || len(result.Projects) != 1 {
 		t.Fatal("keyword fallback failed", result)
@@ -183,46 +188,46 @@ func TestHybridSearchPostgres(t *testing.T) {
 	// Changing content while embedding must discard the old result and preserve the last good document.
 	mustExec := func(query string, args ...any) { t.Helper(); _, err := pool.Exec(ctx, query, args...); must(err) }
 	mustExec("UPDATE projects SET github_description='Browser new features' WHERE id='microsoft/playwright'")
-	must(s.Refresh(ctx))
+	must(refresh.Execute(ctx))
 	_, err = pool.Exec(ctx, "UPDATE project_tasks SET next_run_at=now() WHERE task_type='search' AND status<>'processing' AND next_run_at IS NOT NULL")
 	must(err)
-	jobs, err = store.Claim(ctx, embed.Model(), application.Pipeline, 2)
+	jobs, err = store.Claim(ctx, embed.Model(), indexing.Pipeline, 2)
 	must(err)
 	if len(jobs) != 1 {
 		t.Fatal("missing updated job")
 	}
 	job := jobs[0]
 	mustExec("UPDATE projects SET github_description='Browser latest features' WHERE id='microsoft/playwright'")
-	must(s.PublishIndexJob(ctx, job, integrationTestVector(1)))
+	must(index.Publish(ctx, job, integrationTestVector(1)))
 	var storedHash string
 	must(pool.QueryRow(ctx, "SELECT content_hash FROM project_search_documents WHERE project_id=$1", job.ProjectID).Scan(&storedHash))
 	if storedHash == job.ContentHash {
 		t.Fatal("obsolete embedding replaced good index")
 	}
-	must(s.Refresh(ctx))
+	must(refresh.Execute(ctx))
 	_, err = pool.Exec(ctx, "UPDATE project_tasks SET next_run_at=now() WHERE task_type='search' AND status<>'processing' AND next_run_at IS NOT NULL")
 	must(err)
-	jobs, err = store.Claim(ctx, embed.Model(), application.Pipeline, 2)
+	jobs, err = store.Claim(ctx, embed.Model(), indexing.Pipeline, 2)
 	must(err)
 	if len(jobs) != 1 {
 		t.Fatal("missing latest job")
 	}
 	old := jobs[0]
 	mustExec("UPDATE project_tasks SET lease_until=now()-interval '1 second' WHERE task_type='search' AND project_id=$1", old.ProjectID)
-	jobs, err = store.Claim(ctx, embed.Model(), application.Pipeline, 2)
+	jobs, err = store.Claim(ctx, embed.Model(), indexing.Pipeline, 2)
 	must(err)
 	if len(jobs) != 1 || jobs[0].Claim.Token != old.Claim.Token+1 {
 		t.Fatal("stale lease not recovered")
 	}
-	must(s.PublishIndexJob(ctx, old, integrationTestVector(1)))
-	must(s.PublishIndexJob(ctx, jobs[0], integrationTestVector(0)))
-	result, err = s.Search(ctx, "浏览器")
+	must(index.Publish(ctx, old, integrationTestVector(1)))
+	must(index.Publish(ctx, jobs[0], integrationTestVector(0)))
+	result, err = search.Search(ctx, "浏览器")
 	must(err)
 	if len(result.Projects) != 1 {
 		t.Fatal("recovered job failed", result)
 	}
 	mustExec("UPDATE projects SET archived=true WHERE id='microsoft/playwright'")
-	result, err = s.Search(ctx, "playwright")
+	result, err = search.Search(ctx, "playwright")
 	must(err)
 	if len(result.Projects) != 0 {
 		t.Fatal("archived project leaked", result)
@@ -234,7 +239,7 @@ func TestHybridSearchPostgres(t *testing.T) {
 		args := req.URL.Query()
 		args.Set("q", query)
 		req.URL.RawQuery = args.Encode()
-		testutil.HTTP(http.NewHandler(s).Search)(rec, req)
+		testutil.HTTP(http.NewHandler(search).Search)(rec, req)
 		if rec.Code != 400 {
 			t.Fatal("invalid query accepted", rec.Code)
 		}
@@ -242,7 +247,7 @@ func TestHybridSearchPostgres(t *testing.T) {
 }
 
 func integrationTestVector(axis int) []float32 {
-	v := make([]float32, application.Dimensions)
+	v := make([]float32, indexing.Dimensions)
 	v[axis] = 1
 	return v
 }

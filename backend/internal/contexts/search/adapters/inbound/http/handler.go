@@ -5,7 +5,7 @@ import (
 	"errors"
 	"gitdaily/api/internal/adapters/inbound/http/projectview"
 
-	application "gitdaily/api/internal/contexts/search/application"
+	"gitdaily/api/internal/contexts/search/application/searchprojects"
 	"net/http"
 	"strings"
 	"unicode/utf8"
@@ -13,9 +13,9 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-type Handler struct{ service *application.Service }
+type Handler struct{ service *searchprojects.UseCase }
 
-func NewHandler(service *application.Service) *Handler { return &Handler{service: service} }
+func NewHandler(service *searchprojects.UseCase) *Handler { return &Handler{service: service} }
 
 func (h *Handler) Search(c *gin.Context) {
 	w, r := c.Writer, c.Request
@@ -28,7 +28,7 @@ func (h *Handler) Search(c *gin.Context) {
 		return
 	}
 	response, err := h.service.Search(r.Context(), request.Query)
-	if errors.Is(err, application.ErrCapacity) {
+	if errors.Is(err, searchprojects.ErrCapacity) {
 		w.Header().Set("Retry-After", "1")
 		w.WriteHeader(http.StatusTooManyRequests)
 		_ = json.NewEncoder(w).Encode(ErrorResponse{Error: "搜索请求过于频繁"})
@@ -64,7 +64,7 @@ type SearchResponse struct {
 	IndexedProjects int64         `json:"indexedProjects"`
 }
 
-func newSearchResponse(result application.SearchResult) SearchResponse {
+func newSearchResponse(result searchprojects.SearchResult) SearchResponse {
 	var items []HitResponse
 	if result.Projects != nil {
 		items = make([]HitResponse, len(result.Projects))

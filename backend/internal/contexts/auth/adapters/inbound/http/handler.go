@@ -4,7 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	application "gitdaily/api/internal/contexts/auth/application"
+	"gitdaily/api/internal/contexts/auth/application/beginlogin"
+	"gitdaily/api/internal/contexts/auth/application/completelogin"
+	"gitdaily/api/internal/contexts/auth/application/currentuser"
+	"gitdaily/api/internal/contexts/auth/application/identity"
+	"gitdaily/api/internal/contexts/auth/application/logout"
 	"gitdaily/api/internal/platform/httpx"
 	"net/http"
 	"net/netip"
@@ -21,33 +25,45 @@ type Options struct {
 	TrustedProxies []netip.Prefix
 }
 
+type Services struct {
+	AllowLogin    LoginRateLimiter
+	BeginLogin    *beginlogin.UseCase
+	CompleteLogin *completelogin.UseCase
+	CurrentUser   *currentuser.UseCase
+	Logout        *logout.UseCase
+}
+
+type LoginRateLimiter interface {
+	AllowLogin(context.Context, string, string) (time.Duration, error)
+}
+
 type Handler struct {
-	service     *application.Service
+	services    Services
 	options     Options
 	secure      bool
 	sessionName string
 	flowName    string
 }
 
-func NewHandler(service *application.Service, options Options) *Handler {
+func NewHandler(services Services, options Options) *Handler {
 	appURL, _ := url.Parse(options.AppBaseURL)
 	secure := appURL != nil && appURL.Scheme == "https"
 	sessionName, flowName := "gitdaily_session", "gitdaily_oauth"
 	if secure {
 		sessionName, flowName = "__Host-gitdaily_session", "__Host-gitdaily_oauth"
 	}
-	return &Handler{service: service, options: options, secure: secure, sessionName: sessionName, flowName: flowName}
+	return &Handler{services: services, options: options, secure: secure, sessionName: sessionName, flowName: flowName}
 }
 
 // CurrentUser adapts the HTTP cookie to the authentication service. Dependency
 // outages preserve the browser cookie; only an invalid session clears it.
-func (h *Handler) CurrentUser(w http.ResponseWriter, r *http.Request) (application.User, error) {
+func (h *Handler) CurrentUser(w http.ResponseWriter, r *http.Request) (identity.User, error) {
 	cookie, err := r.Cookie(h.sessionName)
 	if err != nil {
-		return application.User{}, application.ErrNotFound
+		return identity.User{}, identity.ErrNotFound
 	}
-	user, err := h.service.CurrentUser(r.Context(), cookie.Value)
-	if errors.Is(err, application.ErrNotFound) {
+	user, err := h.services.CurrentUser.Execute(r.Context(), cookie.Value)
+	if errors.Is(err, identity.ErrNotFound) {
 		h.clearCookie(w, h.sessionName)
 	}
 	return user, err
@@ -85,12 +101,12 @@ func (h *Handler) Start(c *gin.Context) {
 		return
 	}
 	request := parseLoginRequest(r)
-	result, err := h.service.BeginLogin(r.Context(), request.ReturnTo)
+	result, err := h.services.BeginLogin.Execute(r.Context(), request.ReturnTo)
 	if err != nil {
 		h.fail(w, r, "unavailable")
 		return
 	}
-	h.setCookie(w, h.flowName, result.BrowserToken, application.FlowTTL)
+	h.setCookie(w, h.flowName, result.BrowserToken, identity.FlowTTL)
 	http.Redirect(w, r, result.AuthorizationURL, http.StatusFound)
 }
 
@@ -112,7 +128,7 @@ func (h *Handler) Callback(c *gin.Context) {
 		previous = cookie.Value
 	}
 	request := parseCallbackRequest(r)
-	result, err := h.service.CompleteLogin(r.Context(), application.CompleteLoginInput{
+	result, err := h.services.CompleteLogin.Execute(r.Context(), identity.CompleteLoginInput{
 		State: request.State, BrowserToken: browser, Code: request.Code,
 		Denied: request.Denied, PreviousSession: previous,
 	})
@@ -121,7 +137,7 @@ func (h *Handler) Callback(c *gin.Context) {
 	}
 	if err != nil {
 		reason := "unavailable"
-		var failure *application.LoginError
+		var failure *identity.LoginError
 		if errors.As(err, &failure) {
 			reason = failure.Reason
 		}
@@ -134,9 +150,9 @@ func (h *Handler) Callback(c *gin.Context) {
 
 func (h *Handler) Me(c *gin.Context) {
 	w, r := c.Writer, c.Request
-	var user *application.User
+	var user *identity.User
 	found, err := h.CurrentUser(w, r)
-	if err != nil && !errors.Is(err, application.ErrNotFound) {
+	if err != nil && !errors.Is(err, identity.ErrNotFound) {
 		h.writeError(w, http.StatusServiceUnavailable, "登录服务暂时不可用")
 		return
 	}
@@ -154,7 +170,7 @@ func (h *Handler) Logout(c *gin.Context) {
 		return
 	}
 	if cookie, err := r.Cookie(h.sessionName); err == nil {
-		if err := h.service.Logout(r.Context(), cookie.Value); err != nil {
+		if err := h.services.Logout.Execute(r.Context(), cookie.Value); err != nil {
 			h.writeError(w, http.StatusServiceUnavailable, "退出失败，请重试")
 			return
 		}
@@ -219,7 +235,7 @@ type AuthResponse struct {
 	LoginEnabled bool          `json:"loginEnabled"`
 }
 
-func newAuthResponse(user *application.User, enabled bool) AuthResponse {
+func newAuthResponse(user *identity.User, enabled bool) AuthResponse {
 	result := AuthResponse{LoginEnabled: enabled}
 	if user != nil {
 		response := UserResponse(*user)

@@ -5,14 +5,17 @@ import (
 	"errors"
 	"gitdaily/api/internal/adapters/outbound/github"
 	projectsdb "gitdaily/api/internal/contexts/catalog/adapters/outbound/postgres"
+	"gitdaily/api/internal/contexts/catalog/application/usecases/importproject"
 	"gitdaily/api/internal/contexts/catalog/application/usecases/syncproject"
+	top100db "gitdaily/api/internal/contexts/discovery/adapters/outbound/postgres/top100"
+	trendingdb "gitdaily/api/internal/contexts/discovery/adapters/outbound/postgres/trending"
+	"gitdaily/api/internal/contexts/discovery/application/queries/listtop100"
+	"gitdaily/api/internal/contexts/discovery/application/queries/listtrending"
+	"gitdaily/api/internal/contexts/discovery/application/usecases/synctop100"
+	"gitdaily/api/internal/contexts/discovery/application/usecases/synctrending"
 	readmedb "gitdaily/api/internal/contexts/readme/adapters/outbound/postgres"
 	"gitdaily/api/internal/contexts/readme/adapters/outbound/renderer"
-	readmeapp "gitdaily/api/internal/contexts/readme/application"
-	top100db "gitdaily/api/internal/contexts/top100/adapters/outbound/postgres"
-	top100app "gitdaily/api/internal/contexts/top100/application"
-	trendingdb "gitdaily/api/internal/contexts/trending/adapters/outbound/postgres"
-	trendingapp "gitdaily/api/internal/contexts/trending/application"
+	"gitdaily/api/internal/contexts/readme/application/syncreadmes"
 	"gitdaily/api/internal/testutil"
 	"net/http"
 	"net/http/httptest"
@@ -23,10 +26,10 @@ import (
 
 type emptyPauseTestBoard struct{}
 
-func (emptyPauseTestBoard) Load(context.Context) (top100app.Board, error) {
-	return top100app.Board{}, top100app.ErrNotFound
+func (emptyPauseTestBoard) Load(context.Context) (listtop100.Board, error) {
+	return listtop100.Board{}, listtop100.ErrNotFound
 }
-func (emptyPauseTestBoard) Save(context.Context, top100app.Board) error {
+func (emptyPauseTestBoard) Save(context.Context, listtop100.Board) error {
 	return errors.New("unexpected board publication")
 }
 
@@ -48,15 +51,17 @@ func TestGitHubPauseSharedAcrossAllBackgroundModules(t *testing.T) {
 	defer upstream.Close()
 	client := github.NewClient(upstream.URL, "")
 	catalog := projectsdb.NewRepository(db)
+	importer := importproject.New(catalog)
 	metadata := syncproject.New(catalog, client, nil)
-	readmes := readmeapp.NewService(readmedb.NewRepository(db, renderer.New()), client, catalog, renderer.RenderHTML)
-	official := trendingapp.NewOfficialTrendingService(trendingdb.NewRepository(db, catalog), client, nil, nil, nil, time.Hour)
-	ranking := top100app.NewTop100Service(top100db.NewRepository(db, catalog), client, emptyPauseTestBoard{}, nil)
+	readmes := syncreadmes.New(readmedb.NewRepository(db, renderer.New()), client)
+	trendingRepository := trendingdb.NewRepository(db, catalog)
+	official := synctrending.New(listtrending.New(trendingRepository, nil, time.Hour), trendingRepository, importer, client, nil, nil, nil)
+	ranking := synctop100.New(top100db.NewRepository(db, catalog), importer, client, emptyPauseTestBoard{}, nil)
 	configureGitHubPause(client, metadata, readmes, official, ranking)
 	if err := metadata.Execute(ctx, "pause/repo", catalog.ClaimSyncProject); err == nil {
 		t.Fatal("expected upstream rate limit")
 	}
-	if err := readmes.SyncReadmes(ctx); err != nil {
+	if err := readmes.Execute(ctx); err != nil {
 		t.Fatal(err)
 	}
 	for _, run := range []func() error{func() error { return official.Sync(ctx) }, func() error { return ranking.Sync(ctx, true) }} {

@@ -12,7 +12,9 @@ import (
 
 	modulehttp "gitdaily/api/internal/contexts/readme/adapters/inbound/http"
 
-	application "gitdaily/api/internal/contexts/readme/application"
+	"gitdaily/api/internal/contexts/readme/application/getreadme"
+	"gitdaily/api/internal/contexts/readme/application/initializereadmes"
+	"gitdaily/api/internal/contexts/readme/application/syncreadmes"
 	"gitdaily/api/internal/testutil"
 	"net/http"
 	"net/http/httptest"
@@ -163,7 +165,7 @@ func TestReadmeSyncHTTPIntegration(t *testing.T) {
 	}))
 	defer upstream.Close()
 	store := NewRepository(testutil.GORM(t, pool), renderer.New())
-	service := application.NewService(store, github.NewClient(upstream.URL, ""), nil, renderer.RenderHTML)
+	service := syncreadmes.New(store, github.NewClient(upstream.URL, ""))
 	service.Configure(2, 7*24*time.Hour)
 	now := time.Now().UTC().Add(time.Second)
 	clock := func() time.Time { return now }
@@ -181,7 +183,7 @@ func TestReadmeSyncHTTPIntegration(t *testing.T) {
 	due := func(id string) {
 		exec(`UPDATE project_tasks SET next_run_at=$2 WHERE task_type='readme' AND project_id=$1`, id, now.Add(-time.Second))
 	}
-	if err := service.SyncReadmes(ctx); err != nil {
+	if err := service.Execute(ctx); err != nil {
 		t.Fatal(err)
 	}
 	if calls.Load() != 4 {
@@ -197,7 +199,7 @@ func TestReadmeSyncHTTPIntegration(t *testing.T) {
 	if err != nil || !row.Html.Valid || strings.Contains(row.Html.String, "sponsor.png") || row.Content != content {
 		t.Fatal("raw content and filtered HTML", row, err)
 	}
-	if err := service.SyncReadmes(ctx); err == nil {
+	if err := service.Execute(ctx); err == nil {
 		t.Fatal("network failure must be reported")
 	}
 	failed := state("c/failure")
@@ -205,7 +207,7 @@ func TestReadmeSyncHTTPIntegration(t *testing.T) {
 		t.Fatal("failed checks need one-hour retry", failed)
 	}
 	beforeCalls := calls.Load()
-	if err := service.SyncReadmes(ctx); err != nil || calls.Load() != beforeCalls {
+	if err := service.Execute(ctx); err != nil || calls.Load() != beforeCalls {
 		t.Fatal("future tasks must not be fetched", err)
 	}
 	// Identical results update only state; content and HTML row versions stay intact.
@@ -220,7 +222,7 @@ func TestReadmeSyncHTTPIntegration(t *testing.T) {
 	beforeVersions := versions()
 	now = now.Add(time.Minute)
 	due("a/good")
-	if err := service.SyncReadmes(ctx); err != nil {
+	if err := service.Execute(ctx); err != nil {
 		t.Fatal(err)
 	}
 	if versions() != beforeVersions {
@@ -228,7 +230,7 @@ func TestReadmeSyncHTTPIntegration(t *testing.T) {
 	}
 	commit.Store(strings.Repeat("b", 40))
 	due("a/good")
-	if err := service.SyncReadmes(ctx); err != nil {
+	if err := service.Execute(ctx); err != nil {
 		t.Fatal(err)
 	}
 	changed, _ := store.queries.GetProjectReadmeDetail(ctx, getProjectReadmeDetailParams{ProjectID: "a/good", RendererVersion: renderer.RendererVersion})
@@ -238,7 +240,7 @@ func TestReadmeSyncHTTPIntegration(t *testing.T) {
 	// Absent README hides an old snapshot; a later network error must not resurrect it.
 	goodStatus.Store(404)
 	due("a/good")
-	if err := service.SyncReadmes(ctx); err != nil {
+	if err := service.Execute(ctx); err != nil {
 		t.Fatal(err)
 	}
 	if state("a/good").Status != "missing" {
@@ -249,7 +251,7 @@ func TestReadmeSyncHTTPIntegration(t *testing.T) {
 	}
 	goodStatus.Store(500)
 	due("a/good")
-	if err := service.SyncReadmes(ctx); err == nil {
+	if err := service.Execute(ctx); err == nil {
 		t.Fatal("network failure expected")
 	}
 	if state("a/good").Status != "missing" {
@@ -258,7 +260,7 @@ func TestReadmeSyncHTTPIntegration(t *testing.T) {
 	// Third consecutive failure backs off to six hours.
 	exec(`UPDATE project_tasks SET failure_count=2 WHERE task_type='readme' AND project_id='c/failure'`)
 	due("c/failure")
-	if err := service.SyncReadmes(ctx); err == nil {
+	if err := service.Execute(ctx); err == nil {
 		t.Fatal("failure expected")
 	}
 	if got := state("c/failure"); got.FailureCount != 3 || !got.NextCheckAt.Time.Equal(now.Add(6*time.Hour)) {
@@ -267,31 +269,31 @@ func TestReadmeSyncHTTPIntegration(t *testing.T) {
 	// A second service using the same process pause skips upstream requests.
 	failureStatus.Store(429)
 	due("c/failure")
-	if err := service.SyncReadmes(ctx); err == nil {
+	if err := service.Execute(ctx); err == nil {
 		t.Fatal("rate limit expected")
 	}
 	pause := sharedPause.Until()
 	if !pause.After(now) {
 		t.Fatal(pause)
 	}
-	other := application.NewService(store, github.NewClient(upstream.URL, ""), nil, renderer.RenderHTML)
+	other := syncreadmes.New(store, github.NewClient(upstream.URL, ""))
 	other.UsePause(sharedPause)
 	other.WithClock(clock)
 	beforeCalls = calls.Load()
-	if err := other.SyncReadmes(ctx); err != nil || calls.Load() != beforeCalls {
+	if err := other.Execute(ctx); err != nil || calls.Load() != beforeCalls {
 		t.Fatal("shared pause was ignored", err)
 	}
 	now = pause.Add(time.Second)
 	failureStatus.Store(200)
 	goodStatus.Store(200)
-	if err := service.SyncReadmes(ctx); err != nil {
+	if err := service.Execute(ctx); err != nil {
 		t.Fatal("resume", err)
 	}
 	if got := state("c/failure"); got.FailureCount != 0 || got.Status != "ready" {
 		t.Fatal("successful retry must clear failure count", got)
 	}
 	// Public detail endpoint exposes absence separately from pending/error.
-	handler := modulehttp.NewHandler(application.NewService(store, nil, projectsdb.NewRepository(testutil.GORM(t, pool)), renderer.RenderHTML))
+	handler := modulehttp.NewHandler(getreadme.New(store, projectsdb.NewRepository(testutil.GORM(t, pool))))
 	router := gin.New()
 	router.GET("/projects/:owner/:repo", handler.Detail)
 	rec := httptest.NewRecorder()
@@ -313,30 +315,31 @@ func TestReadmeSyncLockAndInitializationIntegration(t *testing.T) {
 	}
 	store := NewRepository(testutil.GORM(t, pool), renderer.New())
 	reader := &readmeReader{readme: github.README{Content: "# Initial", CommitSHA: strings.Repeat("a", 40), Path: "README.md"}}
-	service := application.NewService(store, reader, nil, renderer.RenderHTML)
+	service := syncreadmes.New(store, reader)
+	initializer := initializereadmes.New(service)
 	service.Configure(1, 7*24*time.Hour)
 	release, acquired, err := store.TryLock(ctx, 714203506)
 	if err != nil || !acquired {
 		t.Fatal(err)
 	}
 	defer release()
-	if err := service.SyncReadmes(ctx); err != nil || reader.calls != 0 {
+	if err := service.Execute(ctx); err != nil || reader.calls != 0 {
 		t.Fatal("competing worker must skip", err)
 	}
 	release()
-	if err := service.InitializeReadmes(ctx); err != nil || reader.calls != 2 {
+	if err := initializer.Execute(ctx); err != nil || reader.calls != 2 {
 		t.Fatal("initialization must drain batches", reader.calls, err)
 	}
-	if err := service.InitializeReadmes(ctx); err != nil || reader.calls != 2 {
+	if err := initializer.Execute(ctx); err != nil || reader.calls != 2 {
 		t.Fatal("initialization must be resumable and idempotent", reader.calls, err)
 	}
 	if _, err := pool.Exec(ctx, `UPDATE project_tasks SET next_run_at=now()-interval '1 hour' WHERE task_type='readme'`); err != nil {
 		t.Fatal(err)
 	}
-	if err := service.InitializeReadmes(ctx); err != nil || reader.calls != 2 {
+	if err := initializer.Execute(ctx); err != nil || reader.calls != 2 {
 		t.Fatal("initializer must leave regular rotation alone", err)
 	}
-	if err := service.SyncReadmes(ctx); err != nil || reader.calls != 3 {
+	if err := service.Execute(ctx); err != nil || reader.calls != 3 {
 		t.Fatal("regular worker must process bounded due work", reader.calls, err)
 	}
 }

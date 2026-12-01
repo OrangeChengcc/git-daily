@@ -2,7 +2,7 @@ package postgres
 
 import (
 	"database/sql"
-	application "gitdaily/api/internal/contexts/search/application"
+	"gitdaily/api/internal/contexts/search/application/indexing"
 	"gitdaily/api/internal/testutil"
 	"os"
 	"reflect"
@@ -100,7 +100,7 @@ func TestKeywordCandidatesPreserveRankingAndGeneratedTokens(t *testing.T) {
 }
 
 func keywordTestVector(axis int) []float32 {
-	v := make([]float32, application.Dimensions)
+	v := make([]float32, indexing.Dimensions)
 	v[axis] = 1
 	return v
 }

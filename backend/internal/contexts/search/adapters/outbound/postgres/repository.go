@@ -7,7 +7,8 @@ import (
 	projecttasksdb "gitdaily/api/internal/process/projecttasks/adapters/postgres"
 	projecttasksapp "gitdaily/api/internal/process/projecttasks/application"
 
-	application "gitdaily/api/internal/contexts/search/application"
+	"gitdaily/api/internal/contexts/search/application/indexing"
+	"gitdaily/api/internal/contexts/search/application/searchprojects"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgtype"
@@ -24,11 +25,11 @@ func NewRepository(database *gorm.DB) *Repository {
 }
 
 func textValue(s string) pgtype.Text { return pgtype.Text{String: s, Valid: true} }
-func (r *Repository) Keywords(ctx context.Context, query string) ([]application.KeywordCandidate, error) {
+func (r *Repository) Keywords(ctx context.Context, query string) ([]searchprojects.KeywordCandidate, error) {
 	rows, err := r.queries.SearchKeywordCandidates(ctx, query)
-	items := make([]application.KeywordCandidate, 0, len(rows))
+	items := make([]searchprojects.KeywordCandidate, 0, len(rows))
 	for _, v := range rows {
-		items = append(items, application.KeywordCandidate(v))
+		items = append(items, searchprojects.KeywordCandidate(v))
 	}
 	return items, err
 }
@@ -37,40 +38,40 @@ func (r *Repository) CountDocuments(ctx context.Context, model, pipeline string)
 	return r.queries.CountCurrentSearchDocuments(ctx, countCurrentSearchDocumentsParams{EmbeddingModel: textValue(model), PipelineVersion: pipeline})
 }
 
-func (r *Repository) Vectors(ctx context.Context, vector []float32, model, pipeline string) ([]application.VectorCandidate, error) {
+func (r *Repository) Vectors(ctx context.Context, vector []float32, model, pipeline string) ([]searchprojects.VectorCandidate, error) {
 	rows, err := r.queries.SearchVectorCandidates(ctx, searchVectorCandidatesParams{Embedding: VectorText(vector), Model: textValue(model), Pipeline: pipeline})
-	items := make([]application.VectorCandidate, 0, len(rows))
+	items := make([]searchprojects.VectorCandidate, 0, len(rows))
 	for _, v := range rows {
-		items = append(items, application.VectorCandidate(v))
+		items = append(items, searchprojects.VectorCandidate(v))
 	}
 	return items, err
 }
 
-func sourceFromRow(v listSearchSourcesRow) application.Source {
-	return application.Source{ID: v.ID, FullName: v.FullName, GithubDescription: v.GithubDescription, Language: v.Language.String, Topics: v.Topics, Readme: v.Readme}
+func sourceFromRow(v listSearchSourcesRow) indexing.Source {
+	return indexing.Source{ID: v.ID, FullName: v.FullName, GithubDescription: v.GithubDescription, Language: v.Language.String, Topics: v.Topics, Readme: v.Readme}
 }
 
-func (r *Repository) Sources(ctx context.Context) ([]application.Source, error) {
+func (r *Repository) Sources(ctx context.Context) ([]indexing.Source, error) {
 	rows, err := r.queries.ListSearchSources(ctx)
-	items := make([]application.Source, 0, len(rows))
+	items := make([]indexing.Source, 0, len(rows))
 	for _, v := range rows {
 		items = append(items, sourceFromRow(v))
 	}
 	return items, err
 }
 
-func (r *Repository) Versions(ctx context.Context) ([]application.DocumentVersion, error) {
+func (r *Repository) Versions(ctx context.Context) ([]indexing.DocumentVersion, error) {
 	rows, err := r.queries.ListSearchDocumentVersions(ctx)
-	items := make([]application.DocumentVersion, 0, len(rows))
+	items := make([]indexing.DocumentVersion, 0, len(rows))
 	for _, v := range rows {
-		items = append(items, application.DocumentVersion{ProjectID: v.ProjectID, ContentHash: v.ContentHash, EmbeddingModel: v.EmbeddingModel.String, PipelineVersion: v.PipelineVersion})
+		items = append(items, indexing.DocumentVersion{ProjectID: v.ProjectID, ContentHash: v.ContentHash, EmbeddingModel: v.EmbeddingModel.String, PipelineVersion: v.PipelineVersion})
 	}
 	return items, err
 }
 
 // Startup, daily reconciliation and manual indexing enqueue changed documents.
 // Keep pending work, active leases and failure backoff intact across scans.
-func (r *Repository) Enqueue(ctx context.Context, j application.IndexJob) error {
+func (r *Repository) Enqueue(ctx context.Context, j indexing.IndexJob) error {
 	return r.database.WithContext(ctx).Exec(`INSERT INTO project_tasks (project_id,task_type,status,next_run_at,requested_seq)
  VALUES (?,'search','pending',now(),1)
  ON CONFLICT (project_id,task_type) DO UPDATE SET status='pending',next_run_at=now(),
@@ -80,12 +81,12 @@ func (r *Repository) Enqueue(ctx context.Context, j application.IndexJob) error 
 func (r *Repository) Release(ctx context.Context, claims []projecttasksapp.Claim) error {
 	return projecttasksdb.NewRepository(r.database).Release(ctx, claims)
 }
-func (r *Repository) Claim(ctx context.Context, model, pipeline string, size int32) ([]application.IndexJob, error) {
+func (r *Repository) Claim(ctx context.Context, model, pipeline string, size int32) ([]indexing.IndexJob, error) {
 	claims, err := projecttasksdb.NewRepository(r.database).Claim(ctx, projecttasksapp.Search, time.Now(), size, false)
 	if err != nil {
 		return nil, err
 	}
-	jobs := make([]application.IndexJob, 0, len(claims))
+	jobs := make([]indexing.IndexJob, 0, len(claims))
 	ids := make([]string, len(claims))
 	for i, c := range claims {
 		ids[i] = c.ProjectID
@@ -114,7 +115,7 @@ func (r *Repository) Claim(ctx context.Context, model, pipeline string, size int
 			}
 			continue
 		}
-		text, hash := application.Document(sourceFromRow(listSearchSourcesRow(src)))
+		text, hash := indexing.Document(sourceFromRow(listSearchSourcesRow(src)))
 		// Content can change and revert between scanning and execution. Avoid paying for
 		// a vector that already matches the canonical document.
 		doc, hasDoc := byDocument[c.ProjectID]
@@ -124,16 +125,16 @@ func (r *Repository) Claim(ctx context.Context, model, pipeline string, size int
 			}
 			continue
 		}
-		jobs = append(jobs, application.IndexJob{Claim: c, ProjectID: c.ProjectID, SearchText: text, ContentHash: hash, EmbeddingModel: model, PipelineVersion: pipeline, Attempts: c.FailureCount + 1})
+		jobs = append(jobs, indexing.IndexJob{Claim: c, ProjectID: c.ProjectID, SearchText: text, ContentHash: hash, EmbeddingModel: model, PipelineVersion: pipeline, Attempts: c.FailureCount + 1})
 	}
 	return jobs, nil
 }
-func (r *Repository) Fail(ctx context.Context, j application.IndexJob, delay time.Duration, reason string) error {
+func (r *Repository) Fail(ctx context.Context, j indexing.IndexJob, delay time.Duration, reason string) error {
 	return projecttasksdb.NewRepository(r.database).Fail(ctx, j.Claim, time.Now().Add(delay), reason)
 }
 
-func (r *Repository) Publish(ctx context.Context, job application.IndexJob, vector []float32) error {
-	if !application.ValidVector(vector) {
+func (r *Repository) Publish(ctx context.Context, job indexing.IndexJob, vector []float32) error {
+	if !indexing.ValidVector(vector) {
 		return fmt.Errorf("invalid generated vector")
 	}
 	tx := r.database.WithContext(ctx).Begin()
@@ -159,7 +160,7 @@ func (r *Repository) Publish(ctx context.Context, job application.IndexJob, vect
 	if err != nil && err != sql.ErrNoRows {
 		return err
 	}
-	_, hash := application.Document(sourceFromRow(listSearchSourcesRow(src)))
+	_, hash := indexing.Document(sourceFromRow(listSearchSourcesRow(src)))
 	if err == nil && hash == job.ContentHash {
 		if err := q.UpsertProjectSearchDocument(ctx, upsertProjectSearchDocumentParams{ProjectID: job.ProjectID, SearchText: job.SearchText, Embedding: VectorText(vector), ContentHash: hash, EmbeddingModel: textValue(job.EmbeddingModel), PipelineVersion: job.PipelineVersion}); err != nil {
 			return err

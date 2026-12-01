@@ -5,9 +5,12 @@ import (
 	"errors"
 	"gitdaily/api/internal/adapters/inbound/http/projectview"
 	identityapi "gitdaily/api/internal/contexts/auth/contracts"
+	"gitdaily/api/internal/contexts/favorites/application/favoriteerr"
+	"gitdaily/api/internal/contexts/favorites/application/queries/listfavorites"
+	"gitdaily/api/internal/contexts/favorites/application/usecases/addfavorite"
+	"gitdaily/api/internal/contexts/favorites/application/usecases/removefavorite"
+	"gitdaily/api/internal/contexts/favorites/application/usecases/syncfavorites"
 	"gitdaily/api/internal/contracts/github"
-
-	application "gitdaily/api/internal/contexts/favorites/application"
 	"gitdaily/api/internal/platform/httpx"
 	"io"
 	"mime"
@@ -18,13 +21,16 @@ import (
 )
 
 type Handler struct {
-	service *application.Service
-	login   CurrentUserResolver
-	origin  string
+	favorites *listfavorites.Query
+	add       *addfavorite.UseCase
+	remove    *removefavorite.UseCase
+	sync      *syncfavorites.UseCase
+	login     CurrentUserResolver
+	origin    string
 }
 
-func NewHandler(service *application.Service, login CurrentUserResolver, origin string) *Handler {
-	return &Handler{service: service, login: login, origin: origin}
+func NewHandler(favorites *listfavorites.Query, add *addfavorite.UseCase, remove *removefavorite.UseCase, sync *syncfavorites.UseCase, login CurrentUserResolver, origin string) *Handler {
+	return &Handler{favorites: favorites, add: add, remove: remove, sync: sync, login: login, origin: origin}
 }
 
 func (h *Handler) Routes() http.Handler {
@@ -53,7 +59,7 @@ func (h *Handler) ListProjects(c *gin.Context) {
 		h.authError(c.Writer, err)
 		return
 	}
-	result, err := h.service.ListProjects(c.Request.Context(), user.ID)
+	result, err := h.favorites.ListProjects(c.Request.Context(), user.ID)
 	if err != nil {
 		h.respond(c.Writer, http.StatusServiceUnavailable, ErrorResponse{Error: "收藏项目暂时不可用"})
 		return
@@ -76,7 +82,7 @@ func (h *Handler) List(c *gin.Context) {
 		h.authError(w, err)
 		return
 	}
-	result, err := h.service.List(r.Context(), user.ID)
+	result, err := h.favorites.List(r.Context(), user.ID)
 	if err != nil {
 		h.respond(w, http.StatusServiceUnavailable, ErrorResponse{Error: "收藏暂时不可用"})
 		return
@@ -103,7 +109,7 @@ func (h *Handler) Sync(c *gin.Context) {
 		h.authError(w, err)
 		return
 	}
-	if err := h.service.Sync(r.Context(), user.ID); errors.Is(err, application.ErrSyncNotConfigured) {
+	if err := h.sync.SyncUser(r.Context(), user.ID); errors.Is(err, favoriteerr.ErrSyncNotConfigured) {
 		h.respond(w, http.StatusNotImplemented, ErrorResponse{Error: "GitHub 同步未配置"})
 		return
 	} else if err != nil {
@@ -134,15 +140,15 @@ func (h *Handler) mutate(w http.ResponseWriter, r *http.Request, add bool) {
 	}
 
 	if add {
-		err = h.service.Add(r.Context(), user.ID, request.ProjectID)
+		err = h.add.Execute(r.Context(), user.ID, request.ProjectID)
 	} else {
-		err = h.service.Remove(r.Context(), user.ID, request.ProjectID)
+		err = h.remove.Execute(r.Context(), user.ID, request.ProjectID)
 	}
-	if errors.Is(err, application.ErrProjectNotFound) {
+	if errors.Is(err, favoriteerr.ErrProjectNotFound) {
 		h.respond(w, http.StatusNotFound, ErrorResponse{Error: "项目不存在"})
 		return
 	}
-	if errors.Is(err, application.ErrGitHubNotConnected) {
+	if errors.Is(err, favoriteerr.ErrGitHubNotConnected) {
 		h.respond(w, http.StatusConflict, ErrorResponse{Error: "请先连接 GitHub Star 同步"})
 		return
 	}
@@ -159,7 +165,7 @@ func (h *Handler) mutate(w http.ResponseWriter, r *http.Request, add bool) {
 }
 
 func (h *Handler) syncError(w http.ResponseWriter, err error) {
-	if errors.Is(err, application.ErrGitHubNotConnected) {
+	if errors.Is(err, favoriteerr.ErrGitHubNotConnected) {
 		h.respond(w, http.StatusConflict, ErrorResponse{Error: "请先连接 GitHub Star 同步"})
 		return
 	}
@@ -228,7 +234,7 @@ type ListResponse struct {
 	ProjectIDs []string `json:"projectIds"`
 }
 
-func newListResponse(result application.ListResult) ListResponse {
+func newListResponse(result listfavorites.ListResult) ListResponse {
 	return ListResponse{ProjectIDs: result.ProjectIDs}
 }
 

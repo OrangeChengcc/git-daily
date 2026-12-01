@@ -4,7 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	application "gitdaily/api/internal/contexts/auth/application"
+	"gitdaily/api/internal/contexts/auth/application/identity"
 	"io"
 	"net"
 	"net/http"
@@ -54,44 +54,44 @@ func (g *GitHubOAuth) AuthorizationURL(state, challenge string) string {
 	return g.authorizeURL + "?" + values.Encode()
 }
 
-func (g *GitHubOAuth) Authenticate(ctx context.Context, code, verifier string) (application.Profile, error) {
+func (g *GitHubOAuth) Authenticate(ctx context.Context, code, verifier string) (identity.Profile, error) {
 	profile, _, err := g.AuthenticateWithToken(ctx, code, verifier)
 	return profile, err
 }
 
-func (g *GitHubOAuth) RefreshToken(ctx context.Context, refreshToken string) (application.GitHubToken, error) {
+func (g *GitHubOAuth) RefreshToken(ctx context.Context, refreshToken string) (identity.GitHubToken, error) {
 	values := url.Values{"client_id": {g.clientID}, "client_secret": {g.clientSecret}, "grant_type": {"refresh_token"}, "refresh_token": {refreshToken}}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, g.tokenURL, strings.NewReader(values.Encode()))
 	if err != nil {
-		return application.GitHubToken{}, &application.OAuthFailure{Stage: "token_refresh", Reason: "invalid_request", Status: 0}
+		return identity.GitHubToken{}, &identity.OAuthFailure{Stage: "token_refresh", Reason: "invalid_request", Status: 0}
 	}
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	var token githubTokenPayload
 	if err := g.request(req, &token, "token_refresh"); err != nil {
-		return application.GitHubToken{}, err
+		return identity.GitHubToken{}, err
 	}
 	if token.Error == "bad_refresh_token" || token.Error == "expired_token" || token.Error == "invalid_grant" {
-		return application.GitHubToken{}, errors.Join(application.ErrGitHubReauthorizationRequired, &application.OAuthFailure{Stage: "token_refresh", Reason: "token_rejected", Status: http.StatusOK})
+		return identity.GitHubToken{}, errors.Join(identity.ErrGitHubReauthorizationRequired, &identity.OAuthFailure{Stage: "token_refresh", Reason: "token_rejected", Status: http.StatusOK})
 	}
 	if token.Error != "" || token.AccessToken == "" || !strings.EqualFold(token.TokenType, "bearer") {
-		return application.GitHubToken{}, &application.OAuthFailure{Stage: "token_refresh", Reason: "token_rejected", Status: http.StatusOK}
+		return identity.GitHubToken{}, &identity.OAuthFailure{Stage: "token_refresh", Reason: "token_rejected", Status: http.StatusOK}
 	}
 	return tokenSet(token), nil
 }
 
-func (g *GitHubOAuth) AuthenticateWithToken(ctx context.Context, code, verifier string) (application.Profile, application.GitHubToken, error) {
+func (g *GitHubOAuth) AuthenticateWithToken(ctx context.Context, code, verifier string) (identity.Profile, identity.GitHubToken, error) {
 	values := url.Values{
 		"client_id": {g.clientID}, "client_secret": {g.clientSecret}, "code": {code},
 		"redirect_uri": {g.callbackURL}, "code_verifier": {verifier},
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, g.tokenURL, strings.NewReader(values.Encode()))
 	if err != nil {
-		return application.Profile{}, application.GitHubToken{}, &application.OAuthFailure{Stage: "token_exchange", Reason: "invalid_request", Status: 0}
+		return identity.Profile{}, identity.GitHubToken{}, &identity.OAuthFailure{Stage: "token_exchange", Reason: "invalid_request", Status: 0}
 	}
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	var token githubTokenPayload
 	if err := g.request(req, &token, "token_exchange"); err != nil {
-		return application.Profile{}, application.GitHubToken{}, err
+		return identity.Profile{}, identity.GitHubToken{}, err
 	}
 	if token.Error != "" || token.AccessToken == "" || !strings.EqualFold(token.TokenType, "bearer") || strings.ContainsAny(token.AccessToken, "\r\n") {
 		reason := "token_rejected"
@@ -99,29 +99,29 @@ func (g *GitHubOAuth) AuthenticateWithToken(ctx context.Context, code, verifier 
 		case "incorrect_client_credentials", "redirect_uri_mismatch", "bad_verification_code", "access_denied", "unverified_user_email":
 			reason = token.Error
 		}
-		return application.Profile{}, application.GitHubToken{}, &application.OAuthFailure{Stage: "token_exchange", Reason: reason, Status: http.StatusOK}
+		return identity.Profile{}, identity.GitHubToken{}, &identity.OAuthFailure{Stage: "token_exchange", Reason: reason, Status: http.StatusOK}
 	}
 	tokenSet := tokenSet(token)
 	if !tokenSet.HasScope("public_repo") {
-		return application.Profile{}, application.GitHubToken{}, &application.OAuthFailure{Stage: "token_exchange", Reason: "missing_public_repo", Status: http.StatusOK}
+		return identity.Profile{}, identity.GitHubToken{}, &identity.OAuthFailure{Stage: "token_exchange", Reason: "missing_public_repo", Status: http.StatusOK}
 	}
 	req, err = http.NewRequestWithContext(ctx, http.MethodGet, g.userURL, nil)
 	if err != nil {
-		return application.Profile{}, application.GitHubToken{}, &application.OAuthFailure{Stage: "user_profile", Reason: "invalid_request", Status: 0}
+		return identity.Profile{}, identity.GitHubToken{}, &identity.OAuthFailure{Stage: "user_profile", Reason: "invalid_request", Status: 0}
 	}
 	req.Header.Set("Authorization", "Bearer "+token.AccessToken)
 	req.Header.Set("X-GitHub-Api-Version", "2022-11-28")
 	var profile githubProfile
 	if err := g.request(req, &profile, "user_profile"); err != nil {
-		return application.Profile{}, application.GitHubToken{}, err
+		return identity.Profile{}, identity.GitHubToken{}, err
 	}
 	if profile.ID <= 0 || strings.TrimSpace(profile.Login) == "" {
-		return application.Profile{}, application.GitHubToken{}, &application.OAuthFailure{Stage: "user_profile", Reason: "invalid_profile", Status: http.StatusOK}
+		return identity.Profile{}, identity.GitHubToken{}, &identity.OAuthFailure{Stage: "user_profile", Reason: "invalid_profile", Status: http.StatusOK}
 	}
-	return application.Profile(profile), tokenSet, nil
+	return identity.Profile(profile), tokenSet, nil
 }
 
-func tokenSet(token githubTokenPayload) application.GitHubToken {
+func tokenSet(token githubTokenPayload) identity.GitHubToken {
 	var accessExpires, refreshExpires *time.Time
 	if token.AccessTokenExpiresIn > 0 {
 		expires := time.Now().UTC().Add(time.Duration(token.AccessTokenExpiresIn) * time.Second)
@@ -131,7 +131,7 @@ func tokenSet(token githubTokenPayload) application.GitHubToken {
 		expires := time.Now().UTC().Add(time.Duration(token.RefreshTokenExpiresIn) * time.Second)
 		refreshExpires = &expires
 	}
-	return application.GitHubToken{AccessToken: token.AccessToken, RefreshToken: token.RefreshToken,
+	return identity.GitHubToken{AccessToken: token.AccessToken, RefreshToken: token.RefreshToken,
 		AccessTokenExpiresAt: accessExpires, RefreshTokenExpiresAt: refreshExpires,
 		Scopes: strings.Fields(token.Scope)}
 }
@@ -150,14 +150,14 @@ func (g *GitHubOAuth) request(req *http.Request, target any, stage string) error
 	resp, err := g.Client.Do(req)
 	if err != nil {
 		// Network errors can contain URLs. Do not propagate credentials or authorization codes to logs.
-		return &application.OAuthFailure{Stage: stage, Reason: networkReason(err, "network_error"), Status: 0}
+		return &identity.OAuthFailure{Stage: stage, Reason: networkReason(err, "network_error"), Status: 0}
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return &application.OAuthFailure{Stage: stage, Reason: "http_rejected", Status: resp.StatusCode}
+		return &identity.OAuthFailure{Stage: stage, Reason: "http_rejected", Status: resp.StatusCode}
 	}
 	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(target); err != nil {
-		return &application.OAuthFailure{Stage: stage, Reason: networkReason(err, "invalid_response"), Status: resp.StatusCode}
+		return &identity.OAuthFailure{Stage: stage, Reason: networkReason(err, "invalid_response"), Status: resp.StatusCode}
 	}
 	return nil
 }

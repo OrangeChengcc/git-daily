@@ -7,7 +7,7 @@ import (
 	postgres "gitdaily/api/internal/contexts/auth/adapters/outbound/postgres"
 	moduleredis "gitdaily/api/internal/contexts/auth/adapters/outbound/redis"
 	upstream "gitdaily/api/internal/contexts/auth/adapters/outbound/upstream"
-	application "gitdaily/api/internal/contexts/auth/application"
+	"gitdaily/api/internal/contexts/auth/application/identity"
 	"gitdaily/api/internal/testutil"
 	"net/http"
 	"net/http/httptest"
@@ -72,7 +72,7 @@ func TestPostgresRedisOAuthIntegration(t *testing.T) {
 	prefix := "gitdaily:auth:test:" + schema + ":"
 	store := moduleredis.NewRedisStore(client).WithPrefix(prefix)
 	repo := postgres.NewRepository(testutil.GORM(t, pool))
-	profile := application.Profile{ID: 123, Login: "octocat"}
+	profile := identity.Profile{ID: 123, Login: "octocat"}
 	user, err := repo.Upsert(ctx, profile)
 	if err != nil || user.ID == "" || user.DisplayName != nil || user.AvatarURL != nil {
 		t.Fatal("create user", user, err)
@@ -92,34 +92,34 @@ func TestPostgresRedisOAuthIntegration(t *testing.T) {
 	if err := pool.QueryRow(ctx, "SELECT count(*) FROM users").Scan(&count); err != nil || count != 1 {
 		t.Fatal("duplicate users", count, err)
 	}
-	if _, err := repo.Get(ctx, "invalid-id"); err != application.ErrNotFound {
+	if _, err := repo.Get(ctx, "invalid-id"); err != identity.ErrNotFound {
 		t.Fatal("invalid UUID must not reach PostgreSQL", err)
 	}
 
-	state, browser := application.RandomToken(), application.RandomToken()
+	state, browser := identity.RandomToken(), identity.RandomToken()
 	flowKey := prefix + "flow:" + moduleredis.Digest(state+":"+browser)
 	defer client.Del(ctx, flowKey)
-	flow := application.Flow{Verifier: application.RandomToken(), ReturnTo: "/trending"}
+	flow := identity.Flow{Verifier: identity.RandomToken(), ReturnTo: "/trending"}
 	if err := store.SaveFlow(ctx, state, browser, flow); err != nil {
 		t.Fatal(err)
 	}
-	if ttl := client.TTL(ctx, flowKey).Val(); ttl <= 0 || ttl > application.FlowTTL {
+	if ttl := client.TTL(ctx, flowKey).Val(); ttl <= 0 || ttl > identity.FlowTTL {
 		t.Fatal("flow TTL", ttl)
 	}
-	if _, err := store.ConsumeFlow(ctx, state, application.RandomToken()); err != application.ErrNotFound {
+	if _, err := store.ConsumeFlow(ctx, state, identity.RandomToken()); err != identity.ErrNotFound {
 		t.Fatal("wrong browser accepted", err)
 	}
 	if got, err := store.ConsumeFlow(ctx, state, browser); err != nil || got != flow {
 		t.Fatal("flow round trip", got, err)
 	}
-	if _, err := store.ConsumeFlow(ctx, state, browser); err != application.ErrNotFound {
+	if _, err := store.ConsumeFlow(ctx, state, browser); err != identity.ErrNotFound {
 		t.Fatal("flow replay accepted", err)
 	}
 	if err := store.SaveFlow(ctx, state, browser, flow); err != nil {
 		t.Fatal(err)
 	}
 	client.Expire(ctx, flowKey, -time.Second)
-	if _, err := store.ConsumeFlow(ctx, state, browser); err != application.ErrNotFound {
+	if _, err := store.ConsumeFlow(ctx, state, browser); err != identity.ErrNotFound {
 		t.Fatal("expired flow accepted", err)
 	}
 
@@ -127,7 +127,7 @@ func TestPostgresRedisOAuthIntegration(t *testing.T) {
 	github := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		if r.URL.Path == "/token" {
-			if r.ParseForm() != nil || !application.ValidToken(r.Form.Get("code_verifier")) || r.Form.Get("client_secret") != "test-secret" {
+			if r.ParseForm() != nil || !identity.ValidToken(r.Form.Get("code_verifier")) || r.Form.Get("client_secret") != "test-secret" {
 				t.Error("invalid token exchange")
 			}
 			_, _ = w.Write([]byte(`{"access_token":"test-access-token","token_type":"bearer","scope":"public_repo"}`))
@@ -144,7 +144,7 @@ func TestPostgresRedisOAuthIntegration(t *testing.T) {
 		t.Fatal(err)
 	}
 	oauth.WithEndpoints(github.URL+"/token", github.URL+"/user")
-	h := NewHandler(application.NewService(repo, store, oauth, nil, time.Hour), Options{AppBaseURL: "http://127.0.0.1:8766", SessionTTL: time.Hour, Enabled: true})
+	h := NewHandler(newServices(repo, store, oauth, nil, time.Hour), Options{AppBaseURL: "http://127.0.0.1:8766", SessionTTL: time.Hour, Enabled: true})
 	start := request(h.Routes(), "GET", "/github?return_to=%2Ftrending")
 	authorize, err := url.Parse(start.Header().Get("Location"))
 	if err != nil {
@@ -177,14 +177,14 @@ func TestPostgresRedisOAuthIntegration(t *testing.T) {
 	if logout.Code != 204 {
 		t.Fatal("logout failed", logout.Code)
 	}
-	if _, err := store.GetSession(ctx, cookie.Value); err != application.ErrNotFound {
+	if _, err := store.GetSession(ctx, cookie.Value); err != identity.ErrNotFound {
 		t.Fatal("session not revoked", err)
 	}
-	if err := store.SaveSession(ctx, cookie.Value, application.Session{UserID: user.ID, ExpiresAt: time.Now().Add(time.Hour)}, time.Hour); err != nil {
+	if err := store.SaveSession(ctx, cookie.Value, identity.Session{UserID: user.ID, ExpiresAt: time.Now().Add(time.Hour)}, time.Hour); err != nil {
 		t.Fatal(err)
 	}
 	client.Expire(ctx, sessionKey, -time.Second)
-	if _, err := store.GetSession(ctx, cookie.Value); err != application.ErrNotFound {
+	if _, err := store.GetSession(ctx, cookie.Value); err != identity.ErrNotFound {
 		t.Fatal("expired session accepted", err)
 	}
 	// The additive migration is reversible without affecting project tables.

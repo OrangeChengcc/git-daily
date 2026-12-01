@@ -11,7 +11,7 @@ import (
 
 	modulehttp "gitdaily/api/internal/contexts/readme/adapters/inbound/http"
 
-	application "gitdaily/api/internal/contexts/readme/application"
+	"gitdaily/api/internal/contexts/readme/application/getreadme"
 	"gitdaily/api/internal/testutil"
 	"net/http"
 	"net/http/httptest"
@@ -84,7 +84,7 @@ func TestProjectDetailPostgresIntegration(t *testing.T) {
 		t.Fatal(err)
 	}
 	store := NewRepository(testutil.GORM(t, pool), renderer.New())
-	handler := modulehttp.NewHandler(application.NewService(store, nil, projectsdb.NewRepository(testutil.GORM(t, pool)), renderer.RenderHTML))
+	handler := modulehttp.NewHandler(getreadme.New(store, projectsdb.NewRepository(testutil.GORM(t, pool))))
 	router := gin.New()
 	router.GET("/projects/:owner/:repo", handler.Detail)
 	request := func(path string, status int) modulehttp.DetailResponse {
@@ -137,7 +137,7 @@ func TestProjectDetailPostgresIntegration(t *testing.T) {
 	if htmlOnly.Readme == nil || htmlOnly.Readme.Content != nil || htmlOnly.Readme.HTML == nil || *htmlOnly.Readme.HTML != *saved.Readme.HTML {
 		t.Fatal("HTML-only response lost HTML or included Markdown", htmlOnly)
 	}
-	withoutRaw, _, err := store.ReadDetail(ctx, "old/repo", application.DetailOptions{HTMLOnly: true})
+	withoutRaw, _, err := store.ReadDetail(ctx, "old/repo", getreadme.DetailOptions{HTMLOnly: true})
 	if err != nil || withoutRaw == nil || withoutRaw.Content != "" {
 		t.Fatal("HTML-only SQL still transferred Markdown", withoutRaw, err)
 	}

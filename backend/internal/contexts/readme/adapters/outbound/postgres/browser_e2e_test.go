@@ -10,7 +10,8 @@ import (
 
 	modulehttp "gitdaily/api/internal/contexts/readme/adapters/inbound/http"
 
-	application "gitdaily/api/internal/contexts/readme/application"
+	"gitdaily/api/internal/contexts/readme/application/getreadme"
+	"gitdaily/api/internal/contexts/readme/application/syncreadmes"
 	"gitdaily/api/internal/testutil"
 	"net"
 	"net/http"
@@ -82,8 +83,8 @@ Install the package and start the server.
 	}))
 	defer upstream.Close()
 	store := NewRepository(testutil.GORM(t, pool), renderer.New())
-	service := application.NewService(store, github.NewClient(upstream.URL, ""), nil, renderer.RenderHTML)
-	if err := service.SyncReadmes(ctx); err == nil {
+	service := syncreadmes.New(store, github.NewClient(upstream.URL, ""))
+	if err := service.Execute(ctx); err == nil {
 		t.Fatal("fixture should include a failed fetch")
 	}
 	// Insert after synchronization so the pending case is never attempted.
@@ -96,7 +97,7 @@ Install the package and start the server.
 			t.Fatalf("fixture %s: want %s, got %s (%v)", id, want, state.Status, err)
 		}
 	}
-	handler := modulehttp.NewHandler(application.NewService(store, nil, projectsdb.NewRepository(testutil.GORM(t, pool)), renderer.RenderHTML))
+	handler := modulehttp.NewHandler(getreadme.New(store, projectsdb.NewRepository(testutil.GORM(t, pool))))
 	router := gin.New()
 	router.GET("/api/v1/projects/:owner/:repo", handler.Detail)
 	done := make(chan struct{}, 1)

@@ -2,7 +2,7 @@ package http
 
 import (
 	"bytes"
-	application "gitdaily/api/internal/contexts/auth/application"
+	"gitdaily/api/internal/contexts/auth/application/identity"
 	"log/slog"
 	"strings"
 	"testing"
@@ -15,7 +15,7 @@ func TestGitHubFailureLoggingAndNetworkMessage(t *testing.T) {
 	t.Cleanup(func() { slog.SetDefault(previous) })
 	h, store, _, oauth := testHandler()
 	state, browser := begin(t, h, "/")
-	oauth.err = &application.OAuthFailure{Stage: "user_profile", Reason: "timeout", Status: 0}
+	oauth.err = &identity.OAuthFailure{Stage: "user_profile", Reason: "timeout", Status: 0}
 	w := request(h.Routes(), "GET", "/github/callback?code=test-code&state="+state, browser)
 	if w.Code != 302 || !strings.HasSuffix(w.Header().Get("Location"), "error=github_network") || len(store.sessions) != 0 {
 		t.Fatal("network failure message or session state incorrect", w.Code, w.Header())

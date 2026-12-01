@@ -4,7 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	application "gitdaily/api/internal/contexts/catalog/application"
+	catalogapi "gitdaily/api/internal/contexts/catalog/contracts"
 	"gitdaily/api/internal/contracts/github"
 	"gitdaily/api/internal/platform/postgres"
 	"time"
@@ -23,11 +23,11 @@ func NewRepository(database *gorm.DB) *Repository {
 	return &Repository{database: database, queries: newQueries(database), checkInterval: 24 * time.Hour}
 }
 
-func (r *Repository) ListProjects(ctx context.Context) ([]application.ProjectRecord, error) {
+func (r *Repository) ListProjects(ctx context.Context) ([]catalogapi.ProjectRecord, error) {
 	rows, err := r.queries.ListProjects(ctx)
-	items := make([]application.ProjectRecord, 0, len(rows))
+	items := make([]catalogapi.ProjectRecord, 0, len(rows))
 	for _, v := range rows {
-		items = append(items, application.ProjectRecord{Project: projectFromRow(v), SyncFailed: v.SyncFailed})
+		items = append(items, catalogapi.ProjectRecord{Project: projectFromRow(v), SyncFailed: v.SyncFailed})
 	}
 	return items, err
 }
@@ -163,7 +163,7 @@ func textPointer(s pgtype.Text) *string {
 	return &s.String
 }
 
-func projectFromRow(row projectCatalogRow) application.Project {
+func projectFromRow(row projectCatalogRow) catalogapi.Project {
 	language := "未指定语言"
 	if row.Language.Valid && row.Language.String != "" {
 		language = row.Language.String
@@ -172,7 +172,7 @@ func projectFromRow(row projectCatalogRow) application.Project {
 	if topics == nil {
 		topics = []string{}
 	}
-	p := application.Project{
+	p := catalogapi.Project{
 		ID: row.ID, Description: row.Description,
 		Language: language, Stars: intPointer(row.Stars), Forks: intPointer(row.Forks),
 		GitHubDescription: textPointer(row.GithubDescription), License: textPointer(row.License),
@@ -187,30 +187,30 @@ func projectFromRow(row projectCatalogRow) application.Project {
 		CloneURL: textPointer(row.CloneUrl), SSHURL: textPointer(row.SshUrl),
 	}
 	if row.OwnerLogin.Valid || row.OwnerAvatarUrl.Valid {
-		p.Owner = &application.Owner{Login: row.OwnerLogin.String, AvatarURL: row.OwnerAvatarUrl.String}
+		p.Owner = &catalogapi.Owner{Login: row.OwnerLogin.String, AvatarURL: row.OwnerAvatarUrl.String}
 	}
 	return p
 }
 
 // GetProject resolves both the stable application ID and the current GitHub path.
-func (r *Repository) GetProject(ctx context.Context, path string) (application.Project, error) {
+func (r *Repository) GetProject(ctx context.Context, path string) (catalogapi.Project, error) {
 	row, err := r.queries.GetProjectByPath(ctx, path)
 	if errors.Is(err, sql.ErrNoRows) {
-		return application.Project{}, application.ErrNotFound
+		return catalogapi.Project{}, catalogapi.ErrNotFound
 	}
 	if err != nil {
-		return application.Project{}, err
+		return catalogapi.Project{}, err
 	}
 	return projectFromRow(row), nil
 }
 
 // ProjectsByIDs hydrates search results using this module's private catalog model.
-func (r *Repository) ProjectsByIDs(ctx context.Context, ids []string) ([]application.Project, error) {
+func (r *Repository) ProjectsByIDs(ctx context.Context, ids []string) ([]catalogapi.Project, error) {
 	var rows []projectCatalogRow
 	if err := r.database.WithContext(ctx).Where("id IN ? AND visibility = 'public'", ids).Find(&rows).Error; err != nil {
 		return nil, err
 	}
-	items := make([]application.Project, 0, len(rows))
+	items := make([]catalogapi.Project, 0, len(rows))
 	for _, row := range rows {
 		items = append(items, projectFromRow(row))
 	}
@@ -218,14 +218,14 @@ func (r *Repository) ProjectsByIDs(ctx context.Context, ids []string) ([]applica
 }
 
 // ProjectRecordsByIDs hydrates projects together with synchronization health.
-func (r *Repository) ProjectRecordsByIDs(ctx context.Context, ids []string) ([]application.ProjectRecord, error) {
+func (r *Repository) ProjectRecordsByIDs(ctx context.Context, ids []string) ([]catalogapi.ProjectRecord, error) {
 	var rows []projectCatalogRow
 	if err := r.database.WithContext(ctx).Where("id IN ? AND visibility = 'public'", ids).Find(&rows).Error; err != nil {
 		return nil, err
 	}
-	records := make([]application.ProjectRecord, 0, len(rows))
+	records := make([]catalogapi.ProjectRecord, 0, len(rows))
 	for _, row := range rows {
-		records = append(records, application.ProjectRecord{Project: projectFromRow(row), SyncFailed: row.SyncFailed})
+		records = append(records, catalogapi.ProjectRecord{Project: projectFromRow(row), SyncFailed: row.SyncFailed})
 	}
 	return records, nil
 }
@@ -244,14 +244,14 @@ func (r *Repository) ExistingProjectsByGitHubIDs(ctx context.Context, ids []int6
 }
 
 // GetProjectByGitHubID resolves a project from its numeric GitHub identity.
-func (r *Repository) GetProjectByGitHubID(ctx context.Context, githubID int64) (application.Project, error) {
+func (r *Repository) GetProjectByGitHubID(ctx context.Context, githubID int64) (catalogapi.Project, error) {
 	var row projectCatalogRow
 	result := r.database.WithContext(ctx).Where("github_id = ?", githubID).First(&row)
 	if errors.Is(result.Error, gorm.ErrRecordNotFound) {
-		return application.Project{}, application.ErrNotFound
+		return catalogapi.Project{}, catalogapi.ErrNotFound
 	}
 	if result.Error != nil {
-		return application.Project{}, result.Error
+		return catalogapi.Project{}, result.Error
 	}
 	return projectFromRow(row), nil
 }

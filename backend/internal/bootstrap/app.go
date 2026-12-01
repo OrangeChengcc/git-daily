@@ -7,44 +7,60 @@ import (
 	authdb "gitdaily/api/internal/contexts/auth/adapters/outbound/postgres"
 	authcache "gitdaily/api/internal/contexts/auth/adapters/outbound/redis"
 	authclient "gitdaily/api/internal/contexts/auth/adapters/outbound/upstream"
-	authapp "gitdaily/api/internal/contexts/auth/application"
+	"gitdaily/api/internal/contexts/auth/application/beginlogin"
+	"gitdaily/api/internal/contexts/auth/application/completelogin"
+	"gitdaily/api/internal/contexts/auth/application/currentuser"
+	"gitdaily/api/internal/contexts/auth/application/identity"
+	"gitdaily/api/internal/contexts/auth/application/logout"
 	projectshttp "gitdaily/api/internal/contexts/catalog/adapters/inbound/http"
 	projectsdb "gitdaily/api/internal/contexts/catalog/adapters/outbound/postgres"
 	projectscache "gitdaily/api/internal/contexts/catalog/adapters/outbound/redis"
+	descriptionclient "gitdaily/api/internal/contexts/catalog/adapters/outbound/upstream"
 	"gitdaily/api/internal/contexts/catalog/application/queries/listprojects"
+	"gitdaily/api/internal/contexts/catalog/application/usecases/generatedescriptions"
+	"gitdaily/api/internal/contexts/catalog/application/usecases/importproject"
 	"gitdaily/api/internal/contexts/catalog/application/usecases/syncproject"
-	dailyhttp "gitdaily/api/internal/contexts/daily/adapters/inbound/http"
-	dailydb "gitdaily/api/internal/contexts/daily/adapters/outbound/postgres"
-	dailycache "gitdaily/api/internal/contexts/daily/adapters/outbound/redis"
-	dailyapp "gitdaily/api/internal/contexts/daily/application"
-	descriptiondb "gitdaily/api/internal/contexts/description/adapters/outbound/postgres"
-	descriptionclient "gitdaily/api/internal/contexts/description/adapters/outbound/upstream"
-	descriptionapp "gitdaily/api/internal/contexts/description/application"
+	dailyhttp "gitdaily/api/internal/contexts/discovery/adapters/inbound/http/daily"
+	top100http "gitdaily/api/internal/contexts/discovery/adapters/inbound/http/top100"
+	trendinghttp "gitdaily/api/internal/contexts/discovery/adapters/inbound/http/trending"
+	dailydb "gitdaily/api/internal/contexts/discovery/adapters/outbound/postgres/daily"
+	top100db "gitdaily/api/internal/contexts/discovery/adapters/outbound/postgres/top100"
+	trendingdb "gitdaily/api/internal/contexts/discovery/adapters/outbound/postgres/trending"
+	dailycache "gitdaily/api/internal/contexts/discovery/adapters/outbound/redis/daily"
+	top100cache "gitdaily/api/internal/contexts/discovery/adapters/outbound/redis/top100"
+	trendingcache "gitdaily/api/internal/contexts/discovery/adapters/outbound/redis/trending"
+	"gitdaily/api/internal/contexts/discovery/application/queries/listtrending"
+	"gitdaily/api/internal/contexts/discovery/application/usecases/generatedaily"
+	"gitdaily/api/internal/contexts/discovery/application/usecases/synctop100"
+	"gitdaily/api/internal/contexts/discovery/application/usecases/synctrending"
 	favoriteshttp "gitdaily/api/internal/contexts/favorites/adapters/inbound/http"
+	favoritegithub "gitdaily/api/internal/contexts/favorites/adapters/outbound/github"
 	favoritesdb "gitdaily/api/internal/contexts/favorites/adapters/outbound/postgres"
-	favoritesapp "gitdaily/api/internal/contexts/favorites/application"
+	"gitdaily/api/internal/contexts/favorites/application/githubstars"
+	"gitdaily/api/internal/contexts/favorites/application/queries/listfavorites"
+	"gitdaily/api/internal/contexts/favorites/application/usecases/addfavorite"
+	"gitdaily/api/internal/contexts/favorites/application/usecases/removefavorite"
+	"gitdaily/api/internal/contexts/favorites/application/usecases/syncfavorites"
+	"gitdaily/api/internal/contexts/favorites/application/userlock"
 	readmehttp "gitdaily/api/internal/contexts/readme/adapters/inbound/http"
 	readmedb "gitdaily/api/internal/contexts/readme/adapters/outbound/postgres"
 	"gitdaily/api/internal/contexts/readme/adapters/outbound/renderer"
-	readmeapp "gitdaily/api/internal/contexts/readme/application"
+	"gitdaily/api/internal/contexts/readme/application/getreadme"
+	"gitdaily/api/internal/contexts/readme/application/initializereadmes"
+	"gitdaily/api/internal/contexts/readme/application/renderreadmes"
+	"gitdaily/api/internal/contexts/readme/application/syncreadmes"
 	searchhttp "gitdaily/api/internal/contexts/search/adapters/inbound/http"
 	searchdb "gitdaily/api/internal/contexts/search/adapters/outbound/postgres"
 	searchcache "gitdaily/api/internal/contexts/search/adapters/outbound/redis"
 	searchclient "gitdaily/api/internal/contexts/search/adapters/outbound/upstream"
-	searchapp "gitdaily/api/internal/contexts/search/application"
-	starsapp "gitdaily/api/internal/contexts/stars/application"
+	"gitdaily/api/internal/contexts/search/application/indexprojects"
+	"gitdaily/api/internal/contexts/search/application/refreshindex"
+	"gitdaily/api/internal/contexts/search/application/searchprojects"
 	statisticshttp "gitdaily/api/internal/contexts/statistics/adapters/inbound/http"
 	statisticsdb "gitdaily/api/internal/contexts/statistics/adapters/outbound/postgres"
 	statisticscache "gitdaily/api/internal/contexts/statistics/adapters/outbound/redis"
-	statisticsapp "gitdaily/api/internal/contexts/statistics/application"
-	top100http "gitdaily/api/internal/contexts/top100/adapters/inbound/http"
-	top100db "gitdaily/api/internal/contexts/top100/adapters/outbound/postgres"
-	top100cache "gitdaily/api/internal/contexts/top100/adapters/outbound/redis"
-	top100app "gitdaily/api/internal/contexts/top100/application"
-	trendinghttp "gitdaily/api/internal/contexts/trending/adapters/inbound/http"
-	trendingdb "gitdaily/api/internal/contexts/trending/adapters/outbound/postgres"
-	trendingcache "gitdaily/api/internal/contexts/trending/adapters/outbound/redis"
-	trendingapp "gitdaily/api/internal/contexts/trending/application"
+	"gitdaily/api/internal/contexts/statistics/application/getstatistics"
+	"gitdaily/api/internal/contexts/statistics/application/recordvisit"
 	riverjobs "gitdaily/api/internal/process/projecttasks/adapters/river"
 	"log/slog"
 	"time"
@@ -106,18 +122,21 @@ func Run(ctx context.Context, cfg config.Config, mode Mode) error {
 	client := github.NewClient(cfg.GitHubAPIURL, cfg.GitHubToken)
 	projectCache := projectscache.NewCache(redis, cfg.CacheTTL)
 	listQuery := listprojects.New(repository, projectCache)
+	importer := importproject.New(repository)
 	service := syncproject.New(repository, client, projectCache)
 	service.Configure(cfg.ProjectCheckInterval)
 	trendingCache := trendingcache.NewTrendingCache(redis)
-	var descriptionGenerator descriptionapp.DescriptionGenerator
+	var descriptionGenerator generatedescriptions.Generator
 	if cfg.DescriptionAPIKey != "" {
 		descriptionGenerator = descriptionclient.NewClient(cfg.DescriptionAPIURL, cfg.DescriptionAPIKey, cfg.DescriptionModel)
 	}
-	descriptionService := descriptionapp.NewService(descriptiondb.NewRepository(pool), descriptionGenerator, projectCache)
+	descriptionService := generatedescriptions.New(repository, descriptionGenerator, projectCache)
 	descriptionService.Configure(cfg.DescriptionBatchSize)
 	top100Repository := top100db.NewRepository(pool, repository)
 	limiter := ratelimit.New(redis)
-	searchService := searchapp.NewService(searchdb.NewRepository(pool), searchclient.NewClient(cfg.EmbeddingAPIURL, cfg.EmbeddingAPIKey, cfg.EmbeddingModel), searchcache.NewCache(redis), repository)
+	searchRepository := searchdb.NewRepository(pool)
+	searchEmbedder := searchclient.NewClient(cfg.EmbeddingAPIURL, cfg.EmbeddingAPIKey, cfg.EmbeddingModel)
+	searchService := searchprojects.New(searchRepository, searchEmbedder, searchcache.NewCache(redis), repository)
 	searchService.UseEmbeddingBudget(limiter)
 	if mode.IndexSearch {
 		if cfg.EmbeddingAPIKey == "" {
@@ -130,8 +149,8 @@ func Run(ctx context.Context, cfg config.Config, mode Mode) error {
 		return riverjobs.EnqueueTrigger(ctx, sqlDB, riverjobs.TriggerSearch)
 	}
 
-	top100 := top100app.NewTop100Service(top100Repository, client, top100cache.NewRedisStore(redis), projectCache)
-	daily := dailyapp.NewDailyService(dailydb.NewRepository(pool, repository), dailycache.NewDailyCache(redis, cfg.DailyCacheTTL, cfg.DailyNegativeCacheTTL), cfg.DailyStartDate, cfg.DailyCount)
+	top100 := synctop100.New(top100Repository, importer, client, top100cache.NewRedisStore(redis), projectCache)
+	daily := generatedaily.New(dailydb.NewRepository(pool, repository), dailycache.NewDailyCache(redis, cfg.DailyCacheTTL, cfg.DailyNegativeCacheTTL), cfg.DailyStartDate, cfg.DailyCount)
 	if mode.GenerateDaily {
 		if err := pool.WithContext(ctx).Exec("SELECT 1 FROM daily_recommendations LIMIT 0").Error; err != nil {
 			return fmt.Errorf("daily recommendation schema unavailable; run make db-migrate")
@@ -154,12 +173,13 @@ func Run(ctx context.Context, cfg config.Config, mode Mode) error {
 		return err
 	}
 	trendingRepository := trendingdb.NewRepository(pool, repository)
-	official := trendingapp.NewOfficialTrendingService(trendingRepository, client, webClient, trendingCache, projectCache, cfg.SyncInterval)
+	trendingQuery := listtrending.New(trendingRepository, trendingCache, cfg.SyncInterval)
+	official := synctrending.New(trendingQuery, trendingRepository, importer, client, webClient, trendingCache, projectCache)
 	readmeRepository := readmedb.NewRepository(pool, renderer.New())
-	readmeService := readmeapp.NewService(readmeRepository, client, repository, renderer.RenderHTML)
-	readmeService.Configure(cfg.ReadmeBatchSize, cfg.ReadmeCheckInterval)
-	configureGitHubPause(client, service, readmeService, official, top100)
-	readmeHandler := readmehttp.NewHandler(readmeService)
+	readmeSync := syncreadmes.New(readmeRepository, client)
+	readmeSync.Configure(cfg.ReadmeBatchSize, cfg.ReadmeCheckInterval)
+	configureGitHubPause(client, service, readmeSync, official, top100)
+	readmeHandler := readmehttp.NewHandler(getreadme.New(readmeRepository, repository))
 	if mode.RenderReadmes {
 		sqlDB, err := pool.DB()
 		if err != nil {
@@ -203,7 +223,9 @@ func Run(ctx context.Context, cfg config.Config, mode Mode) error {
 	if err != nil {
 		return fmt.Errorf("site statistics schema unavailable; run make db-migrate")
 	}
-	stats := statisticshttp.NewHandler(statisticsapp.NewService(statsRepository, statisticscache.NewRedisDeduplicator(redis), statisticscache.NewRedisCache(redis)), cfg.AppBaseURL)
+	statsCache := statisticscache.NewRedisCache(redis)
+	statsGet := getstatistics.New(statsRepository, statsCache)
+	stats := statisticshttp.NewHandler(statsGet, recordvisit.New(statsRepository, statisticscache.NewRedisDeduplicator(redis), statsGet), cfg.AppBaseURL)
 	if len(cfg.VisitSigningKey) > 0 {
 		stats.UseSigningKey(cfg.VisitSigningKey)
 	}
@@ -219,7 +241,8 @@ func Run(ctx context.Context, cfg config.Config, mode Mode) error {
 	if err != nil {
 		return err
 	}
-	var tokenRepository authapp.TokenStore
+	authStore := authcache.NewRedisStore(redis)
+	var tokenRepository identity.TokenStore
 	if cfg.GitHubOAuthClientID != "" {
 		if len(cfg.GitHubTokenEncryptionKey) != 32 {
 			return fmt.Errorf("GITHUB_TOKEN_ENCRYPTION_KEY is required when GitHub OAuth login is enabled")
@@ -229,17 +252,30 @@ func Run(ctx context.Context, cfg config.Config, mode Mode) error {
 			return err
 		}
 	}
-	loginService := authapp.NewService(userRepository, authcache.NewRedisStore(redis), oauth, tokenRepository, cfg.AuthSessionTTL)
-	login := authhttp.NewHandler(loginService,
+	login := authhttp.NewHandler(authhttp.Services{
+		AllowLogin:    authStore,
+		BeginLogin:    beginlogin.New(authStore, oauth),
+		CompleteLogin: completelogin.New(userRepository, authStore, oauth, tokenRepository, cfg.AuthSessionTTL),
+		CurrentUser:   currentuser.New(userRepository, authStore),
+		Logout:        logout.New(authStore),
+	},
 		authhttp.Options{AppBaseURL: cfg.AppBaseURL, SessionTTL: cfg.AuthSessionTTL, Enabled: cfg.GitHubOAuthClientID != "", TrustedProxies: cfg.AuthTrustedProxies})
-	favoriteRepository := favoritesdb.NewRepository(pool)
-	starClient, err := github.NewStarClient(cfg.GitHubAPIURL, cfg.GitHubOAuthProxy)
+	starClient, err := favoritegithub.NewStarClient(cfg.GitHubAPIURL, cfg.GitHubOAuthProxy)
 	if err != nil {
 		return err
 	}
-	starService := starsapp.NewService(tokenRepository, oauth, starClient)
-	favoriteSync := favoritesapp.NewSyncService(favoriteRepository, starService, repository, projectCache)
-	favoriteHandler := favoriteshttp.NewHandler(favoritesapp.NewService(favoriteRepository, favoriteSync, repository), login, cfg.AppBaseURL)
+	favoriteRepository := favoritesdb.NewRepository(pool)
+	locker := &userlock.Locker{}
+	starService := githubstars.New(tokenRepository, oauth, starClient)
+	favoriteSync := syncfavorites.New(favoriteRepository, starService, repository, projectCache, locker)
+	favoriteHandler := favoriteshttp.NewHandler(
+		listfavorites.New(favoriteRepository, repository),
+		addfavorite.New(favoriteRepository, starService, locker),
+		removefavorite.New(favoriteRepository, starService, locker),
+		favoriteSync,
+		login,
+		cfg.AppBaseURL,
+	)
 	// Keep scheduler traffic out of the HTTP pool. Background jobs can hold a
 	// session lock while waiting on GitHub; an independent pool prevents that
 	// wait from consuming connections needed by request handlers.
@@ -248,27 +284,36 @@ func Run(ctx context.Context, cfg config.Config, mode Mode) error {
 		return err
 	}
 	defer postgres.Close(workerPool)
-	var workerTokenRepository authapp.TokenStore
+	var workerTokenRepository identity.TokenStore
 	if cfg.GitHubOAuthClientID != "" {
 		workerTokenRepository, err = authdb.NewTokenRepository(workerPool, cfg.GitHubTokenEncryptionKey)
 		if err != nil {
 			return err
 		}
 	}
-	workerStars := starsapp.NewService(workerTokenRepository, oauth, starClient)
+	workerStars := githubstars.New(workerTokenRepository, oauth, starClient)
 	workerCatalog := projectsdb.NewRepository(workerPool)
 	workerCatalog.ConfigureCheckInterval(cfg.ProjectCheckInterval)
 	workerMetadata := syncproject.New(workerCatalog, client, projectCache)
 	workerMetadata.Configure(cfg.ProjectCheckInterval)
-	workerDescription := descriptionapp.NewService(descriptiondb.NewRepository(workerPool), descriptionGenerator, projectCache)
+	workerImporter := importproject.New(workerCatalog)
+	workerDescription := generatedescriptions.New(workerCatalog, descriptionGenerator, projectCache)
 	workerDescription.Configure(cfg.DescriptionBatchSize)
-	workerTop100 := top100app.NewTop100Service(top100db.NewRepository(workerPool, workerCatalog), client, top100cache.NewRedisStore(redis), projectCache)
-	workerSearch := searchapp.NewService(searchdb.NewRepository(workerPool), searchclient.NewClient(cfg.EmbeddingAPIURL, cfg.EmbeddingAPIKey, cfg.EmbeddingModel), searchcache.NewCache(redis), workerCatalog)
-	workerDaily := dailyapp.NewDailyService(dailydb.NewRepository(workerPool, workerCatalog), dailycache.NewDailyCache(redis, cfg.DailyCacheTTL, cfg.DailyNegativeCacheTTL), cfg.DailyStartDate, cfg.DailyCount)
-	workerOfficial := trendingapp.NewOfficialTrendingService(trendingdb.NewRepository(workerPool, workerCatalog), client, webClient, trendingCache, projectCache, cfg.SyncInterval)
-	workerReadmes := readmeapp.NewService(readmedb.NewRepository(workerPool, renderer.New()), client, workerCatalog, renderer.RenderHTML)
+	workerTop100 := synctop100.New(top100db.NewRepository(workerPool, workerCatalog), workerImporter, client, top100cache.NewRedisStore(redis), projectCache)
+	workerSearchRepository := searchdb.NewRepository(workerPool)
+	workerSearchEmbedder := searchclient.NewClient(cfg.EmbeddingAPIURL, cfg.EmbeddingAPIKey, cfg.EmbeddingModel)
+	workerSearchRefresh := refreshindex.New(workerSearchRepository, workerSearchEmbedder)
+	workerSearchIndex := indexprojects.New(workerSearchRepository, workerSearchEmbedder)
+	workerDaily := generatedaily.New(dailydb.NewRepository(workerPool, workerCatalog), dailycache.NewDailyCache(redis, cfg.DailyCacheTTL, cfg.DailyNegativeCacheTTL), cfg.DailyStartDate, cfg.DailyCount)
+	workerTrendingRepository := trendingdb.NewRepository(workerPool, workerCatalog)
+	workerTrendingQuery := listtrending.New(workerTrendingRepository, trendingCache, cfg.SyncInterval)
+	workerOfficial := synctrending.New(workerTrendingQuery, workerTrendingRepository, workerImporter, client, webClient, trendingCache, projectCache)
+	workerReadmeRepository := readmedb.NewRepository(workerPool, renderer.New())
+	workerReadmes := syncreadmes.New(workerReadmeRepository, client)
 	workerReadmes.Configure(cfg.ReadmeBatchSize, cfg.ReadmeCheckInterval)
-	workerFavorites := favoritesapp.NewSyncService(favoritesdb.NewRepository(workerPool), workerStars, workerCatalog, projectCache)
+	workerReadmeRender := renderreadmes.New(workerReadmeRepository, renderer.RenderHTML)
+	workerReadmeInitialize := initializereadmes.New(workerReadmes)
+	workerFavorites := syncfavorites.New(favoritesdb.NewRepository(workerPool), workerStars, workerCatalog, projectCache, &userlock.Locker{})
 	configureGitHubPause(client, workerMetadata, workerReadmes, workerOfficial, workerTop100)
 
 	if err := pool.WithContext(ctx).Exec("SELECT 1 FROM daily_recommendations LIMIT 0").Error; err != nil {
@@ -284,13 +329,13 @@ func Run(ctx context.Context, cfg config.Config, mode Mode) error {
 		MetadataSync: func(ctx context.Context, projectID string) error {
 			return workerMetadata.Execute(ctx, projectID, workerCatalog.ClaimSyncProject)
 		},
-		ReadmeSync:           workerReadmes.SyncReadmes,
-		ReadmeRender:         workerReadmes.RenderReadmes,
-		ReadmeInitialize:     workerReadmes.InitializeReadmes,
-		DescriptionReconcile: workerDescription.ReconcileInputs,
-		DescriptionBatch:     workerDescription.ProcessBatch,
-		SearchReconcile:      workerSearch.Refresh,
-		SearchBatch:          workerSearch.ProcessBatch,
+		ReadmeSync:           workerReadmes.Execute,
+		ReadmeRender:         workerReadmeRender.Execute,
+		ReadmeInitialize:     workerReadmeInitialize.Execute,
+		DescriptionReconcile: workerCatalog.ReconcileDescriptionInputs,
+		DescriptionBatch:     workerDescription.Execute,
+		SearchReconcile:      workerSearchRefresh.Execute,
+		SearchBatch:          workerSearchIndex.Execute,
 		MetadataInterval:     cfg.ProjectPollInterval,
 		ReadmeInterval:       cfg.ReadmePollInterval,
 		DescriptionInterval:  cfg.DescriptionPollInterval,
@@ -314,9 +359,9 @@ func Run(ctx context.Context, cfg config.Config, mode Mode) error {
 	defer stopJobs()
 	handlers := server.Handlers{
 		Projects:   projectshttp.NewHandler(listQuery),
-		Trending:   trendinghttp.NewTrendingHandler(official),
-		Top100:     top100http.NewTop100Handler(top100),
-		Daily:      dailyhttp.NewDailyHandler(daily),
+		Trending:   trendinghttp.NewTrendingHandler(trendingQuery),
+		Top100:     top100http.NewTop100Handler(top100.Query()),
+		Daily:      dailyhttp.NewDailyHandler(daily.Query()),
 		Auth:       login,
 		Favorites:  favoriteHandler,
 		Readme:     readmeHandler,
@@ -332,7 +377,7 @@ func Run(ctx context.Context, cfg config.Config, mode Mode) error {
 	return serve(ctx, cfg.HTTPAddr, router)
 }
 
-func configureGitHubPause(client *github.Client, metadata *syncproject.UseCase, readmes *readmeapp.Service, trending *trendingapp.OfficialTrendingService, top100 *top100app.Top100Service) {
+func configureGitHubPause(client *github.Client, metadata *syncproject.UseCase, readmes *syncreadmes.UseCase, trending *synctrending.UseCase, top100 *synctop100.UseCase) {
 	pause := &github.Pause{}
 	client.UsePause(pause)
 	metadata.UsePause(pause)

@@ -4,7 +4,8 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	application "gitdaily/api/internal/contexts/favorites/application"
+	"gitdaily/api/internal/contexts/favorites/application/favoriteerr"
+	"gitdaily/api/internal/contexts/favorites/application/usecases/syncfavorites"
 	"gitdaily/api/internal/contracts/github"
 	"time"
 
@@ -45,7 +46,7 @@ func (r *Repository) Add(ctx context.Context, userID, projectID string) error {
 		return err
 	}
 	if !exists {
-		return application.ErrProjectNotFound
+		return favoriteerr.ErrProjectNotFound
 	}
 	return r.queries.AddUserFavorite(ctx, addUserFavoriteParams{UserID: id, ProjectID: projectID})
 }
@@ -85,14 +86,14 @@ func (r *Repository) RemoveMissing(ctx context.Context, userID string, started t
 func (r *Repository) FindProject(ctx context.Context, githubID int64, path string) (string, error) {
 	id, err := r.queries.FindProjectIDForGitHubStar(ctx, findProjectIDForGitHubStarParams{GithubID: githubID, RepositoryPath: path})
 	if errors.Is(err, sql.ErrNoRows) {
-		return "", application.ErrProjectNotFound
+		return "", favoriteerr.ErrProjectNotFound
 	}
 	return id, err
 }
 
-func (r *Repository) FindProjects(ctx context.Context, items []github.StarredRepository) ([]application.ResolvedProject, error) {
+func (r *Repository) FindProjects(ctx context.Context, items []github.StarredRepository) ([]syncfavorites.ResolvedProject, error) {
 	if len(items) == 0 {
-		return []application.ResolvedProject{}, nil
+		return []syncfavorites.ResolvedProject{}, nil
 	}
 	githubIDs := make([]int64, 0, len(items))
 	paths := make([]string, 0, len(items))
@@ -104,14 +105,14 @@ func (r *Repository) FindProjects(ctx context.Context, items []github.StarredRep
 	if err != nil {
 		return nil, err
 	}
-	resolved := make([]application.ResolvedProject, 0, len(rows))
+	resolved := make([]syncfavorites.ResolvedProject, 0, len(rows))
 	for _, row := range rows {
-		resolved = append(resolved, application.ResolvedProject{GitHubID: row.GithubID.Int64, RepositoryPath: row.Repository, ProjectID: row.ID})
+		resolved = append(resolved, syncfavorites.ResolvedProject{GitHubID: row.GithubID.Int64, RepositoryPath: row.Repository, ProjectID: row.ID})
 	}
 	return resolved, nil
 }
 
-func (r *Repository) AddSyncedBatch(ctx context.Context, userID string, items []application.SyncedFavorite) error {
+func (r *Repository) AddSyncedBatch(ctx context.Context, userID string, items []syncfavorites.SyncedFavorite) error {
 	if len(items) == 0 {
 		return nil
 	}

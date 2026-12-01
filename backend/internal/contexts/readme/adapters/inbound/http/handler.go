@@ -5,16 +5,16 @@ import (
 	"errors"
 	"gitdaily/api/internal/adapters/inbound/http/projectview"
 
-	application "gitdaily/api/internal/contexts/readme/application"
+	"gitdaily/api/internal/contexts/readme/application/getreadme"
 	"net/http"
 	"time"
 
 	"github.com/gin-gonic/gin"
 )
 
-type Handler struct{ service *application.Service }
+type Handler struct{ service *getreadme.UseCase }
 
-func NewHandler(service *application.Service) *Handler { return &Handler{service: service} }
+func NewHandler(service *getreadme.UseCase) *Handler { return &Handler{service: service} }
 
 func (h *Handler) Detail(c *gin.Context) {
 	w, r := c.Writer, c.Request
@@ -24,13 +24,13 @@ func (h *Handler) Detail(c *gin.Context) {
 		respond(w, http.StatusBadRequest, ErrorResponse{Error: "无效的 README 格式"})
 		return
 	}
-	detail, err := h.service.Detail(r.Context(), request.projectID(), application.DetailOptions{HTMLOnly: format == "html"})
+	detail, err := h.service.Detail(r.Context(), request.projectID(), getreadme.DetailOptions{HTMLOnly: format == "html"})
 	switch {
-	case errors.Is(err, application.ErrInvalidProjectID):
+	case errors.Is(err, getreadme.ErrInvalidProjectID):
 		respond(w, http.StatusBadRequest, ErrorResponse{Error: "无效的项目编号"})
-	case errors.Is(err, application.ErrProjectNotFound):
+	case errors.Is(err, getreadme.ErrProjectNotFound):
 		respond(w, http.StatusNotFound, ErrorResponse{Error: "项目不存在"})
-	case errors.Is(err, application.ErrReadmeUnavailable):
+	case errors.Is(err, getreadme.ErrReadmeUnavailable):
 		respond(w, http.StatusServiceUnavailable, ErrorResponse{Error: "README 暂时不可用"})
 	case err != nil:
 		respond(w, http.StatusServiceUnavailable, ErrorResponse{Error: "项目详情暂时不可用"})
@@ -73,7 +73,7 @@ type DetailResponse struct {
 	ReadmeStatus string                      `json:"readmeStatus"`
 }
 
-func newDetailResponse(result application.DetailResult) DetailResponse {
+func newDetailResponse(result getreadme.DetailResult) DetailResponse {
 	response := DetailResponse{Project: projectview.NewProjectResponse(result.Project), ReadmeStatus: result.ReadmeStatus}
 	if result.Readme != nil {
 		value := result.Readme

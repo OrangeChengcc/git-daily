@@ -5,13 +5,13 @@ import (
 	"errors"
 	authhttp "gitdaily/api/internal/contexts/auth/adapters/inbound/http"
 	projectshttp "gitdaily/api/internal/contexts/catalog/adapters/inbound/http"
-	dailyhttp "gitdaily/api/internal/contexts/daily/adapters/inbound/http"
+	dailyhttp "gitdaily/api/internal/contexts/discovery/adapters/inbound/http/daily"
+	top100http "gitdaily/api/internal/contexts/discovery/adapters/inbound/http/top100"
+	trendinghttp "gitdaily/api/internal/contexts/discovery/adapters/inbound/http/trending"
 	favoriteshttp "gitdaily/api/internal/contexts/favorites/adapters/inbound/http"
 	readmehttp "gitdaily/api/internal/contexts/readme/adapters/inbound/http"
 	searchhttp "gitdaily/api/internal/contexts/search/adapters/inbound/http"
 	statisticshttp "gitdaily/api/internal/contexts/statistics/adapters/inbound/http"
-	top100http "gitdaily/api/internal/contexts/top100/adapters/inbound/http"
-	trendinghttp "gitdaily/api/internal/contexts/trending/adapters/inbound/http"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -25,10 +25,10 @@ func handlerFixtures() Handlers {
 		Trending:   trendinghttp.NewTrendingHandler(nil),
 		Top100:     top100http.NewTop100Handler(nil),
 		Daily:      dailyhttp.NewDailyHandler(nil),
-		Auth:       authhttp.NewHandler(nil, authhttp.Options{}),
-		Favorites:  favoriteshttp.NewHandler(nil, nil, ""),
+		Auth:       authhttp.NewHandler(authhttp.Services{}, authhttp.Options{}),
+		Favorites:  favoriteshttp.NewHandler(nil, nil, nil, nil, nil, ""),
 		Readme:     readmehttp.NewHandler(nil),
-		Statistics: statisticshttp.NewHandler(nil, ""),
+		Statistics: statisticshttp.NewHandler(nil, nil, ""),
 		Search:     searchhttp.NewHandler(nil),
 	}
 }

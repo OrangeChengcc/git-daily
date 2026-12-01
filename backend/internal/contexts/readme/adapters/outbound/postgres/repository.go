@@ -7,7 +7,9 @@ import (
 	projecttasksdb "gitdaily/api/internal/process/projecttasks/adapters/postgres"
 	projecttasksapp "gitdaily/api/internal/process/projecttasks/application"
 
-	application "gitdaily/api/internal/contexts/readme/application"
+	"gitdaily/api/internal/contexts/readme/application/getreadme"
+	"gitdaily/api/internal/contexts/readme/application/renderreadmes"
+	"gitdaily/api/internal/contexts/readme/application/syncreadmes"
 	"gitdaily/api/internal/platform/postgres"
 	"time"
 
@@ -18,10 +20,15 @@ import (
 type Repository struct {
 	database *gorm.DB
 	queries  *queries
-	renderer application.Renderer
+	renderer Renderer
 }
 
-func NewRepository(database *gorm.DB, renderer application.Renderer) *Repository {
+type Renderer interface {
+	Render(content, sourceURL string) (string, error)
+	Version() string
+}
+
+func NewRepository(database *gorm.DB, renderer Renderer) *Repository {
 	return &Repository{database: database, queries: newQueries(database), renderer: renderer}
 }
 
@@ -74,7 +81,7 @@ func saveSnapshot(ctx context.Context, queries *queries, projectID, sourceURL, c
 func (r *Repository) SaveChecked(ctx context.Context, projectID, sourceURL, commitSHA, hash, content string, checkedAt, nextCheckAt time.Time) error {
 	return r.saveChecked(ctx, projectID, sourceURL, commitSHA, hash, content, checkedAt, nextCheckAt, nil)
 }
-func (r *Repository) SaveClaimed(ctx context.Context, c application.SyncCandidate, sourceURL, commitSHA, hash, content string, checkedAt, nextCheckAt time.Time) error {
+func (r *Repository) SaveClaimed(ctx context.Context, c syncreadmes.SyncCandidate, sourceURL, commitSHA, hash, content string, checkedAt, nextCheckAt time.Time) error {
 	return r.saveChecked(ctx, c.ID, sourceURL, commitSHA, hash, content, checkedAt, nextCheckAt, &c.Claim)
 }
 func (r *Repository) saveChecked(ctx context.Context, projectID, sourceURL, commitSHA, hash, content string, checkedAt, nextCheckAt time.Time, claim *projecttasksapp.Claim) error {
@@ -131,7 +138,7 @@ func (r *Repository) TryLock(ctx context.Context, lockID int32) (func(), bool, e
 
 // SaveRender locks the README snapshot before publishing a background render.
 // A concurrent sync may have changed its text or commit while it was rendered.
-func (r *Repository) SaveRender(ctx context.Context, candidate application.RenderCandidate, rendered string) error {
+func (r *Repository) SaveRender(ctx context.Context, candidate renderreadmes.RenderCandidate, rendered string) error {
 	tx := r.database.WithContext(ctx).Begin()
 	err := tx.Error
 	if err != nil {
@@ -172,7 +179,7 @@ func text(value string) pgtype.Text {
 	return pgtype.Text{String: value, Valid: true}
 }
 
-func (r *Repository) ReadDetail(ctx context.Context, id string, options application.DetailOptions) (*application.ReadmeDetail, string, error) {
+func (r *Repository) ReadDetail(ctx context.Context, id string, options getreadme.DetailOptions) (*getreadme.ReadmeDetail, string, error) {
 	status := "pending"
 	state, err := r.queries.GetReadmeSyncState(ctx, id)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
@@ -191,7 +198,7 @@ func (r *Repository) ReadDetail(ctx context.Context, id string, options applicat
 	if status == "pending" {
 		status = "ready"
 	}
-	detail := &application.ReadmeDetail{Content: snapshot.Content, SourceURL: snapshot.SourceUrl, CommitSHA: optional(snapshot.CommitSha), ContentHash: snapshot.ContentHash, FetchedAt: snapshot.FetchedAt.Time}
+	detail := &getreadme.ReadmeDetail{Content: snapshot.Content, SourceURL: snapshot.SourceUrl, CommitSHA: optional(snapshot.CommitSha), ContentHash: snapshot.ContentHash, FetchedAt: snapshot.FetchedAt.Time}
 	if snapshot.Html.Valid {
 		detail.HTML = &snapshot.Html.String
 	}
@@ -205,11 +212,11 @@ func optional(value pgtype.Text) string {
 	return value.String
 }
 
-func (r *Repository) RenderCandidates(ctx context.Context) ([]application.RenderCandidate, error) {
+func (r *Repository) RenderCandidates(ctx context.Context) ([]renderreadmes.RenderCandidate, error) {
 	rows, err := r.queries.ListReadmeRenderCandidates(ctx, r.renderer.Version())
-	items := make([]application.RenderCandidate, 0, len(rows))
+	items := make([]renderreadmes.RenderCandidate, 0, len(rows))
 	for _, v := range rows {
-		items = append(items, application.RenderCandidate{ProjectID: v.ProjectID, SourceURL: v.SourceUrl, ContentHash: v.ContentHash, Content: v.Content})
+		items = append(items, renderreadmes.RenderCandidate{ProjectID: v.ProjectID, SourceURL: v.SourceUrl, ContentHash: v.ContentHash, Content: v.Content})
 	}
 	return items, err
 }
@@ -217,7 +224,7 @@ func (r *Repository) RenderCandidates(ctx context.Context) ([]application.Render
 func (r *Repository) Release(ctx context.Context, claims []projecttasksapp.Claim) error {
 	return projecttasksdb.NewRepository(r.database).Release(ctx, claims)
 }
-func (r *Repository) Candidates(ctx context.Context, due time.Time, size int32, initial bool) ([]application.SyncCandidate, error) {
+func (r *Repository) Candidates(ctx context.Context, due time.Time, size int32, initial bool) ([]syncreadmes.SyncCandidate, error) {
 	claims, err := projecttasksdb.NewRepository(r.database).Claim(ctx, projecttasksapp.Readme, due, size, initial)
 	if err != nil {
 		return nil, err
@@ -230,13 +237,13 @@ func (r *Repository) Candidates(ctx context.Context, due time.Time, size int32, 
 	for _, row := range rows {
 		byID[row.ID] = row.Repository
 	}
-	out := make([]application.SyncCandidate, 0, len(claims))
+	out := make([]syncreadmes.SyncCandidate, 0, len(claims))
 	for _, c := range claims {
 		path, ok := byID[c.ProjectID]
 		if !ok {
 			return nil, projecttasksapp.ReleaseAfterError(ctx, r, claims, sql.ErrNoRows)
 		}
-		out = append(out, application.SyncCandidate{Claim: c, ID: c.ProjectID, Repository: path, FailureCount: c.FailureCount})
+		out = append(out, syncreadmes.SyncCandidate{Claim: c, ID: c.ProjectID, Repository: path, FailureCount: c.FailureCount})
 	}
 	return out, nil
 }
@@ -248,10 +255,10 @@ func readmeClaimIDs(claims []projecttasksapp.Claim) []string {
 	}
 	return ids
 }
-func (r *Repository) CompleteClaim(ctx context.Context, c application.SyncCandidate, status string, checked, next time.Time) error {
+func (r *Repository) CompleteClaim(ctx context.Context, c syncreadmes.SyncCandidate, status string, checked, next time.Time) error {
 	return projecttasksdb.NewRepository(r.database).Complete(ctx, c.Claim, projecttasksapp.Completion{CheckedAt: checked, Result: status, NextRunAt: &next})
 }
 
-func (r *Repository) FailClaim(ctx context.Context, c application.SyncCandidate, next time.Time, reason string) error {
+func (r *Repository) FailClaim(ctx context.Context, c syncreadmes.SyncCandidate, next time.Time, reason string) error {
 	return projecttasksdb.NewRepository(r.database).Fail(ctx, c.Claim, next, reason)
 }

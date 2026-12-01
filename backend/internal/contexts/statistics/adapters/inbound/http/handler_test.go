@@ -4,7 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	application "gitdaily/api/internal/contexts/statistics/application"
+	"gitdaily/api/internal/contexts/statistics/application/getstatistics"
 	"gitdaily/api/internal/testutil"
 	"net/http"
 	"net/http/httptest"
@@ -17,11 +17,11 @@ type FakeStore struct {
 	fail     bool
 }
 
-func (s *FakeStore) Get(context.Context) (application.Totals, error) {
+func (s *FakeStore) Get(context.Context) (getstatistics.Totals, error) {
 	if s.fail {
-		return application.Totals{}, errors.New("private database details")
+		return getstatistics.Totals{}, errors.New("private database details")
 	}
-	return application.Totals{TotalVisits: 10, TotalRegisteredUsers: 3}, nil
+	return getstatistics.Totals{TotalVisits: 10, TotalRegisteredUsers: 3}, nil
 }
 
 func (s *FakeStore) IncrementVisit(context.Context) error {
@@ -31,7 +31,8 @@ func (s *FakeStore) IncrementVisit(context.Context) error {
 
 func TestStatisticsHTTP(t *testing.T) {
 	store := &FakeStore{}
-	h := NewHandler(application.NewService(store, acceptingDeduplicator{}, nil), "https://gitdaily.example")
+	get, record := testServices(store, acceptingDeduplicator{}, nil)
+	h := NewHandler(get, record, "https://gitdaily.example")
 	w := httptest.NewRecorder()
 	testutil.HTTP(h.Get)(w, httptest.NewRequest("GET", "/api/stats", nil))
 	if w.Code != 200 || !strings.Contains(w.Body.String(), `"totalRegisteredUsers":3`) || w.Header().Get("Cache-Control") != "no-store" || len(store.Recorded) != 0 {

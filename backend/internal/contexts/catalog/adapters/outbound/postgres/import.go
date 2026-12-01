@@ -6,59 +6,42 @@ import (
 	"errors"
 	"time"
 
-	"gitdaily/api/internal/contexts/catalog/domain"
+	"gitdaily/api/internal/contexts/catalog/application/usecases/importproject"
 	"gitdaily/api/internal/contracts/github"
 )
 
-// ImportRepository atomically inserts or refreshes full metadata, preserving an
-// existing project's stable ID and Chinese introduction.
-// Callers hold TrySyncLock for the entire import, including concurrent workers.
-func (r *Repository) ImportRepository(ctx context.Context, repo github.Repository) (bool, error) {
-	inserted, _, err := r.importRepository(ctx, repo)
-	return inserted, err
-}
-
-func (r *Repository) ImportRepositoryIfChanged(ctx context.Context, repo github.Repository) (bool, error) {
-	_, changed, err := r.importRepository(ctx, repo)
-	return changed, err
-}
-
-func (r *Repository) importRepository(ctx context.Context, repo github.Repository) (bool, bool, error) {
-	candidate := domain.ImportCandidate{
-		GitHubID: repo.ID, Name: repo.Name, FullName: repo.FullName, Visibility: repo.Visibility,
-		Stars: repo.Stars, Forks: repo.Forks, Subscribers: repo.SubscribersCount,
-	}
-	if err := candidate.ValidateMetadata(); err != nil {
-		return false, false, err
-	}
+func (r *Repository) Import(ctx context.Context, repo github.Repository, resolve func(importproject.Existing) (string, error)) (importproject.Result, error) {
 	tx := r.database.WithContext(ctx).Begin()
-	err := tx.Error
-	if err != nil {
-		return false, false, err
+	if tx.Error != nil {
+		return importproject.Result{}, tx.Error
 	}
 	defer tx.Rollback()
 	queries := newQueries(tx)
 	existing, err := queries.FindProjectForImport(ctx, findProjectForImportParams{GithubID: repo.ID, RepositoryPath: repo.FullName})
 	inserted := errors.Is(err, sql.ErrNoRows)
 	if err != nil && !inserted {
-		return false, false, err
+		return importproject.Result{}, err
 	}
-	id, err := candidate.ResolveID(existing.ID, intPointer(existing.GithubID))
+	var current importproject.Existing
+	if !inserted {
+		current = importproject.Existing{ID: existing.ID, GitHubID: intPointer(existing.GithubID)}
+	}
+	id, err := resolve(current)
 	if err != nil {
-		return false, false, err
+		return importproject.Result{}, err
 	}
 	if inserted {
 		if err := queries.InsertImportedProject(ctx, insertImportedProjectParams{ID: id, GithubID: number(repo.ID), GithubName: text(&repo.Name)}); err != nil {
-			return false, false, err
+			return importproject.Result{}, err
 		}
 	}
 	now := time.Now()
 	changed, err := saveCheckedMetadata(ctx, queries, id, repo, now, now.Add(r.checkInterval))
 	if err != nil {
-		return false, false, err
+		return importproject.Result{}, err
 	}
 	if err := tx.Commit().Error; err != nil {
-		return false, false, err
+		return importproject.Result{}, err
 	}
-	return inserted, changed, nil
+	return importproject.Result{ID: id, Inserted: inserted, Changed: changed}, nil
 }

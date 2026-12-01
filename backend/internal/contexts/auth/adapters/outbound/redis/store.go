@@ -7,7 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	application "gitdaily/api/internal/contexts/auth/application"
+	"gitdaily/api/internal/contexts/auth/application/identity"
 	"time"
 
 	"github.com/redis/go-redis/v9"
@@ -33,19 +33,19 @@ func Digest(s string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-func (s *RedisStore) SaveFlow(ctx context.Context, state, browser string, flow application.Flow) error {
-	return s.save(ctx, s.prefix+"flow:"+Digest(state+":"+browser), flowRecord(flow), application.FlowTTL)
+func (s *RedisStore) SaveFlow(ctx context.Context, state, browser string, flow identity.Flow) error {
+	return s.save(ctx, s.prefix+"flow:"+Digest(state+":"+browser), flowRecord(flow), identity.FlowTTL)
 }
 
-func (s *RedisStore) ConsumeFlow(ctx context.Context, state, browser string) (application.Flow, error) {
+func (s *RedisStore) ConsumeFlow(ctx context.Context, state, browser string) (identity.Flow, error) {
 	// The browser secret is part of the key: a callback from another browser cannot consume this flow.
 	data, err := s.client.GetDel(ctx, s.prefix+"flow:"+Digest(state+":"+browser)).Bytes()
 	var flow flowRecord
 	err = decodeRecord(data, err, &flow)
-	return application.Flow(flow), err
+	return identity.Flow(flow), err
 }
 
-func (s *RedisStore) SaveSession(ctx context.Context, token string, session application.Session, ttl time.Duration) error {
+func (s *RedisStore) SaveSession(ctx context.Context, token string, session identity.Session, ttl time.Duration) error {
 	return s.save(ctx, s.prefix+"session:"+Digest(token), sessionRecord(session), ttl)
 }
 
@@ -57,8 +57,8 @@ if #KEYS == 2 then redis.call('DEL', KEYS[2]) end
 return 1
 `)
 
-func (s *RedisStore) ReplaceSession(ctx context.Context, previous, token string, session application.Session, ttl time.Duration) error {
-	if !application.ValidToken(token) || token == previous || ttl.Milliseconds() <= 0 {
+func (s *RedisStore) ReplaceSession(ctx context.Context, previous, token string, session identity.Session, ttl time.Duration) error {
+	if !identity.ValidToken(token) || token == previous || ttl.Milliseconds() <= 0 {
 		return fmt.Errorf("invalid session replacement")
 	}
 	data, err := json.Marshal(sessionRecord(session))
@@ -66,17 +66,17 @@ func (s *RedisStore) ReplaceSession(ctx context.Context, previous, token string,
 		return err
 	}
 	keys := []string{s.prefix + "session:" + Digest(token)}
-	if application.ValidToken(previous) {
+	if identity.ValidToken(previous) {
 		keys = append(keys, s.prefix+"session:"+Digest(previous))
 	}
 	return replaceSessionScript.Run(ctx, s.client, keys, data, ttl.Milliseconds()).Err()
 }
 
-func (s *RedisStore) GetSession(ctx context.Context, token string) (application.Session, error) {
+func (s *RedisStore) GetSession(ctx context.Context, token string) (identity.Session, error) {
 	data, err := s.client.Get(ctx, s.prefix+"session:"+Digest(token)).Bytes()
 	var session sessionRecord
 	err = decodeRecord(data, err, &session)
-	return application.Session(session), err
+	return identity.Session(session), err
 }
 
 func (s *RedisStore) DeleteSession(ctx context.Context, token string) error {
@@ -93,7 +93,7 @@ func (s *RedisStore) save(ctx context.Context, key string, value any, ttl time.D
 
 func decodeRecord(data []byte, err error, target any) error {
 	if errors.Is(err, redis.Nil) {
-		return application.ErrNotFound
+		return identity.ErrNotFound
 	}
 	if err != nil {
 		return err

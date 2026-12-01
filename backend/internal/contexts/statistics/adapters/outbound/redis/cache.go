@@ -3,7 +3,7 @@ package redis
 import (
 	"context"
 	"encoding/json"
-	application "gitdaily/api/internal/contexts/statistics/application"
+	"gitdaily/api/internal/contexts/statistics/application/getstatistics"
 	"time"
 
 	"github.com/redis/go-redis/v9"
@@ -25,24 +25,24 @@ func NewRedisCache(client redis.Cmdable) *RedisCache {
 
 func (c *RedisCache) cacheKey() string { return c.prefix + "totals" }
 
-func (c *RedisCache) Get(ctx context.Context) (application.Totals, bool) {
+func (c *RedisCache) Get(ctx context.Context) (getstatistics.Totals, bool) {
 	if c.client == nil {
-		return application.Totals{}, false
+		return getstatistics.Totals{}, false
 	}
 	cacheCtx, cancel := context.WithTimeout(ctx, statisticsCacheTimeout)
 	defer cancel()
 	value, err := c.client.Get(cacheCtx, c.cacheKey()).Result()
 	if err != nil {
-		return application.Totals{}, false
+		return getstatistics.Totals{}, false
 	}
 	var cached totalsCacheRecord
 	if err := json.Unmarshal([]byte(value), &cached); err != nil || cached.TotalVisits == nil || cached.TotalRegisteredUsers == nil || *cached.TotalVisits < 0 || *cached.TotalRegisteredUsers < 0 {
-		return application.Totals{}, false
+		return getstatistics.Totals{}, false
 	}
-	return application.Totals{TotalVisits: *cached.TotalVisits, TotalRegisteredUsers: *cached.TotalRegisteredUsers}, true
+	return getstatistics.Totals{TotalVisits: *cached.TotalVisits, TotalRegisteredUsers: *cached.TotalRegisteredUsers}, true
 }
 
-func (c *RedisCache) Set(ctx context.Context, totals application.Totals) {
+func (c *RedisCache) Set(ctx context.Context, totals getstatistics.Totals) {
 	if c.client == nil {
 		return
 	}
@@ -60,6 +60,6 @@ type totalsCacheRecord struct {
 	TotalRegisteredUsers *int64 `json:"totalRegisteredUsers"`
 }
 
-func totalsToCache(value application.Totals) totalsCacheRecord {
+func totalsToCache(value getstatistics.Totals) totalsCacheRecord {
 	return totalsCacheRecord{TotalVisits: &value.TotalVisits, TotalRegisteredUsers: &value.TotalRegisteredUsers}
 }

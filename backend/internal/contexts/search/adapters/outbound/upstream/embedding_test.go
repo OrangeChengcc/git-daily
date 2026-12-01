@@ -3,7 +3,7 @@ package upstream
 import (
 	"context"
 	"encoding/json"
-	application "gitdaily/api/internal/contexts/search/application"
+	"gitdaily/api/internal/contexts/search/application/indexing"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -24,7 +24,7 @@ func TestEmbeddingProtocol(t *testing.T) {
 		if err := json.NewDecoder(r.Body).Decode(&p); err != nil {
 			t.Error(err)
 		}
-		if p.Model != "Qwen/Qwen3-Embedding-4B" || p.Dimensions != application.Dimensions || p.EncodingFormat != "float" || len(p.Input) != 2 {
+		if p.Model != "Qwen/Qwen3-Embedding-4B" || p.Dimensions != indexing.Dimensions || p.EncodingFormat != "float" || len(p.Input) != 2 {
 			t.Error("wrong model, dimensions or batch")
 		}
 		_ = json.NewEncoder(w).Encode(map[string]any{"data": []any{map[string]any{"index": 1, "embedding": embeddingTestVector(1)}, map[string]any{"index": 0, "embedding": embeddingTestVector(0)}}})
@@ -57,7 +57,7 @@ func TestEmbeddingFailuresDoNotExposeProviderBody(t *testing.T) {
 }
 
 func embeddingTestVector(axis int) []float32 {
-	v := make([]float32, application.Dimensions)
+	v := make([]float32, indexing.Dimensions)
 	v[axis] = 1
 	return v
 }

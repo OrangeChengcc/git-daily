@@ -4,7 +4,7 @@ import (
 	"context"
 	"fmt"
 	moduleredis "gitdaily/api/internal/contexts/auth/adapters/outbound/redis"
-	application "gitdaily/api/internal/contexts/auth/application"
+	"gitdaily/api/internal/contexts/auth/application/identity"
 	"net/http/httptest"
 	"os"
 	"strings"
@@ -28,7 +28,7 @@ func loginLimitRedis(t *testing.T) (context.Context, *moduleredis.RedisStore, *r
 	if err := client.Ping(ctx).Err(); err != nil {
 		t.Fatal(err)
 	}
-	prefix := "gitdaily:test:login-limit:" + application.RandomToken() + ":"
+	prefix := "gitdaily:test:login-limit:" + identity.RandomToken() + ":"
 	store := moduleredis.NewRedisStore(client).WithPrefix(prefix)
 	t.Cleanup(func() {
 		iter := client.Scan(ctx, 0, prefix+"*", 100).Iterator()
@@ -48,7 +48,7 @@ func TestRedisLoginRateLimitIntegration(t *testing.T) {
 	t.Run("http-flow-and-spoofed-headers", func(t *testing.T) {
 		_, store, _, _ := loginLimitRedis(t)
 		_, _, users, oauth := testHandler()
-		h := NewHandler(application.NewService(users, store, oauth, nil, time.Hour), Options{AppBaseURL: "http://127.0.0.1:8766", SessionTTL: time.Hour, Enabled: true})
+		h := NewHandler(newServices(users, store, oauth, nil, time.Hour), Options{AppBaseURL: "http://127.0.0.1:8766", SessionTTL: time.Hour, Enabled: true})
 		state, browser := begin(t, h, "/trending")
 		for i := 1; i < 12; i++ {
 			r := httptest.NewRequest("GET", "/github", nil)

@@ -3,7 +3,7 @@ package redis
 import (
 	"context"
 	"errors"
-	application "gitdaily/api/internal/contexts/auth/application"
+	"gitdaily/api/internal/contexts/auth/application/identity"
 	"os"
 	"testing"
 	"time"
@@ -13,9 +13,9 @@ import (
 
 func TestRedisSessionReplacementIntegration(t *testing.T) {
 	ctx, store := sessionStoreRedis(t)
-	previous, next := application.RandomToken(), application.RandomToken()
-	old := application.Session{UserID: "old-user", ExpiresAt: time.Now().UTC().Add(time.Hour)}
-	newSession := application.Session{UserID: "new-user", CreatedAt: time.Now().UTC(), ExpiresAt: time.Now().UTC().Add(time.Hour)}
+	previous, next := identity.RandomToken(), identity.RandomToken()
+	old := identity.Session{UserID: "old-user", ExpiresAt: time.Now().UTC().Add(time.Hour)}
+	newSession := identity.Session{UserID: "new-user", CreatedAt: time.Now().UTC(), ExpiresAt: time.Now().UTC().Add(time.Hour)}
 	if err := store.SaveSession(ctx, previous, old, time.Hour); err != nil {
 		t.Fatal(err)
 	}
@@ -28,7 +28,7 @@ func TestRedisSessionReplacementIntegration(t *testing.T) {
 	if got, err := store.GetSession(ctx, previous); err != nil || got.UserID != old.UserID {
 		t.Fatal("a failed SET must not delete the previous session", err)
 	}
-	if _, err := store.GetSession(ctx, next); !errors.Is(err, application.ErrNotFound) {
+	if _, err := store.GetSession(ctx, next); !errors.Is(err, identity.ErrNotFound) {
 		t.Fatal("failed replacement left a new session", err)
 	}
 	if err := store.ReplaceSession(ctx, previous, next, newSession, 0); err == nil {
@@ -41,7 +41,7 @@ func TestRedisSessionReplacementIntegration(t *testing.T) {
 	if err := store.ReplaceSession(ctx, previous, next, newSession, time.Hour); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.GetSession(ctx, previous); !errors.Is(err, application.ErrNotFound) {
+	if _, err := store.GetSession(ctx, previous); !errors.Is(err, identity.ErrNotFound) {
 		t.Fatal("successful replacement retained previous session", err)
 	}
 	if got, err := store.GetSession(ctx, next); err != nil || got != newSession {
@@ -51,7 +51,7 @@ func TestRedisSessionReplacementIntegration(t *testing.T) {
 		t.Fatal("new session has incorrect TTL", ttl)
 	}
 	for _, invalid := range []string{"", "malformed-cookie"} {
-		if err := store.ReplaceSession(ctx, invalid, application.RandomToken(), newSession, time.Hour); err != nil {
+		if err := store.ReplaceSession(ctx, invalid, identity.RandomToken(), newSession, time.Hour); err != nil {
 			t.Fatal("first sign-in must work without a valid previous cookie", err)
 		}
 	}
@@ -70,7 +70,7 @@ func sessionStoreRedis(t *testing.T) (context.Context, *RedisStore) {
 		t.Fatal(err)
 	}
 	store := NewRedisStore(client)
-	store.prefix = "gitdaily:test:login-limit:" + application.RandomToken() + ":"
+	store.prefix = "gitdaily:test:login-limit:" + identity.RandomToken() + ":"
 	t.Cleanup(func() {
 		iter := client.Scan(ctx, 0, store.prefix+"*", 100).Iterator()
 		for iter.Next(ctx) {

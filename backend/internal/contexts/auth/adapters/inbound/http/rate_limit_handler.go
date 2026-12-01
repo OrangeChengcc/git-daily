@@ -8,7 +8,7 @@ import (
 )
 
 func (h *Handler) allowLogin(w http.ResponseWriter, r *http.Request, bucket string) bool {
-	retry, err := h.service.AllowLogin(r.Context(), bucket, h.loginIdentity(r))
+	retry, err := h.services.AllowLogin.AllowLogin(r.Context(), bucket, h.loginIdentity(r))
 	if err != nil {
 		w.Header().Set("Retry-After", "5")
 		h.writeError(w, http.StatusServiceUnavailable, "登录服务暂时不可用，请稍后重试")

@@ -13,6 +13,7 @@ import (
 
 	ghclient "gitdaily/api/internal/adapters/outbound/github"
 	projectdb "gitdaily/api/internal/contexts/catalog/adapters/outbound/postgres"
+	"gitdaily/api/internal/contexts/catalog/application/usecases/importproject"
 	"gitdaily/api/internal/contexts/catalog/application/usecases/syncproject"
 	"gitdaily/api/internal/contracts/github"
 	taskdb "gitdaily/api/internal/process/projecttasks/adapters/postgres"
@@ -90,7 +91,7 @@ func TestRiverMetadataLifecycle(t *testing.T) {
 		}
 	}
 	stars, forks, subscribers := int64(50), int64(3), int64(5)
-	if _, err := store.ImportRepository(ctx, github.Repository{
+	if _, err := importproject.New(store).Execute(ctx, github.Repository{
 		ID: 42, Name: "original", FullName: projectID, Visibility: "public",
 		Stars: &stars, Forks: &forks, SubscribersCount: &subscribers, Topics: []string{},
 	}); err != nil {

@@ -4,7 +4,8 @@ import (
 	"context"
 	"fmt"
 	postgres "gitdaily/api/internal/contexts/statistics/adapters/outbound/postgres"
-	application "gitdaily/api/internal/contexts/statistics/application"
+	"gitdaily/api/internal/contexts/statistics/application/getstatistics"
+	"gitdaily/api/internal/contexts/statistics/application/recordvisit"
 	"gitdaily/api/internal/testutil"
 	"os"
 	"testing"
@@ -29,12 +30,13 @@ func TestStatisticsCacheIntegration(t *testing.T) {
 	deduplicator.prefix = prefix + "visit:"
 	cache := NewRedisCache(client)
 	cache.prefix = prefix
-	service := application.NewService(repo, deduplicator, cache)
+	get := getstatistics.New(repo, cache)
+	service := recordvisit.New(repo, deduplicator, get)
 	const visitID = "00000000-0000-4000-8000-000000000001"
 	t.Cleanup(func() {
 		_ = client.Del(ctx, cache.cacheKey(), deduplicator.prefix+visitID, deduplicator.prefix+"index").Err()
 	})
-	if _, err := service.Get(ctx); err != nil {
+	if _, err := get.Execute(ctx); err != nil {
 		t.Fatal(err)
 	}
 	if ttl := client.PTTL(ctx, cache.cacheKey()).Val(); ttl <= 0 || ttl > statisticsCacheTTL {
@@ -45,7 +47,7 @@ func TestStatisticsCacheIntegration(t *testing.T) {
 	if _, err := pool.Exec(ctx, "ALTER TABLE site_daily_statistics RENAME TO hidden_statistics"); err != nil {
 		t.Fatal(err)
 	}
-	if totals, err := service.Get(ctx); err != nil || totals != (application.Totals{}) {
+	if totals, err := get.Execute(ctx); err != nil || totals != (getstatistics.Totals{}) {
 		t.Fatal("cache hit queried PostgreSQL", totals, err)
 	}
 	if _, err := pool.Exec(ctx, "ALTER TABLE hidden_statistics RENAME TO site_daily_statistics"); err != nil {
@@ -53,8 +55,8 @@ func TestStatisticsCacheIntegration(t *testing.T) {
 	}
 
 	// A new visit must bypass the cached zero and refresh the public snapshot.
-	want := application.Totals{TotalVisits: 1}
-	if totals, err := service.RecordVisit(ctx, visitID); err != nil || totals != want {
+	want := getstatistics.Totals{TotalVisits: 1}
+	if totals, err := service.Execute(ctx, visitID); err != nil || totals != want {
 		t.Fatal("new visit did not return fresh totals", totals, err)
 	}
 	if totals, ok := cache.Get(ctx); !ok || totals != want {
@@ -65,7 +67,7 @@ func TestStatisticsCacheIntegration(t *testing.T) {
 	if _, err := pool.Exec(ctx, "ALTER TABLE site_daily_statistics RENAME TO hidden_statistics"); err != nil {
 		t.Fatal(err)
 	}
-	if totals, err := service.RecordVisit(ctx, visitID); err != nil || totals != want {
+	if totals, err := service.Execute(ctx, visitID); err != nil || totals != want {
 		t.Fatal("duplicate visit queried PostgreSQL", totals, err)
 	}
 	if _, err := pool.Exec(ctx, "ALTER TABLE hidden_statistics RENAME TO site_daily_statistics"); err != nil {
@@ -78,14 +80,14 @@ func TestStatisticsCacheIntegration(t *testing.T) {
 		t.Fatal(err)
 	}
 	want.TotalRegisteredUsers = 1
-	if totals, err := service.Get(ctx); err != nil || totals != want {
+	if totals, err := get.Execute(ctx); err != nil || totals != want {
 		t.Fatal("expired cache did not reload PostgreSQL", totals, err)
 	}
 	for _, invalid := range []string{"not-json", "{}", "null", `{"totalVisits":-1,"totalRegisteredUsers":1}`} {
 		if err := client.Set(ctx, cache.cacheKey(), invalid, statisticsCacheTTL).Err(); err != nil {
 			t.Fatal(err)
 		}
-		if totals, err := service.Get(ctx); err != nil || totals != want {
+		if totals, err := get.Execute(ctx); err != nil || totals != want {
 			t.Fatal("invalid cache must fall back to PostgreSQL", invalid, totals, err)
 		}
 	}
@@ -93,8 +95,9 @@ func TestStatisticsCacheIntegration(t *testing.T) {
 		if err := client.Del(ctx, cache.cacheKey()).Err(); err != nil {
 			t.Fatal(err)
 		}
-		fallback := application.NewService(postgres.NewRepository(testutil.GORM(t, pool)), NewRedisDeduplicator(redisClient), NewRedisCache(redisClient))
-		if totals, err := fallback.Get(ctx); err != nil || totals != want {
+		fallbackRepo := postgres.NewRepository(testutil.GORM(t, pool))
+		fallbackGet := getstatistics.New(fallbackRepo, NewRedisCache(redisClient))
+		if totals, err := fallbackGet.Execute(ctx); err != nil || totals != want {
 			t.Fatal("optional cache failure affected persisted reads", totals, err)
 		}
 	}
@@ -140,7 +143,7 @@ func TestVisitDeduplicationCapacityAndExpiry(t *testing.T) {
 	if _, accepted, err := d.Acquire(ctx, id); err != nil || accepted {
 		t.Fatal("retry not deduplicated", err)
 	}
-	if err := d.Release(ctx, application.VisitClaim{Key: claim.Key, Owner: "wrong-owner"}); err != nil {
+	if err := d.Release(ctx, recordvisit.VisitClaim{Key: claim.Key, Owner: "wrong-owner"}); err != nil {
 		t.Fatal(err)
 	}
 	if client.Exists(ctx, claim.Key).Val() != 1 {

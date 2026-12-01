@@ -3,7 +3,7 @@ package redis
 import (
 	"context"
 	"fmt"
-	application "gitdaily/api/internal/contexts/search/application"
+	"gitdaily/api/internal/contexts/search/application/indexing"
 	"os"
 	"testing"
 	"time"
@@ -49,7 +49,7 @@ func TestQueryVectorCacheEvictsAtCapacity(t *testing.T) {
 }
 
 func cacheTestVector(axis int) []float32 {
-	v := make([]float32, application.Dimensions)
+	v := make([]float32, indexing.Dimensions)
 	v[axis] = 1
 	return v
 }

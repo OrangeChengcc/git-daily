@@ -4,7 +4,8 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	application "gitdaily/api/internal/contexts/statistics/application"
+	"gitdaily/api/internal/contexts/statistics/application/getstatistics"
+	"gitdaily/api/internal/contexts/statistics/application/recordvisit"
 
 	"github.com/jackc/pgx/v5/pgconn"
 	"gorm.io/gorm"
@@ -18,16 +19,16 @@ func NewRepository(database *gorm.DB) *Repository {
 	return &Repository{database: database}
 }
 
-func (r *Repository) Get(ctx context.Context) (application.Totals, error) {
+func (r *Repository) Get(ctx context.Context) (getstatistics.Totals, error) {
 	var row getSiteStatisticsRow
 	result := r.database.WithContext(ctx).Raw(getSiteStatistics).Scan(&row)
 	if result.Error != nil {
-		return application.Totals{}, result.Error
+		return getstatistics.Totals{}, result.Error
 	}
 	if result.RowsAffected == 0 {
-		return application.Totals{}, sql.ErrNoRows
+		return getstatistics.Totals{}, sql.ErrNoRows
 	}
-	return application.Totals{TotalVisits: row.TotalVisits, TotalRegisteredUsers: row.TotalRegisteredUsers}, nil
+	return getstatistics.Totals{TotalVisits: row.TotalVisits, TotalRegisteredUsers: row.TotalRegisteredUsers}, nil
 }
 
 func (r *Repository) IncrementVisit(ctx context.Context) error {
@@ -37,7 +38,7 @@ func (r *Repository) IncrementVisit(ctx context.Context) error {
 	}
 	var pgError *pgconn.PgError
 	if errors.As(err, &pgError) || pgconn.SafeToRetry(err) {
-		return &application.RetryableWriteError{Err: err}
+		return &recordvisit.RetryableWriteError{Err: err}
 	}
 	return err
 }

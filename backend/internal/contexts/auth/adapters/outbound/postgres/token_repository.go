@@ -7,7 +7,7 @@ import (
 	"crypto/rand"
 	"database/sql"
 	"errors"
-	application "gitdaily/api/internal/contexts/auth/application"
+	"gitdaily/api/internal/contexts/auth/application/identity"
 	"io"
 	"time"
 
@@ -28,7 +28,7 @@ func NewTokenRepository(database *gorm.DB, key []byte) (*TokenRepository, error)
 	return &TokenRepository{queries: newQueries(database), key: append([]byte(nil), key...)}, nil
 }
 
-func (r *TokenRepository) SaveGitHubToken(ctx context.Context, userID string, token application.GitHubToken) error {
+func (r *TokenRepository) SaveGitHubToken(ctx context.Context, userID string, token identity.GitHubToken) error {
 	id, err := parseUUID(userID)
 	if err != nil {
 		return err
@@ -48,46 +48,46 @@ func (r *TokenRepository) SaveGitHubToken(ctx context.Context, userID string, to
 	})
 }
 
-func (r *TokenRepository) GetGitHubToken(ctx context.Context, userID string) (application.GitHubToken, error) {
+func (r *TokenRepository) GetGitHubToken(ctx context.Context, userID string) (identity.GitHubToken, error) {
 	id, err := parseUUID(userID)
 	if err != nil {
-		return application.GitHubToken{}, application.ErrNotFound
+		return identity.GitHubToken{}, identity.ErrNotFound
 	}
 	row, err := r.queries.GetGitHubToken(ctx, id)
 	if errors.Is(err, sql.ErrNoRows) {
-		return application.GitHubToken{}, application.ErrNotFound
+		return identity.GitHubToken{}, identity.ErrNotFound
 	}
 	if err != nil {
-		return application.GitHubToken{}, err
+		return identity.GitHubToken{}, err
 	}
 	if row.RevokedAt.Valid {
-		return application.GitHubToken{}, application.ErrNotFound
+		return identity.GitHubToken{}, identity.ErrNotFound
 	}
 	access, err := r.decrypt(row.AccessToken)
 	if err != nil {
-		return application.GitHubToken{}, err
+		return identity.GitHubToken{}, err
 	}
 	refresh, err := r.decrypt(row.RefreshToken)
 	if err != nil && len(row.RefreshToken) > 0 {
-		return application.GitHubToken{}, err
+		return identity.GitHubToken{}, err
 	}
-	return application.GitHubToken{AccessToken: string(access), RefreshToken: string(refresh),
+	return identity.GitHubToken{AccessToken: string(access), RefreshToken: string(refresh),
 		AccessTokenExpiresAt: timePointer(row.AccessTokenExpiresAt), RefreshTokenExpiresAt: timePointer(row.RefreshTokenExpiresAt), Scopes: row.Scopes}, nil
 }
 
-func (r *TokenRepository) UpdateGitHubToken(ctx context.Context, userID string, update func(application.GitHubToken) (application.GitHubToken, error)) (application.GitHubToken, error) {
+func (r *TokenRepository) UpdateGitHubToken(ctx context.Context, userID string, update func(identity.GitHubToken) (identity.GitHubToken, error)) (identity.GitHubToken, error) {
 	id, err := parseUUID(userID)
 	if err != nil {
-		return application.GitHubToken{}, application.ErrNotFound
+		return identity.GitHubToken{}, identity.ErrNotFound
 	}
-	var updated application.GitHubToken
+	var updated identity.GitHubToken
 	err = r.queries.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		// Keep the row locked throughout the upstream refresh and encrypted write.
 		// Sign-ins and revocations also take this row lock when writing.
 		var row userGithubTokenRow
 		if err := tx.Select("user_id").Clauses(clause.Locking{Strength: "UPDATE"}).Where("user_id = ?", id).Take(&row).Error; err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
-				return application.ErrNotFound
+				return identity.ErrNotFound
 			}
 			return err
 		}
@@ -103,7 +103,7 @@ func (r *TokenRepository) UpdateGitHubToken(ctx context.Context, userID string, 
 		return locked.SaveGitHubToken(ctx, userID, updated)
 	})
 	if err != nil {
-		return application.GitHubToken{}, err
+		return identity.GitHubToken{}, err
 	}
 	return updated, nil
 }

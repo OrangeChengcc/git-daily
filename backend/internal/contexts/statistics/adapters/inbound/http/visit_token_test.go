@@ -2,7 +2,6 @@ package http
 
 import (
 	"encoding/json"
-	application "gitdaily/api/internal/contexts/statistics/application"
 	"gitdaily/api/internal/testutil"
 	"net/http"
 	"net/http/httptest"
@@ -14,7 +13,8 @@ import (
 
 func TestVisitProofRejectsForgedOriginRotatingIDsAndCookies(t *testing.T) {
 	store := &FakeStore{}
-	h := NewHandler(application.NewService(store, acceptingDeduplicator{}, nil), "https://gitdaily.example")
+	get, record := testServices(store, acceptingDeduplicator{}, nil)
+	h := NewHandler(get, record, "https://gitdaily.example")
 	const id = "c0a039b0-9454-4572-85c4-927fef5e59f5"
 	reply := httptest.NewRecorder()
 	testutil.HTTP(h.VisitToken)(reply, httptest.NewRequest("GET", "/api/stats/visit-token?visitId="+id, nil))
@@ -53,7 +53,7 @@ func TestVisitProofRejectsForgedOriginRotatingIDsAndCookies(t *testing.T) {
 }
 
 func TestVisitProofRejectsExpiredAndFarFutureTokens(t *testing.T) {
-	h := NewHandler(nil, "https://gitdaily.example")
+	h := NewHandler(nil, nil, "https://gitdaily.example")
 	const id = "c0a039b0-9454-4572-85c4-927fef5e59f5"
 	cookie := &http.Cookie{Name: h.cookieName(), Value: strings.Repeat("a", 43)}
 	request := httptest.NewRequest("POST", "/api/stats/visits", nil)

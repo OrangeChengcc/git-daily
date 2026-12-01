@@ -8,8 +8,8 @@ import (
 	projecttasksdb "gitdaily/api/internal/process/projecttasks/adapters/postgres"
 	projecttasksapp "gitdaily/api/internal/process/projecttasks/application"
 
-	application "gitdaily/api/internal/contexts/catalog/application"
 	"gitdaily/api/internal/contexts/catalog/application/usecases/syncproject"
+	catalogapi "gitdaily/api/internal/contexts/catalog/contracts"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgtype"
@@ -149,10 +149,10 @@ func (r *Repository) RecordSyncFailure(ctx context.Context, id string, checkedAt
 }
 
 // Only resolve the current GitHub path, never a reused historical stable ID.
-func (r *Repository) ReusableProject(ctx context.Context, path string) (application.Project, error) {
+func (r *Repository) ReusableProject(ctx context.Context, path string) (catalogapi.Project, error) {
 	row, err := r.queries.GetReusableProjectByPath(ctx, getReusableProjectByPathParams{Repository: path, DueAt: timestamp(time.Now())})
 	if errors.Is(err, sql.ErrNoRows) {
-		return application.Project{}, application.ErrNotFound
+		return catalogapi.Project{}, catalogapi.ErrNotFound
 	}
 	return projectFromRow(row), err
 }

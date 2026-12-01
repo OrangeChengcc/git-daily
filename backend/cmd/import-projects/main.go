@@ -10,6 +10,7 @@ import (
 	"gitdaily/api/internal/config"
 	projectsdb "gitdaily/api/internal/contexts/catalog/adapters/outbound/postgres"
 	projectscache "gitdaily/api/internal/contexts/catalog/adapters/outbound/redis"
+	"gitdaily/api/internal/contexts/catalog/application/usecases/importproject"
 	"gitdaily/api/internal/platform/postgres"
 	"log/slog"
 	"os"
@@ -85,6 +86,7 @@ func run() error {
 	defer postgres.Close(pool)
 	store := projectsdb.NewRepository(pool)
 	store.ConfigureCheckInterval(cfg.ProjectCheckInterval)
+	importer := importproject.New(store)
 	release, acquired, err := store.TrySyncLock(ctx)
 	if err != nil {
 		return err
@@ -200,7 +202,9 @@ func run() error {
 				}
 				var inserted bool
 				if err == nil {
-					inserted, err = store.ImportRepository(ctx, repo)
+					var imported importproject.Result
+					imported, err = importer.Execute(ctx, repo)
+					inserted = imported.Inserted
 				}
 				results <- result{path: candidate.FullName, inserted: inserted, err: err}
 			}

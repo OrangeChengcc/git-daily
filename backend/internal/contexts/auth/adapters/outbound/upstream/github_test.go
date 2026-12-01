@@ -4,7 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	application "gitdaily/api/internal/contexts/auth/application"
+	"gitdaily/api/internal/contexts/auth/application/identity"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -63,7 +63,7 @@ func TestGitHubOAuthRejectsMissingPublicRepo(t *testing.T) {
 	g.tokenURL = server.URL + "/token"
 	g.userURL = server.URL + "/user"
 	_, _, err := g.AuthenticateWithToken(context.Background(), "code", "verifier")
-	var authErr *application.OAuthFailure
+	var authErr *identity.OAuthFailure
 	if !errors.As(err, &authErr) || authErr.Reason != "missing_public_repo" {
 		t.Fatalf("error = %v", err)
 	}
@@ -147,7 +147,7 @@ func TestRefreshReauthorizationDoesNotHideUpstreamOutage(t *testing.T) {
 		g.tokenURL = server.URL
 		_, err := g.RefreshToken(context.Background(), "expired-refresh")
 		server.Close()
-		if err == nil || errors.Is(err, application.ErrGitHubReauthorizationRequired) != test.reauthorize {
+		if err == nil || errors.Is(err, identity.ErrGitHubReauthorizationRequired) != test.reauthorize {
 			t.Fatalf("status=%d body=%s err=%v", test.Status, test.body, err)
 		}
 	}
@@ -215,7 +215,7 @@ func TestGitHubOAuthFailureDiagnosticsAreRedacted(t *testing.T) {
 			}
 			g.Client.Transport = failingOAuthTransport{cause}
 			_, err := g.Authenticate(context.Background(), "sensitive-code", "sensitive-verifier")
-			var failure *application.OAuthFailure
+			var failure *identity.OAuthFailure
 			if !errors.As(err, &failure) || failure.Stage != "token_exchange" || failure.Reason != reason || strings.Contains(err.Error(), "sensitive") {
 				t.Fatal("unsafe or incomplete diagnostic", err)
 			}
@@ -228,7 +228,7 @@ func TestGitHubOAuthFailureDiagnosticsAreRedacted(t *testing.T) {
 	g := testGitHubOAuth(t)
 	g.tokenURL = server.URL
 	_, err := g.Authenticate(context.Background(), "sensitive-code", "verifier")
-	var failure *application.OAuthFailure
+	var failure *identity.OAuthFailure
 	if !errors.As(err, &failure) || failure.Reason != "incorrect_client_credentials" || strings.Contains(err.Error(), "sensitive") {
 		t.Fatal("credential failure diagnostic leaked data or lost reason", err)
 	}

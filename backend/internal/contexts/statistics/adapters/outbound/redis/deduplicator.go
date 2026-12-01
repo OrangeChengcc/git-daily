@@ -4,7 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"errors"
-	application "gitdaily/api/internal/contexts/statistics/application"
+	"gitdaily/api/internal/contexts/statistics/application/recordvisit"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgtype"
@@ -22,20 +22,20 @@ func NewRedisDeduplicator(client redis.Cmdable) *RedisDeduplicator {
 	return &RedisDeduplicator{client: client, prefix: "gitdaily:stats:v1:visit:"}
 }
 
-func (d *RedisDeduplicator) Acquire(ctx context.Context, id string) (application.VisitClaim, bool, error) {
+func (d *RedisDeduplicator) Acquire(ctx context.Context, id string) (recordvisit.VisitClaim, bool, error) {
 	var uuid pgtype.UUID
 	if err := uuid.Scan(id); err != nil {
-		return application.VisitClaim{}, false, err
+		return recordvisit.VisitClaim{}, false, err
 	}
 	if d.client == nil {
-		return application.VisitClaim{}, false, errors.New("visit deduplication unavailable")
+		return recordvisit.VisitClaim{}, false, errors.New("visit deduplication unavailable")
 	}
 	owner := rand.Text()
 	result, err := acquireVisit.Run(ctx, d.client, []string{d.prefix + "index", d.prefix + uuid.String()}, owner, int64(visitDedupTTL/time.Second)).Int64()
 	if err != nil || result < 0 {
-		return application.VisitClaim{}, false, errors.New("visit deduplication unavailable or capacity reached")
+		return recordvisit.VisitClaim{}, false, errors.New("visit deduplication unavailable or capacity reached")
 	}
-	return application.VisitClaim{Key: d.prefix + uuid.String(), Owner: owner}, result == 1, nil
+	return recordvisit.VisitClaim{Key: d.prefix + uuid.String(), Owner: owner}, result == 1, nil
 }
 
 var releaseVisit = redis.NewScript(`
@@ -46,7 +46,7 @@ end
 return 0
 `)
 
-func (d *RedisDeduplicator) Release(ctx context.Context, claim application.VisitClaim) error {
+func (d *RedisDeduplicator) Release(ctx context.Context, claim recordvisit.VisitClaim) error {
 	if d.client == nil || claim.Key == "" || claim.Owner == "" {
 		return nil
 	}

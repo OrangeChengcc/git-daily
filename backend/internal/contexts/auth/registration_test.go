@@ -4,7 +4,7 @@ import (
 	"context"
 	"fmt"
 	postgres "gitdaily/api/internal/contexts/auth/adapters/outbound/postgres"
-	application "gitdaily/api/internal/contexts/auth/application"
+	"gitdaily/api/internal/contexts/auth/application/identity"
 	"gitdaily/api/internal/testutil"
 	"os"
 	"sync"
@@ -66,14 +66,14 @@ func TestRegistrationNumbersIntegration(t *testing.T) {
 	}
 	repo := postgres.NewRepository(testutil.GORM(t, pool))
 	for id := int64(101); id <= 102; id++ {
-		user, err := repo.Upsert(ctx, application.Profile{ID: id, Login: "renamed"})
+		user, err := repo.Upsert(ctx, identity.Profile{ID: id, Login: "renamed"})
 		if err != nil || user.RegistrationNumber != id-100 {
 			t.Fatal("migration or returning login changed ordinal", user, err)
 		}
 	}
 	// Different registrations and duplicate first-login callbacks race together.
 	var wg sync.WaitGroup
-	results := make(chan application.User, 24)
+	results := make(chan identity.User, 24)
 	errors := make(chan error, 24)
 	start := make(chan struct{})
 	for i := range 24 {
@@ -81,7 +81,7 @@ func TestRegistrationNumbersIntegration(t *testing.T) {
 		go func(i int) {
 			defer wg.Done()
 			<-start
-			user, err := repo.Upsert(ctx, application.Profile{ID: int64(200 + i%8), Login: "concurrent"})
+			user, err := repo.Upsert(ctx, identity.Profile{ID: int64(200 + i%8), Login: "concurrent"})
 			if err != nil {
 				errors <- err
 				return
@@ -121,17 +121,17 @@ func TestRegistrationNumbersIntegration(t *testing.T) {
 		t.Fatal("incorrect cumulative registrations", total, err)
 	}
 	// An insertion failure must roll back its allocated ordinal and counter increment.
-	if _, err := repo.Upsert(ctx, application.Profile{ID: 999, Login: ""}); err == nil {
+	if _, err := repo.Upsert(ctx, identity.Profile{ID: 999, Login: ""}); err == nil {
 		t.Fatal("invalid profile inserted")
 	}
-	user, err := repo.Upsert(ctx, application.Profile{ID: 1000, Login: "after-failure"})
+	user, err := repo.Upsert(ctx, identity.Profile{ID: 1000, Login: "after-failure"})
 	if err != nil || user.RegistrationNumber != 11 {
 		t.Fatal("failed registration consumed an ordinal", user, err)
 	}
 	if _, err := pool.Exec(ctx, "DELETE FROM users WHERE github_id=1000"); err != nil {
 		t.Fatal(err)
 	}
-	user, err = repo.Upsert(ctx, application.Profile{ID: 1001, Login: "after-deletion"})
+	user, err = repo.Upsert(ctx, identity.Profile{ID: 1001, Login: "after-deletion"})
 	if err != nil || user.RegistrationNumber != 12 {
 		t.Fatal("deleted ordinal reused", user, err)
 	}

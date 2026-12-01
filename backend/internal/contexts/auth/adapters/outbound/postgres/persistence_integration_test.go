@@ -3,7 +3,7 @@ package postgres
 import (
 	"context"
 	"errors"
-	application "gitdaily/api/internal/contexts/auth/application"
+	"gitdaily/api/internal/contexts/auth/application/identity"
 	"gitdaily/api/internal/testutil"
 	"reflect"
 	"sync"
@@ -15,7 +15,7 @@ func TestTokenUpdateLockAndRollbackIntegration(t *testing.T) {
 	ctx, database := testutil.Database(t)
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	user, err := NewRepository(database).Upsert(ctx, application.Profile{ID: 456, Login: "locked-token"})
+	user, err := NewRepository(database).Upsert(ctx, identity.Profile{ID: 456, Login: "locked-token"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -28,7 +28,7 @@ func TestTokenUpdateLockAndRollbackIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	original := application.GitHubToken{AccessToken: "original", RefreshToken: "refresh", Scopes: []string{"public_repo"}}
+	original := identity.GitHubToken{AccessToken: "original", RefreshToken: "refresh", Scopes: []string{"public_repo"}}
 	if err := first.SaveGitHubToken(ctx, user.ID, original); err != nil {
 		t.Fatal(err)
 	}
@@ -39,14 +39,14 @@ func TestTokenUpdateLockAndRollbackIntegration(t *testing.T) {
 	done := make(chan error, 1)
 	rollback := errors.New("upstream unavailable")
 	go func() {
-		_, err := first.UpdateGitHubToken(ctx, user.ID, func(token application.GitHubToken) (application.GitHubToken, error) {
+		_, err := first.UpdateGitHubToken(ctx, user.ID, func(token identity.GitHubToken) (identity.GitHubToken, error) {
 			close(locked)
 			select {
 			case <-release:
 			case <-ctx.Done():
-				return application.GitHubToken{}, ctx.Err()
+				return identity.GitHubToken{}, ctx.Err()
 			}
-			return application.GitHubToken{AccessToken: "must-not-save"}, rollback
+			return identity.GitHubToken{AccessToken: "must-not-save"}, rollback
 		})
 		done <- err
 	}()
@@ -57,7 +57,7 @@ func TestTokenUpdateLockAndRollbackIntegration(t *testing.T) {
 	}
 	waitCtx, stopWaiting := context.WithTimeout(ctx, 100*time.Millisecond)
 	defer stopWaiting()
-	_, err = second.UpdateGitHubToken(waitCtx, user.ID, func(token application.GitHubToken) (application.GitHubToken, error) {
+	_, err = second.UpdateGitHubToken(waitCtx, user.ID, func(token identity.GitHubToken) (identity.GitHubToken, error) {
 		t.Error("a second instance entered the update while the row was locked")
 		return token, nil
 	})
@@ -68,7 +68,7 @@ func TestTokenUpdateLockAndRollbackIntegration(t *testing.T) {
 	if err := <-done; !errors.Is(err, rollback) {
 		t.Fatal("callback error was not preserved", err)
 	}
-	updated, err := second.UpdateGitHubToken(ctx, user.ID, func(token application.GitHubToken) (application.GitHubToken, error) {
+	updated, err := second.UpdateGitHubToken(ctx, user.ID, func(token identity.GitHubToken) (identity.GitHubToken, error) {
 		if token.AccessToken != original.AccessToken || token.RefreshToken != original.RefreshToken {
 			t.Error("failed update changed persisted credentials")
 		}
@@ -81,11 +81,11 @@ func TestTokenUpdateLockAndRollbackIntegration(t *testing.T) {
 	if err := first.RevokeGitHubToken(ctx, user.ID); err != nil {
 		t.Fatal(err)
 	}
-	_, err = second.UpdateGitHubToken(ctx, user.ID, func(token application.GitHubToken) (application.GitHubToken, error) {
+	_, err = second.UpdateGitHubToken(ctx, user.ID, func(token identity.GitHubToken) (identity.GitHubToken, error) {
 		t.Error("revoked tokens must not be refreshed")
 		return token, nil
 	})
-	if !errors.Is(err, application.ErrNotFound) {
+	if !errors.Is(err, identity.ErrNotFound) {
 		t.Fatal("revoked token must remain disconnected", err)
 	}
 }

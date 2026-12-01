@@ -15,7 +15,7 @@ make db-init     # 应用结构迁移并执行 database/schema/seeds/ 中的初�
 
 `00001_projects.sql` 定义分类表和项目表，包含 goose Up/Down。后续变更新增版本化文件，不修改已执行迁移。
 
-`00002_selected_github_fields.sql` 按确认范围新增 10 个顶层字段列，删除旧 owner/license 列。该版本共保留 23 个 GitHub 顶层字段，当前列映射见 [Catalog 持久化模型](../backend/internal/contexts/catalog/projects/adapters/postgres/persistence_model.go)。新增字段由同步任务填充，未同步前可为空。
+`00002_selected_github_fields.sql` 按确认范围新增 10 个顶层字段列，删除旧 owner/license 列。该版本共保留 23 个 GitHub 顶层字段，当前列映射见 [Catalog 持久化模型](../backend/internal/contexts/catalog/adapters/outbound/postgres/persistence_model.go)。新增字段由同步任务填充，未同步前可为空。
 
 `00003_restore_owner_and_license.sql` 按最新要求加回 owner_login、owner_avatar_url、license 三个可空文本列。运行 make sync 重新填充。00001/00002 历史迁移保持不变。
 
@@ -51,23 +51,23 @@ make db-init     # 应用结构迁移并执行 database/schema/seeds/ 中的初�
 
 `00019_project_readme_sync_state.sql` 新增独立 README 同步状态表，不向 `projects` 添加字段。`project_id` 为主键并引用项目，删除项目时级联清理；`next_check_at` 默认为当前时间，通过 `(next_check_at, project_id)` 索引查询到期项目；`last_checked_at` 记录最近成功检查时间（内容未变也算成功），首次成功前为空；`failure_count` 为非负连续失败次数，默认 0。迁移仅创建空表，不回填现有项目，也不接入七天轮换或失败重试调度；Down 仅删除该状态表。
 
-`00020_readme_sync_schedule.sql` 为状态表增加 pending/ready/missing/failed 状态，回填已有项目的七天错峰计划，未获取项目立即到期；保留已存在的检查时间。新增项目触发器覆盖所有导入路径，`readme_sync_control` 持久化限流恢复时间。Down 移除状态列、触发器和暂停表，保留原始 README、HTML 及检查时间。升级前先备份并停止旧后端，业务实现见 `backend/internal/contexts/content/readme`。
+`00020_readme_sync_schedule.sql` 为状态表增加 pending/ready/missing/failed 状态，回填已有项目的七天错峰计划，未获取项目立即到期；保留已存在的检查时间。新增项目触发器覆盖所有导入路径，`readme_sync_control` 持久化限流恢复时间。Down 移除状态列、触发器和暂停表，保留原始 README、HTML 及检查时间。升级前先备份并停止旧后端，业务实现见 `backend/internal/contexts/readme`。
 
 `00021_project_sync_schedule.sql` 新增项目资料每日同步状态、到期索引、新项目触发器及初版项目限流记录；成功项目回填到未来 24 小时，失败/未同步项目立即到期。Down 保留项目、README、用户及收藏。
 
 `00022_hybrid_search.sql` 启用 public.vector 扩展，将搜索文档的 JSON 向量转换为固定 1024 维 pgvector，新增关键词全文索引、索引任务输入快照及超时任务查询索引。Down 恢复 JSON 数组，保留共享扩展。部署前需要安装 pgvector。
 
-`00023_shared_github_sync_pause.sql` 将初版项目限流表升级为 `github_api_sync_control`，合并旧 README 暂停值，项目资料、README、Trending、Top100 共用。Down 保留暂停值并恢复旧表名；原调度时间不重置。升级前先备份并停止旧后端，业务实现见 `backend/internal/contexts/catalog/projects`。
+`00023_shared_github_sync_pause.sql` 将初版项目限流表升级为 `github_api_sync_control`，合并旧 README 暂停值，项目资料、README、Trending、Top100 共用。Down 保留暂停值并恢复旧表名；原调度时间不重置。升级前先备份并停止旧后端，业务实现见 `backend/internal/contexts/catalog`。
 
 `00024_drop_project_tags.sql` 删除 `tags`、`project_tags`，重建只关联项目与简介的 `project_catalog`。清理含旧标签的搜索文档、向量和任务，应用随后按当前流水线校准重建。项目元数据、简介、GitHub Topics、收藏、README 和榜单保留。Down 仅恢复空标签表及旧视图，删除的数据需要升级前备份。
 
-`00025_daily_recommendations.sql` 保存每日发布的固定项目名单与顺序，使用北京时间日期、连续位置和稳定 `projects.id`。主键及唯一约束防止当期位置或项目重复，项目删除受限，项目/日期索引用于 30 天冷却。生成锁与事务发布由推荐 Repository 维护。Down 只删除推荐历史，不修改项目及收藏。业务实现见 `backend/internal/contexts/discovery/daily`。
+`00025_daily_recommendations.sql` 保存每日发布的固定项目名单与顺序，使用北京时间日期、连续位置和稳定 `projects.id`。主键及唯一约束防止当期位置或项目重复，项目删除受限，项目/日期索引用于 30 天冷却。生成锁与事务发布由推荐 Repository 维护。Down 只删除推荐历史，不修改项目及收藏。业务实现见 `backend/internal/contexts/discovery/application/usecases/generatedaily`。
 
 `00026_project_description_jobs.sql` 将项目简介与单项目生成任务合并到 `project_enrichments`。删除历史生成版本字段，新增 pending/processing/ready/failed/skipped 状态、重试次数、可领取时间、锁定时间和错误信息。任务只填充空简介，项目名称、GitHub 原始简介和 Topics 由 Go worker 批量提交给配置的 DeepSeek API；不保存 README、原始模型响应或生成历史。
 
 `00027_simplify_top100.sql` 保留最新已发布 Top100 的排名和原获取时间，删除历史榜单及快照表，`top100_entries` 仅保留 `rank`、`project_id`、`fetched_at`。排名为主键、项目唯一；Down 只恢复当前榜单的快照结构，历史需从备份恢复。
 
-`00028_top100_redis.sql` 删除 `top100_entries`，Top100 当前排名改存 Redis。若需保留榜单，请先导出有序项目 ID 与原获取时间至 Redis 并验证，再升级数据库。Down 只恢复空表，当前榜单实现见 `backend/internal/contexts/discovery/top100`。
+`00028_top100_redis.sql` 删除 `top100_entries`，Top100 当前排名改存 Redis。若需保留榜单，请先导出有序项目 ID 与原获取时间至 Redis 并验证，再升级数据库。Down 只恢复空表，当前榜单实现见 `backend/internal/contexts/discovery/adapters/outbound/redis/top100`。
 
 `00029_drop_star_history.sql` 删除已停用的 `project_star_history` 与 `project_trending_stats`，并移除 Star History 手动同步能力。迁移 Down 只重建空表，历史数据需要从备份恢复。
 

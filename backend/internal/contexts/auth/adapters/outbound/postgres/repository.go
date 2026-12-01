@@ -4,7 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	application "gitdaily/api/internal/contexts/auth/application"
+	"gitdaily/api/internal/contexts/auth/application/identity"
 
 	"github.com/jackc/pgx/v5/pgtype"
 	"gorm.io/gorm"
@@ -19,7 +19,7 @@ func NewRepository(database *gorm.DB) *Repository {
 	return &Repository{database: database, queries: newQueries(database)}
 }
 
-func (r *Repository) Upsert(ctx context.Context, p application.Profile) (application.User, error) {
+func (r *Repository) Upsert(ctx context.Context, p identity.Profile) (identity.User, error) {
 	params := updateGitHubUserParams{
 		GithubID: p.ID, GithubLogin: p.Login, DisplayName: nullableText(p.Name), AvatarUrl: nullableText(p.AvatarURL),
 	}
@@ -28,61 +28,61 @@ func (r *Repository) Upsert(ctx context.Context, p application.Profile) (applica
 		return userFromRow(row), nil
 	}
 	if !errors.Is(err, sql.ErrNoRows) {
-		return application.User{}, err
+		return identity.User{}, err
 	}
 	// Serialize new registrations with a dedicated transaction lock. The second lookup handles
 	// simultaneous first logins for the same GitHub account without consuming an ordinal.
 	tx := r.database.WithContext(ctx).Begin()
 	err = tx.Error
 	if err != nil {
-		return application.User{}, err
+		return identity.User{}, err
 	}
 	defer tx.Rollback()
 	queries := r.queries.WithTx(tx)
 	if err := queries.LockRegistrations(ctx); err != nil {
-		return application.User{}, err
+		return identity.User{}, err
 	}
 	row, err = queries.UpdateGitHubUser(ctx, params)
 	if errors.Is(err, sql.ErrNoRows) {
 		number, err := queries.NextRegistrationNumber(ctx)
 		if err != nil {
-			return application.User{}, err
+			return identity.User{}, err
 		}
 		row, err = queries.CreateGitHubUser(ctx, createGitHubUserParams{
 			GithubID: p.ID, GithubLogin: p.Login, DisplayName: nullableText(p.Name), AvatarUrl: nullableText(p.AvatarURL), RegistrationNumber: number,
 		})
 		if err != nil {
-			return application.User{}, err
+			return identity.User{}, err
 		}
 		if err := queries.RecordSiteRegistration(ctx); err != nil {
-			return application.User{}, err
+			return identity.User{}, err
 		}
 	} else if err != nil {
-		return application.User{}, err
+		return identity.User{}, err
 	}
 	if err := tx.Commit().Error; err != nil {
-		return application.User{}, err
+		return identity.User{}, err
 	}
 	return userFromRow(row), nil
 }
 
-func (r *Repository) Get(ctx context.Context, id string) (application.User, error) {
+func (r *Repository) Get(ctx context.Context, id string) (identity.User, error) {
 	var uuid pgtype.UUID
 	if err := uuid.Scan(id); err != nil {
-		return application.User{}, application.ErrNotFound
+		return identity.User{}, identity.ErrNotFound
 	}
 	row, err := r.queries.GetUser(ctx, uuid)
 	if errors.Is(err, sql.ErrNoRows) {
-		return application.User{}, application.ErrNotFound
+		return identity.User{}, identity.ErrNotFound
 	}
 	if err != nil {
-		return application.User{}, err
+		return identity.User{}, err
 	}
 	return userFromRow(row), nil
 }
 
-func userFromRow(row userRow) application.User {
-	return application.User{
+func userFromRow(row userRow) identity.User {
+	return identity.User{
 		ID: row.ID.String(), RegistrationNumber: row.RegistrationNumber,
 		GitHubID: row.GithubID, GitHubLogin: row.GithubLogin,
 		DisplayName: optionalText(row.DisplayName), AvatarURL: optionalText(row.AvatarUrl),
