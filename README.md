@@ -9,7 +9,7 @@
 [![GitHub Stars](https://img.shields.io/github/stars/OrangeChengcc/git-daily?style=flat&logo=github&label=Star&color=f5b942)](https://github.com/OrangeChengcc/git-daily)
 ![每日推荐](https://img.shields.io/badge/每日推荐-10_个项目-2563eb?style=flat)
 ![自然语言搜索](https://img.shields.io/badge/搜索-用一句话找项目-7c3aed?style=flat)
-![源码状态](https://img.shields.io/badge/源码-暂不开放-64748b?style=flat)
+![源码状态](https://img.shields.io/badge/源码-已开源-16a34a?style=flat)
 
 **🗓️ 每日发现 · 🔎 灵感搜索 · 🔥 趋势追踪 · ⭐ 收藏同步**
 
@@ -78,8 +78,6 @@
 如果 GitDaily 帮你发现了一个好项目，欢迎给这个仓库点一颗 [Star ⭐](https://github.com/OrangeChengcc/git-daily)，也把它分享给同样喜欢探索的朋友。
 
 ## 📌 关于这个仓库
-
-本仓库用于 GitDaily 的产品介绍与反馈收集，**目前仅公开 README，项目源码暂不开源**，不提供源码下载或自行部署说明。
 
 GitDaily 展示的第三方项目，其代码、文档与相关内容的权利归原作者所有，使用时请遵循各项目的许可证。GitDaily 为独立项目，与 GitHub 官方无隶属关系。
 
