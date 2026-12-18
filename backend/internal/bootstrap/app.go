@@ -306,8 +306,8 @@ func Run(ctx context.Context, cfg config.Config, mode Mode) error {
 	workerSearchIndex := indexprojects.New(workerSearchRepository, workerSearchEmbedder)
 	workerDaily := generatedaily.New(dailydb.NewRepository(workerPool, workerCatalog), dailycache.NewDailyCache(redis, cfg.DailyCacheTTL, cfg.DailyNegativeCacheTTL), cfg.DailyStartDate, cfg.DailyCount)
 	workerTrendingRepository := trendingdb.NewRepository(workerPool, workerCatalog)
-	workerTrendingQuery := listtrending.New(workerTrendingRepository, trendingCache, cfg.SyncInterval)
-	workerOfficial := synctrending.New(workerTrendingQuery, workerTrendingRepository, workerImporter, client, webClient, trendingCache, projectCache)
+	// Share the HTTP handler so background publishes reach request handlers.
+	workerOfficial := synctrending.New(trendingQuery, workerTrendingRepository, workerImporter, client, webClient, trendingCache, projectCache)
 	workerReadmeRepository := readmedb.NewRepository(workerPool, renderer.New(), projecttasksdb.NewStore)
 	workerReadmes := syncreadmes.New(workerReadmeRepository, client)
 	workerReadmes.Configure(cfg.ReadmeBatchSize, cfg.ReadmeCheckInterval)
