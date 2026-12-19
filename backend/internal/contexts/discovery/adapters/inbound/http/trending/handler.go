@@ -6,6 +6,7 @@ import (
 
 	"gitdaily/api/internal/contexts/discovery/application/listtrending"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -13,10 +14,11 @@ import (
 
 type TrendingHandler struct {
 	service *listtrending.Handler
+	baseURL string
 }
 
-func NewTrendingHandler(service *listtrending.Handler) *TrendingHandler {
-	return &TrendingHandler{service: service}
+func NewTrendingHandler(service *listtrending.Handler, baseURL string) *TrendingHandler {
+	return &TrendingHandler{service: service, baseURL: strings.TrimRight(baseURL, "/")}
 }
 
 func (h *TrendingHandler) List(c *gin.Context) {

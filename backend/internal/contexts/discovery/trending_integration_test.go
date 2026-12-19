@@ -22,7 +22,7 @@ func TestOfficialTrendingReadsOnlyItsBoard(t *testing.T) {
 	service := listtrending.New(store, cachedBoard{board: board}, time.Hour)
 	request := httptest.NewRequest(http.MethodGet, "/api/v1/trending?period=daily&page=50&pageSize=100", nil)
 	recorder := httptest.NewRecorder()
-	testutil.HTTP(trendinghttp.NewTrendingHandler(service).List)(recorder, request)
+	testutil.HTTP(trendinghttp.NewTrendingHandler(service, "https://gitdaily.test").List)(recorder, request)
 	var result trendinghttp.TrendingResponse
 	if err := json.Unmarshal(recorder.Body.Bytes(), &result); err != nil {
 		t.Fatal(err)
@@ -31,7 +31,7 @@ func TestOfficialTrendingReadsOnlyItsBoard(t *testing.T) {
 		t.Fatal("must return only source board order regardless of old pagination parameters", result)
 	}
 	recorder = httptest.NewRecorder()
-	testutil.HTTP(trendinghttp.NewTrendingHandler(service).List)(recorder, httptest.NewRequest(http.MethodGet, "/api/v1/trending?period=invalid", nil))
+	testutil.HTTP(trendinghttp.NewTrendingHandler(service, "https://gitdaily.test").List)(recorder, httptest.NewRequest(http.MethodGet, "/api/v1/trending?period=invalid", nil))
 	if recorder.Code != 400 {
 		t.Fatal("invalid period must return 400")
 	}

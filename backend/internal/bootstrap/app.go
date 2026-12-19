@@ -376,7 +376,7 @@ func Run(ctx context.Context, cfg config.Config, mode Mode) error {
 	}()
 	handlers := server.Handlers{
 		Projects:   projectshttp.NewHandler(listQuery),
-		Trending:   trendinghttp.NewTrendingHandler(trendingQuery),
+		Trending:   trendinghttp.NewTrendingHandler(trendingQuery, cfg.AppBaseURL),
 		Top100:     top100http.NewTop100Handler(top100.Query()),
 		Daily:      dailyhttp.NewDailyHandler(daily.Query()),
 		Auth:       login,

@@ -55,6 +55,7 @@ func NewRouter(h Handlers, ready func(context.Context) error, protection ...gin.
 	})
 	router.GET("/api/v1/projects", httpx.Timeout(5*time.Second), h.Projects.List)
 	router.GET("/api/v1/trending", httpx.Timeout(5*time.Second), h.Trending.List)
+	router.GET("/api/v1/trending/:period/feed.xml", httpx.Timeout(5*time.Second), h.Trending.Feed)
 	router.GET("/api/v1/top100", httpx.Timeout(5*time.Second), h.Top100.List)
 	router.GET("/api/v1/daily", httpx.Timeout(5*time.Second), h.Daily.List)
 	router.GET("/api/v1/search", httpx.Timeout(10*time.Second), h.Search.Search)

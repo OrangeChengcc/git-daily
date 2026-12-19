@@ -22,7 +22,7 @@ import (
 func handlerFixtures() Handlers {
 	return Handlers{
 		Projects:   projectshttp.NewHandler(nil),
-		Trending:   trendinghttp.NewTrendingHandler(nil),
+		Trending:   trendinghttp.NewTrendingHandler(nil, ""),
 		Top100:     top100http.NewTop100Handler(nil),
 		Daily:      dailyhttp.NewDailyHandler(nil),
 		Auth:       authhttp.NewHandler(authhttp.Services{}, authhttp.Options{}),
@@ -44,6 +44,7 @@ func TestPublicRouteContract(t *testing.T) {
 		"GET /readyz",
 		"GET /api/v1/projects",
 		"GET /api/v1/trending",
+		"GET /api/v1/trending/:period/feed.xml",
 		"GET /api/v1/top100",
 		"GET /api/v1/daily",
 		"GET /api/v1/search",

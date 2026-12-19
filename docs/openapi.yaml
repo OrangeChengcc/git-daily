@@ -585,6 +585,42 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+  /api/v1/trending/{period}/feed.xml:
+    get:
+      operationId: getTrendingFeed
+      summary: 指定周期的 Trending 项目 RSS 2.0 订阅流
+      parameters:
+        - name: period
+          in: path
+          required: true
+          schema:
+            type: string
+            enum: [daily, weekly, monthly]
+          description: 对应官网 since=daily/weekly/monthly；weekly 为周排行订阅流
+      responses:
+        '200':
+          description: RSS 2.0；按官网顺序输出最多 15 个项目，guid 按周期、ISO 周和项目 ID 稳定生成；尚未发布时返回空频道，抓取失败保留上次成功的榜单
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                enum: [no-store]
+          content:
+            application/rss+xml:
+              schema:
+                type: string
+        '400':
+          description: 无效的周期
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: 榜单数据暂不可用
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
 components:
   securitySchemes:
     sessionCookie:

@@ -321,6 +321,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/trending/{period}/feed.xml": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 指定周期的 Trending 项目 RSS 2.0 订阅流 */
+        get: operations["getTrendingFeed"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1374,6 +1391,48 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TrendingResponse"];
+                };
+            };
+            /** @description 无效的周期 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description 榜单数据暂不可用 */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    getTrendingFeed: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 对应官网 since=daily/weekly/monthly；weekly 为周排行订阅流 */
+                period: "daily" | "weekly" | "monthly";
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description RSS 2.0；按官网顺序输出最多 15 个项目，guid 按周期、ISO 周和项目 ID 稳定生成；尚未发布时返回空频道，抓取失败保留上次成功的榜单 */
+            200: {
+                headers: {
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/rss+xml": string;
                 };
             };
             /** @description 无效的周期 */
