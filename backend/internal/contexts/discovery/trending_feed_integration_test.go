@@ -82,34 +82,56 @@ func TestTrendingWeeklyFeed(t *testing.T) {
 		feed.Channel.LastBuildDate != "Fri, 18 Dec 2026 04:19:39 GMT" {
 		t.Fatalf("unexpected channel: %+v", feed.Channel)
 	}
-	if len(feed.Channel.Items) != 2 {
-		t.Fatalf("items = %d, want 2", len(feed.Channel.Items))
+	if len(feed.Channel.Items) != 1 {
+		t.Fatalf("items = %d, want 1", len(feed.Channel.Items))
 	}
 	first := feed.Channel.Items[0]
-	if first.Title != "owner/repo" || first.Link != "https://www.gitdaily.cn/projects/owner/repo" ||
-		first.GUID.IsPermaLink != "false" || first.GUID.Value != "gitdaily:trending:weekly:2026-W51:owner/repo" ||
+	if first.Title != "GitDaily 本周趋势榜 · 2026-W51" ||
+		first.Link != "https://www.gitdaily.cn/trending?period=weekly" ||
+		first.GUID.IsPermaLink != "false" || first.GUID.Value != "gitdaily:trending:weekly:2026-W51" ||
 		first.PubDate != "Fri, 18 Dec 2026 04:19:39 GMT" {
 		t.Fatalf("unexpected first item: %+v", first)
 	}
 	for _, want := range []string{
-		"<p>第 1 名 · 本周新增 123 Star · Go</p>",
+		`<ol><li><a href="https://www.gitdaily.cn/projects/owner/repo">owner/repo</a> · 本周新增 123 Star · Go`,
 		"<p>first &lt;desc&gt; &amp; more</p>",
+		`<li><a href="https://www.gitdaily.cn/projects/another/tool">another/tool</a> · 本周新增 45 Star`,
+		"<p>fallback description</p>",
 	} {
 		if !strings.Contains(first.Description, want) {
 			t.Fatalf("first description missing %q: %q", want, first.Description)
 		}
 	}
-	second := feed.Channel.Items[1]
-	if second.Title != "another/tool" || second.Link != "https://www.gitdaily.cn/projects/another/tool" ||
-		second.GUID.Value != "gitdaily:trending:weekly:2026-W51:another/tool" {
-		t.Fatalf("unexpected second item: %+v", second)
+	if strings.Index(first.Description, "owner/repo") > strings.Index(first.Description, "another/tool") {
+		t.Fatalf("projects must preserve source order: %q", first.Description)
 	}
-	for _, want := range []string{
-		"<p>第 2 名 · 本周新增 45 Star</p>",
-		"<p>fallback description</p>",
+}
+
+func TestTrendingFeedEditionKeys(t *testing.T) {
+	updatedAt := time.Date(2026, 12, 18, 4, 19, 39, 0, time.UTC)
+	projects := []listtrending.Project{{ID: "owner/repo"}}
+	for _, test := range []struct {
+		period string
+		title  string
+		guid   string
+	}{
+		{"daily", "GitDaily 今日趋势榜 · 2026-12-18", "gitdaily:trending:daily:2026-12-18"},
+		{"weekly", "GitDaily 本周趋势榜 · 2026-W51", "gitdaily:trending:weekly:2026-W51"},
+		{"monthly", "GitDaily 本月趋势榜 · 2026-12", "gitdaily:trending:monthly:2026-12"},
 	} {
-		if !strings.Contains(second.Description, want) {
-			t.Fatalf("second description missing %q: %q", want, second.Description)
+		board := listtrending.TrendingResult{
+			Period: test.period, Page: 1, PageSize: 15, Total: 1, UpdatedAt: &updatedAt,
+			Projects: []listtrending.TrendingProject{{Project: projects[0], Growth: 1}},
+		}
+		service := listtrending.New(&currentProjectStore{items: projects}, cachedBoard{board: board}, time.Hour)
+		recorder := requestTrendingFeed(trendinghttp.NewTrendingHandler(service, "https://www.gitdaily.cn"), test.period)
+		var feed trendingFeedXML
+		if err := xml.Unmarshal(recorder.Body.Bytes(), &feed); err != nil {
+			t.Fatalf("%s: invalid RSS XML: %v", test.period, err)
+		}
+		if len(feed.Channel.Items) != 1 || feed.Channel.Items[0].Title != test.title ||
+			feed.Channel.Items[0].GUID.Value != test.guid {
+			t.Fatalf("%s: unexpected feed item: %+v", test.period, feed.Channel.Items)
 		}
 	}
 }

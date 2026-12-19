@@ -93,27 +93,36 @@ func newTrendingFeed(period string, result listtrending.TrendingResult, baseURL 
 	channel := rssChannel{
 		Title:       fmt.Sprintf("GitDaily %s趋势榜", info.label),
 		Link:        baseURL + "/trending?period=" + url.QueryEscape(period),
-		Description: fmt.Sprintf("GitHub Trending %s热门项目，按官网顺序更新。", info.label),
+		Description: fmt.Sprintf("GitHub Trending %s热门项目，每期按官网顺序收录最多 15 个榜单项目。", info.label),
 		Language:    "zh-CN",
 	}
-	pubDate := ""
-	week := "unknown"
-	if result.UpdatedAt != nil {
-		channel.LastBuildDate = result.UpdatedAt.UTC().Format(http.TimeFormat)
-		pubDate = channel.LastBuildDate
-		year, weekNumber := result.UpdatedAt.In(feedLocation).ISOWeek()
-		week = fmt.Sprintf("%04d-W%02d", year, weekNumber)
+	if result.UpdatedAt == nil || len(result.Projects) == 0 {
+		return rssFeed{Version: "2.0", Channel: channel}
 	}
-	for index, item := range result.Projects {
-		channel.Items = append(channel.Items, rssItem{
-			Title:       trendingFeedTitle(item),
-			Link:        projectPageURL(baseURL, item.ID),
-			GUID:        rssGUID{IsPermaLink: "false", Value: fmt.Sprintf("gitdaily:trending:%s:%s:%s", period, week, item.ID)},
-			PubDate:     pubDate,
-			Description: trendingFeedDescription(index+1, item, info),
-		})
-	}
+	edition := feedEdition(period, *result.UpdatedAt)
+	builtAt := result.UpdatedAt.UTC().Format(http.TimeFormat)
+	channel.LastBuildDate = builtAt
+	channel.Items = []rssItem{{
+		Title:       fmt.Sprintf("GitDaily %s趋势榜 · %s", info.label, edition),
+		Link:        channel.Link,
+		GUID:        rssGUID{IsPermaLink: "false", Value: fmt.Sprintf("gitdaily:trending:%s:%s", period, edition)},
+		PubDate:     builtAt,
+		Description: trendingFeedDescription(baseURL, result.Projects, info),
+	}}
 	return rssFeed{Version: "2.0", Channel: channel}
+}
+
+func feedEdition(period string, updatedAt time.Time) string {
+	local := updatedAt.In(feedLocation)
+	switch period {
+	case "daily":
+		return local.Format("2006-01-02")
+	case "monthly":
+		return local.Format("2006-01")
+	default:
+		year, week := local.ISOWeek()
+		return fmt.Sprintf("%04d-W%02d", year, week)
+	}
 }
 
 func trendingFeedTitle(item listtrending.TrendingProject) string {
@@ -131,19 +140,26 @@ func projectPageURL(baseURL, projectID string) string {
 	return baseURL + "/projects/" + strings.Join(parts, "/")
 }
 
-func trendingFeedDescription(rank int, item listtrending.TrendingProject, info feedPeriodInfo) string {
-	summary := fmt.Sprintf("第 %d 名 · %s %d Star", rank, info.growthLabel, item.Growth)
-	if language := strings.TrimSpace(item.Language); language != "" {
-		summary += " · " + language
-	}
-	description := strings.TrimSpace(item.Description)
-	if description == "" && item.GitHubDescription != nil {
-		description = strings.TrimSpace(*item.GitHubDescription)
-	}
+func trendingFeedDescription(baseURL string, projects []listtrending.TrendingProject, info feedPeriodInfo) string {
 	var payload strings.Builder
-	fmt.Fprintf(&payload, "<p>%s</p>", html.EscapeString(summary))
-	if description != "" {
-		fmt.Fprintf(&payload, "<p>%s</p>", html.EscapeString(description))
+	payload.WriteString("<ol>")
+	for _, item := range projects {
+		title := trendingFeedTitle(item)
+		link := projectPageURL(baseURL, item.ID)
+		fmt.Fprintf(&payload, `<li><a href="%s">%s</a> · %s %d Star`,
+			html.EscapeString(link), html.EscapeString(title), info.growthLabel, item.Growth)
+		if language := strings.TrimSpace(item.Language); language != "" {
+			fmt.Fprintf(&payload, " · %s", html.EscapeString(language))
+		}
+		description := strings.TrimSpace(item.Description)
+		if description == "" && item.GitHubDescription != nil {
+			description = strings.TrimSpace(*item.GitHubDescription)
+		}
+		if description != "" {
+			fmt.Fprintf(&payload, "<p>%s</p>", html.EscapeString(description))
+		}
+		payload.WriteString("</li>")
 	}
+	payload.WriteString("</ol>")
 	return payload.String()
 }

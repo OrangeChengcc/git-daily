@@ -1,9 +1,10 @@
 import type { ReactNode, SVGProps } from "react";
 
-export type IconName = "moon" | "sun" | "arrow" | "arrow-left" | "search" | "bookmark" | "star" | "check" | "close" | "clock" | "chevron" | "github" | "exclamation";
+export type IconName = "moon" | "sun" | "arrow" | "arrow-left" | "search" | "bookmark" | "star" | "check" | "close" | "clock" | "chevron" | "github" | "rss" | "exclamation";
 
 const paths: Record<IconName, ReactNode> = {
   github: <path d="M9 19c-4.3 1.3-4.3-2.5-6-3m12 6v-3.9a3.4 3.4 0 0 0-.9-2.7c3-.3 6.2-1.5 6.2-6.9a5.4 5.4 0 0 0-1.5-3.7 5 5 0 0 0-.1-3.7S17.5.7 15 2.5a13 13 0 0 0-6 0C6.5.7 5.3 1.1 5.3 1.1a5 5 0 0 0-.1 3.7 5.4 5.4 0 0 0-1.5 3.7c0 5.4 3.2 6.6 6.2 6.9a3.4 3.4 0 0 0-.9 2.7V22" />,
+  rss: <><path d="M4 11a9 9 0 0 1 9 9" /><path d="M4 4a16 16 0 0 1 16 16" /><circle cx="5" cy="19" r="1.2" fill="currentColor" stroke="none" /></>,
   clock: <><circle cx="12" cy="12" r="8.5" /><path d="M12 7v5l3 2" /></>,
   chevron: <path d="m7 10 5 5 5-5" />,
   moon: <path d="M20.5 14A9 9 0 0 1 10 3.5 9 9 0 1 0 20.5 14Z" />,

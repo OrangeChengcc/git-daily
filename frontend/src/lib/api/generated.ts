@@ -1425,7 +1425,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description RSS 2.0；按官网顺序输出最多 15 个项目，guid 按周期、ISO 周和项目 ID 稳定生成；尚未发布时返回空频道，抓取失败保留上次成功的榜单 */
+            /** @description RSS 2.0；每期输出一条榜单 item，description 内按官网顺序列出最多 15 个项目；item guid 按周期与日/ISO 周/月稳定生成；尚未发布时返回空频道，抓取失败保留上次成功的榜单 */
             200: {
                 headers: {
                     "Cache-Control"?: "no-store";

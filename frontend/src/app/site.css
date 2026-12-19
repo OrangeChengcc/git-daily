@@ -9,6 +9,7 @@
   --accent: #0071e3;
   --soft: #f5f5f7;
   --blue-soft: #eaf3ff;
+  --rss: #e8590c;
   --nav-bg: #fbfbfdcc;
 }
 :root[data-theme='dark'] {
@@ -22,6 +23,7 @@
   --accent: #2997ff;
   --soft: #1d1d1f;
   --blue-soft: #15283e;
+  --rss: #ff8a3d;
   --nav-bg: #000000cc;
 }
 * { box-sizing: border-box; }
@@ -49,10 +51,11 @@ svg { width: 20px; height: 20px; flex-shrink: 0; stroke: currentColor; stroke-wi
 .theme-toggle { width: var(--header-control-size); height: var(--header-control-size); flex-shrink: 0; padding: 0; display: grid; place-items: center; border: 0; border-radius: 50%; background: var(--soft); }
 .theme-toggle:hover { background: var(--line); }
 .theme-toggle svg { width: 16px; height: 16px; }
-.header-utilities { display: flex; align-items: center; flex-shrink: 0; gap: var(--header-gap); }
-.repository-link { width: var(--header-control-size); height: var(--header-control-size); flex-shrink: 0; display: grid; place-items: center; border: 1px solid var(--line); border-radius: 999px; color: var(--muted); transition: background .2s, color .2s; }
-.repository-link:hover { background: var(--soft); color: var(--ink); }
-.repository-link svg { width: 18px; height: 18px; }
+.header-utilities { display: flex; align-items: center; flex-shrink: 0; gap: 10px; }
+.repository-link, .rss-link { width: var(--header-control-size); height: var(--header-control-size); flex-shrink: 0; display: grid; place-items: center; border: 1px solid var(--line); border-radius: 999px; color: var(--muted); transition: background .2s, color .2s, border-color .2s; }
+.repository-link:hover, .rss-link:hover { background: var(--soft); color: var(--ink); }
+.repository-link svg, .rss-link svg { width: 18px; height: 18px; }
+.rss-link:hover { color: var(--rss); border-color: var(--rss); }
 .repository-stars { display: inline-flex; align-items: center; justify-content: center; gap: 9px; min-height: var(--header-control-size); padding: 0 11px; border: 1px solid var(--line); border-radius: 999px; color: var(--muted); font-size: 12px; line-height: 20px; white-space: nowrap; transition: background .2s, color .2s; }
 .repository-stars:hover { background: var(--soft); color: var(--ink); }
 .repository-stars .repository-stars-mark { width: 18px; height: 18px; fill: currentColor; stroke: none; color: var(--ink); }
