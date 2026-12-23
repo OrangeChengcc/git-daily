@@ -3,6 +3,15 @@ gitdaily.cn {
 }
 
 {$DOMAIN} {
+	log {
+		output file /data/access.log {
+			roll_size 50MiB
+			roll_keep 5
+			roll_keep_for 720h
+		}
+		format json
+	}
+
 	encode zstd gzip
  header {
   Strict-Transport-Security "max-age=31536000"
